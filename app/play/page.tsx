@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
-import { GAME_DURATION_MS, remainingSeconds } from "../../lib/countdown";
+import { GAME_DURATION_MS, isExpired, remainingSeconds } from "../../lib/countdown";
 import {
   createRing,
+  isComplete,
   markOutcome,
   pickNextLetter,
   selectLetter,
@@ -19,9 +20,15 @@ const ALPHABET = [
 type GameQuestion = { questionId: number; letter: string; clue: string };
 type QuestionInfo = { questionId: number; clue: string };
 type AnswerOutcome = "correct" | "wrong" | "passed";
+type FinishResult = {
+  correctCount: number;
+  wrongCount: number;
+  passCount: number;
+  answerKey: { letter: string; clue: string; acceptedAnswers: string[] }[];
+};
 
 export default function PlayPage() {
-  const [phase, setPhase] = useState<"loading" | "playing" | "error">("loading");
+  const [phase, setPhase] = useState<"loading" | "playing" | "finished" | "error">("loading");
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [questionsByLetter, setQuestionsByLetter] = useState<Map<string, QuestionInfo>>(
     new Map(),
@@ -31,7 +38,9 @@ export default function PlayPage() {
   const [answerText, setAnswerText] = useState("");
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [finishResult, setFinishResult] = useState<FinishResult | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const finishingRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,14 +76,34 @@ export default function PlayPage() {
   }, []);
 
   useEffect(() => {
-    if (phase !== "playing") return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
+    if (phase !== "playing" || startedAt === null) return;
+    const id = setInterval(() => {
+      const tick = Date.now();
+      setNow(tick);
+      if (isExpired(startedAt, GAME_DURATION_MS, tick)) {
+        void finishGame();
+      }
+    }, 1000);
     return () => clearInterval(id);
-  }, [phase]);
+  }, [phase, startedAt]);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, [selectedLetter]);
+
+  async function finishGame() {
+    if (finishingRef.current || !sessionId) return;
+    finishingRef.current = true;
+
+    const res = await fetch("/api/game/finish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId }),
+    });
+    const data: FinishResult = await res.json();
+    setFinishResult(data);
+    setPhase("finished");
+  }
 
   async function resolveCurrent(answer: string) {
     if (!selectedLetter || !sessionId) return;
@@ -89,11 +118,18 @@ export default function PlayPage() {
     const { outcome } = (await res.json()) as { outcome: AnswerOutcome };
 
     const resolvedRing = markOutcome(ring, selectedLetter, outcome);
-    const nextLetter = pickNextLetter(resolvedRing, ALPHABET, selectedLetter);
+    setAnswerText("");
 
+    if (isComplete(resolvedRing)) {
+      setRing(resolvedRing);
+      setSelectedLetter(null);
+      void finishGame();
+      return;
+    }
+
+    const nextLetter = pickNextLetter(resolvedRing, ALPHABET, selectedLetter);
     setRing(nextLetter ? selectLetter(resolvedRing, nextLetter) : resolvedRing);
     setSelectedLetter(nextLetter);
-    setAnswerText("");
   }
 
   function handleSubmit(e: FormEvent) {
@@ -121,6 +157,26 @@ export default function PlayPage() {
   }
   if (phase === "error") {
     return <main className="p-lg">Oyun başlatılamadı.</main>;
+  }
+  if (phase === "finished" && finishResult) {
+    return (
+      <main className="flex min-h-screen flex-col items-center gap-lg p-lg">
+        <h1 className="text-2xl font-bold">Oyun bitti</h1>
+        <p>
+          Doğru: {finishResult.correctCount} · Yanlış: {finishResult.wrongCount} · Pas:{" "}
+          {finishResult.passCount}
+        </p>
+        <ul className="flex w-full max-w-md flex-col gap-sm">
+          {finishResult.answerKey.map((item) => (
+            <li key={item.letter} className="rounded-md border border-border p-sm">
+              <strong>{item.letter.toUpperCase()}</strong> — {item.clue}
+              <br />
+              <span className="text-muted">{item.acceptedAnswers.join(", ")}</span>
+            </li>
+          ))}
+        </ul>
+      </main>
+    );
   }
 
   const remaining = startedAt ? remainingSeconds(startedAt, GAME_DURATION_MS, now) : 0;
