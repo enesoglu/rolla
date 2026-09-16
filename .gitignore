@@ -5,6 +5,7 @@ __pycache__/
 *.pyc
 .DS_Store
 .next/
+*.tsbuildinfo
 
 # Yeniden üretilebilir / indirilebilir veri — repoda durmasın
 data/v12.gts.sqlite3.db
