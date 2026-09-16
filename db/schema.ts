@@ -58,6 +58,16 @@ export const answerOrigin = pgEnum("answer_origin", [
   "consensus",  // yeterli sayıda üye aynı cevabı işaret etti
 ]);
 
+/**
+ * Bir oyun oturumunda tek bir harfin vardığı son durum.
+ * "unanswered" ve "passed" ayrı tutulur: "unanswered" hiç dokunulmamış
+ * (süre bitti, oyuncu o harfe hiç uğramadı), "passed" en az bir kez pas
+ * geçilmiş ama süre bitene kadar cevaplanmamış.
+ */
+export const gameAnswerOutcome = pgEnum("game_answer_outcome", [
+  "correct", "wrong", "passed", "unanswered",
+]);
+
 // ---------------------------------------------------------------------------
 // Kullanıcı — Auth.js v5'in users tablosunu genişletir
 // ---------------------------------------------------------------------------
@@ -199,6 +209,26 @@ export const acceptedAnswers = pgTable("accepted_answers", {
   // aynı sütunlara ikinci bir düz index eklemek saf yazma maliyetidir.
   uniqPerQuestion: uniqueIndex("accepted_answers_uniq").on(t.questionId, t.normalizedAnswer),
 }));
+
+// ---------------------------------------------------------------------------
+// Oyun oturumları — bir turun kaydı
+// ---------------------------------------------------------------------------
+
+export const gameSessions = pgTable("game_sessions", {
+  id: serial("id").primaryKey(),
+  /** Anonim oyun mümkün — giriş yapmamış oyuncuda null kalır. */
+  userId: text("user_id").references(() => users.id),
+
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  /** Oturum bitince dolar; devam eden oyunda null. */
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  /** Fiilen ne kadar sürdü (endedAt - startedAt, saniye) — bitince yazılır. */
+  durationSeconds: integer("duration_seconds"),
+
+  correctCount: integer("correct_count").notNull().default(0),
+  wrongCount: integer("wrong_count").notNull().default(0),
+  passCount: integer("pass_count").notNull().default(0),
+});
 
 // ---------------------------------------------------------------------------
 // Katman 2 — oynanış telemetrisi (bedava triyaj)
