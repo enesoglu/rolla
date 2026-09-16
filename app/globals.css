@@ -25,6 +25,21 @@
 
   --radius-sm: 0.25rem;
   --radius-md: 0.5rem;
+
+  /*
+   * DİKKAT — iki ayrı çakışma burada birden çözülüyor:
+   * 1. --spacing-xs/sm/md/lg/xl ile ÇAKIŞMAYIN: Tailwind v4'te w-/h-/
+   *    max-w-/min-w-/size- utility'leri --spacing-* skalasını da kullanır
+   *    ve bu, aynı isimdeki yerleşik --container-* varsayılanının önüne
+   *    geçer — "max-w-md" burada --spacing-md'ye (1rem) çöker, beklenen
+   *    container genişliğine değil.
+   * 2. Tailwind'in KENDİ ayırdığı isimlerle de çakışmayın: "prose" böyle
+   *    bir isim — max-w-prose, tarayıcıda ölçüldü, --container-prose'u
+   *    yok sayıp sabit 65ch üretiyor. O yüzden "field"/"text" gibi
+   *    Tailwind'in hiç tanımadığı isimler kullanılıyor.
+   */
+  --container-field: 28rem;
+  --container-text: 42rem;
 }
 
 @theme inline {
@@ -46,6 +61,9 @@
 
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius-md);
+
+  --container-field: var(--container-field);
+  --container-text: var(--container-text);
 }
 
 body {
