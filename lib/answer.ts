@@ -1,0 +1,42 @@
+/**
+ * Cevap eşleştirme ve oyun durumu makinesi. Normalizasyon TEK KAYNAK
+ * (`db/normalize.ts#normalizeAnswer`) üzerinden yapılır, burada ikinci bir
+ * kopyası yazılmaz.
+ */
+import { normalizeAnswer } from "../db/normalize";
+
+export type GameAnswerOutcome = "correct" | "wrong" | "passed" | "unanswered";
+
+export function matchAnswer(
+  submitted: string,
+  acceptedNormalized: ReadonlySet<string>,
+): boolean {
+  const normalized = normalizeAnswer(submitted);
+  return normalized.length > 0 && acceptedNormalized.has(normalized);
+}
+
+export type ResolveAction = { type: "pass" } | { type: "answer"; isCorrect: boolean };
+
+export type ResolveResult =
+  | { allowed: true; outcome: GameAnswerOutcome }
+  | { allowed: false; outcome: GameAnswerOutcome; reason: "already_resolved" };
+
+/**
+ * unanswered|passed -> passed (pas)
+ * unanswered|passed -> correct|wrong (cevap, terminal)
+ * correct|wrong -> * reddedilir: aynı soruya iki kez doğru cevap verilemez.
+ */
+export function resolveOutcome(
+  currentOutcome: GameAnswerOutcome,
+  action: ResolveAction,
+): ResolveResult {
+  if (currentOutcome === "correct" || currentOutcome === "wrong") {
+    return { allowed: false, outcome: currentOutcome, reason: "already_resolved" };
+  }
+
+  if (action.type === "pass") {
+    return { allowed: true, outcome: "passed" };
+  }
+
+  return { allowed: true, outcome: action.isCorrect ? "correct" : "wrong" };
+}
