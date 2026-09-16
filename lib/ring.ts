@@ -40,3 +40,20 @@ export function markOutcome(
 export function isComplete(ring: RingState): boolean {
   return Object.values(ring).every(isTerminal);
 }
+
+/**
+ * `from`'dan başlayıp alfabe sırasında döner, ilk idle/passed (terminal
+ * olmayan, oynanabilir) harfi döner. Hiçbiri kalmadıysa null.
+ */
+export function pickNextLetter(
+  ring: RingState,
+  alphabet: string[],
+  from: string | null,
+): string | null {
+  const startIndex = from ? alphabet.indexOf(from) : -1;
+  for (let i = 1; i <= alphabet.length; i++) {
+    const letter = alphabet[(startIndex + i) % alphabet.length];
+    if (ring[letter] === "idle" || ring[letter] === "passed") return letter;
+  }
+  return null;
+}

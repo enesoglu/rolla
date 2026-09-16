@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createRing, isComplete, markOutcome, selectLetter } from "./ring";
+import { createRing, isComplete, markOutcome, pickNextLetter, selectLetter } from "./ring";
 
 describe("createRing", () => {
   it("tüm harfleri idle olarak başlatır", () => {
@@ -63,5 +63,33 @@ describe("isComplete", () => {
 
   it("boş halkada true döner (dejenere durum)", () => {
     expect(isComplete(createRing([]))).toBe(true);
+  });
+});
+
+describe("pickNextLetter", () => {
+  const alphabet = ["a", "b", "ç", "d"];
+
+  it("başlangıçtan alfabe sırasında ilk oynanabilir harfi bulur", () => {
+    const ring = createRing(alphabet);
+    expect(pickNextLetter(ring, alphabet, null)).toBe("a");
+  });
+
+  it("terminal ve oynanamaz (halkada olmayan) harfleri atlar", () => {
+    let ring = createRing(["a", "ç"]);
+    ring = markOutcome(ring, "a", "correct");
+    expect(pickNextLetter(ring, alphabet, null)).toBe("ç");
+  });
+
+  it("mevcut harften sonra alfabetik sırayla devam eder ve sarmalanır", () => {
+    const ring = createRing(alphabet);
+    expect(pickNextLetter(ring, alphabet, "b")).toBe("ç");
+    expect(pickNextLetter(ring, alphabet, "d")).toBe("a");
+  });
+
+  it("oynanabilir harf kalmadıysa null döner", () => {
+    let ring = createRing(["a", "b"]);
+    ring = markOutcome(ring, "a", "correct");
+    ring = markOutcome(ring, "b", "wrong");
+    expect(pickNextLetter(ring, ["a", "b"], "a")).toBeNull();
   });
 });
