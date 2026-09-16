@@ -1,0 +1,56 @@
+# rolla — yerel geliştirme yığını
+#
+# Şimdilik sadece Postgres. Next.js uygulaması ve reverse proxy, iskelet kurulduktan
+# sonra buraya servis olarak eklenecek.
+#
+#   docker compose up -d        # ayağa kaldır
+#   docker compose logs -f db   # ilk kurulumu izle
+#   docker compose down         # durdur (veri kalır)
+#   docker compose down -v      # durdur VE veriyi sil
+
+services:
+  db:
+    # Alpine değil Debian tabanlı imaj: alpine'ın musl locale desteği sınırlı,
+    # aşağıdaki ICU/locale ayarı orada tutmayabilir. Boyut farkı önemsiz.
+    image: postgres:16
+    container_name: rolla-db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rolla}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD .env dosyasinda tanimli olmali}
+      POSTGRES_DB: ${POSTGRES_DB:-rolla}
+
+      # Türkçe sıralama (ç>c, ı<i, ş>s) için ICU collation.
+      # DİKKAT: bu ayar yalnızca veritabanı İLK oluşturulurken uygulanır.
+      # Sonradan değiştirmek dump + restore gerektirir — o yüzden şimdi doğru.
+      # Init hata verirse bu satırı silip `docker compose down -v` ile
+      # yeniden başlat; varsayılan C.UTF-8 da çalışır, Türkçe sıralamayı
+      # o zaman sorgu bazında COLLATE "tr-TR-x-icu" ile yaparsın.
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=tr-TR --encoding=UTF8 --locale=C.UTF-8"
+
+    ports:
+      # SADECE localhost'a aç. 0.0.0.0 yazma — Postgres'i internete açar.
+      # Sunucuda bu blok tamamen KALDIRILIR; uygulama aynı Docker ağından
+      # bağlanır, dışarı port açılmaz.
+      #
+      # Host portu varsayılan 55432: Windows'ta 5432 çoğu zaman Hyper-V/WinNAT
+      # rezerve aralığına düşer ya da kurulu bir Postgres servisi tutar
+      # (bind: WSAEACCES hatası). Konteyner içi port 5432 olarak kalır,
+      # sadece dışarıdaki numara değişir. DATABASE_URL de aynı portu kullanmalı.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-55432}:5432"
+
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+    healthcheck:
+      # Uygulama servisi eklendiğinde `depends_on: condition: service_healthy`
+      # ile bekleyebilsin diye.
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rolla} -d ${POSTGRES_DB:-rolla}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  pgdata:

@@ -1,0 +1,340 @@
+/**
+ * rolla — soru havuzu + moderasyon şeması (Drizzle / PostgreSQL 16)
+ *
+ * Tasarım ilkesi: soru satırı ASLA doğrudan değiştirilmez. Her değişiklik
+ * question_revisions'a bir kayıt düşer ve o kaydı hangi şikâyetlerin
+ * tetiklediği saklanır. "Şu üyenin yaptığı bütün doğrulamaları geri al"
+ * ancak bu iz varsa mümkündür — sonradan eklenmesi çok pahalıdır.
+ */
+
+import { relations, sql } from "drizzle-orm";
+import {
+  boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey,
+  real, serial, text, timestamp, uniqueIndex, varchar,
+} from "drizzle-orm/pg-core";
+
+// ---------------------------------------------------------------------------
+// Enum'lar
+// ---------------------------------------------------------------------------
+
+export const userRole = pgEnum("user_role", ["user", "moderator", "admin"]);
+
+export const questionStatus = pgEnum("question_status", [
+  "draft",        // üretildi, yayına girmedi
+  "active",       // oyunda
+  "quarantined",  // şikâyet eşiğini aştı, oyundan çekildi, moderatör bekliyor
+  "retired",      // kalıcı olarak çıkarıldı
+]);
+
+export const reportType = pgEnum("report_type", [
+  "wrong_answer",     // kabul edilen cevap tanımla uyuşmuyor
+  "bad_clue",         // tanım anlaşılmıyor / bozuk
+  "alt_answer_valid", // benim yazdığım da geçerli bir cevap
+  "inappropriate",    // uygunsuz içerik
+]);
+
+export const reportStatus = pgEnum("report_status", [
+  "pending", "applied", "rejected", "reverted",
+]);
+
+export const revisionType = pgEnum("revision_type", [
+  "answer_added", "answer_removed", "clue_edited",
+  "difficulty_changed", "status_changed",
+]);
+
+/** Altın soru beklentisi: bilerek sağlam mı, bilerek bozuk mu tohumlandı. */
+export const goldExpectation = pgEnum("gold_expectation", ["sound", "broken"]);
+
+/**
+ * Soru üslubu. "duz" = net sözlük tanımı (varsayılan gövde),
+ * "zipir" = Ali İhsan Varol tarzı şakayla karışık soru (~%15 hedef).
+ * Dengeyi sorguyla izleyebilmek ve ileride karışımı ayarlayabilmek için tutulur.
+ */
+export const questionStyle = pgEnum("question_style", ["duz", "zipir"]);
+
+export const answerOrigin = pgEnum("answer_origin", [
+  "seed",       // ilk üretim
+  "moderator",  // moderatör elle yazdı
+  "consensus",  // yeterli sayıda üye aynı cevabı işaret etti
+]);
+
+// ---------------------------------------------------------------------------
+// Kullanıcı — Auth.js v5'in users tablosunu genişletir
+// ---------------------------------------------------------------------------
+
+export const users = pgTable("users", {
+  // --- Auth.js v5 Drizzle adapter'ının beklediği alanlar (isimleri değişmemeli)
+  id: text("id").primaryKey(),
+  name: text("name"),
+  email: text("email").unique(),
+  emailVerified: timestamp("email_verified", { mode: "date" }),
+  image: text("image"),
+
+  // --- rolla'ya özel alanlar
+  role: userRole("role").notNull().default("user"),
+
+  /**
+   * Güven skoru 0-1. Sonuçlanmış şikâyetlerden ve altın sorulardan hesaplanır.
+   * Pilotta kullanılmasa bile sinyaller İLK GÜNDEN toplanmalı; yoksa skoru
+   * geriye dönük hesaplayacak veri olmaz.
+   */
+  trustScore: real("trust_score").notNull().default(0.5),
+  reportsResolved: integer("reports_resolved").notNull().default(0),
+  reportsAccurate: integer("reports_accurate").notNull().default(0),
+  goldSeen: integer("gold_seen").notNull().default(0),
+  goldCorrect: integer("gold_correct").notNull().default(0),
+
+  /** Toplu geri alma sonrası işaretlenir; katkıları artık ağırlık taşımaz. */
+  contributionsRevokedAt: timestamp("contributions_revoked_at", { withTimezone: true }),
+
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Auth.js v5 Drizzle adapter tabloları. Sütun adları adapter tarafından
+ * sabittir (snake_case OAuth alanları dâhil) — değiştirilirse giriş kırılır.
+ * Discord + Google OAuth için accounts/sessions/verification_tokens yeter;
+ * WebAuthn kullanılmadığı için authenticators tablosu yok.
+ */
+export const accounts = pgTable("accounts", {
+  userId: text("user_id").notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  type: text("type").notNull(),
+  provider: text("provider").notNull(),
+  providerAccountId: text("provider_account_id").notNull(),
+  refresh_token: text("refresh_token"),
+  access_token: text("access_token"),
+  expires_at: integer("expires_at"),
+  token_type: text("token_type"),
+  scope: text("scope"),
+  id_token: text("id_token"),
+  session_state: text("session_state"),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.provider, t.providerAccountId] }),
+}));
+
+export const sessions = pgTable("sessions", {
+  sessionToken: text("session_token").primaryKey(),
+  userId: text("user_id").notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  expires: timestamp("expires", { mode: "date" }).notNull(),
+});
+
+export const verificationTokens = pgTable("verification_tokens", {
+  identifier: text("identifier").notNull(),
+  token: text("token").notNull(),
+  expires: timestamp("expires", { mode: "date" }).notNull(),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.identifier, t.token] }),
+}));
+
+// ---------------------------------------------------------------------------
+// Soru havuzu
+// ---------------------------------------------------------------------------
+
+export const questions = pgTable("questions", {
+  id: serial("id").primaryKey(),
+
+  /**
+   * Halkadaki harf. Kapsam 26 harf: a b c ç d e f g h i k l m n o ö p r s ş
+   * t u ü v y z. Dışarıda: ğ (kelime başı yok), ı ve j (havuz çok sığ),
+   * x w q (Türkçe alfabesi dışı).
+   */
+  letter: varchar("letter", { length: 1 }).notNull(),
+  clue: text("clue").notNull(),
+  category: text("category"),
+
+  difficulty: integer("difficulty").notNull().default(2), // 1 kolay … 3 zor
+  /**
+   * "estimate" = tdk_refine'ın vekil puanı, "frequency" = frekans listesi,
+   * "play" = gerçek doğru bilme oranı. Oynanış verisi biriktikçe "play"e döner
+   * ve bu, elimizdeki en iyi zorluk ölçüsüdür.
+   */
+  difficultySource: text("difficulty_source").notNull().default("estimate"),
+
+  style: questionStyle("style").notNull().default("duz"),
+  status: questionStatus("status").notNull().default("draft"),
+
+  /** tdk_refine çıktısındaki madde_id — üretim kaynağına geri izlenebilirlik. */
+  sourceMaddeId: integer("source_madde_id"),
+  /** tdk_refine'ın cevap_siziyor işareti: ipucu kökü ele veriyor olabilir. */
+  clueLeaksRoot: boolean("clue_leaks_root").notNull().default(false),
+
+  /** Altın soru: doğruluğu bilinen, denetim akışına gizlice karıştırılan tohum. */
+  isGold: boolean("is_gold").notNull().default(false),
+  goldExpectation: goldExpectation("gold_expectation"),
+
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  letterStatusIdx: index("questions_letter_status_idx").on(t.letter, t.status),
+
+  // Kapsam dışı harf veya geçersiz zorluk DB'ye hiç giremesin — üretim
+  // hattı otomatik olduğu için tek bir hatalı satır sessizce yayına çıkar.
+  letterInScope: check("questions_letter_in_scope",
+    sql`${t.letter} IN ('a','b','c','ç','d','e','f','g','h','i','k','l','m','n','o','ö','p','r','s','ş','t','u','ü','v','y','z')`),
+  difficultyRange: check("questions_difficulty_range",
+    sql`${t.difficulty} BETWEEN 1 AND 3`),
+  goldConsistent: check("questions_gold_consistent",
+    sql`(${t.isGold} = false AND ${t.goldExpectation} IS NULL)
+        OR (${t.isGold} = true AND ${t.goldExpectation} IS NOT NULL)`),
+}));
+
+export const acceptedAnswers = pgTable("accepted_answers", {
+  id: serial("id").primaryKey(),
+  questionId: integer("question_id").notNull()
+    .references(() => questions.id, { onDelete: "cascade" }),
+
+  answerText: text("answer_text").notNull(),
+  /** ç→c, ğ→g, ı→i, ö→o, ş→s, ü→u + küçük harf. Eşleşme bunun üzerinden. */
+  normalizedAnswer: text("normalized_answer").notNull(),
+  isCanonical: boolean("is_canonical").notNull().default(false),
+
+  origin: answerOrigin("origin").notNull().default("seed"),
+  /** Sonradan eklendiyse hangi revizyonla eklendi — geri alma bunu kullanır. */
+  revisionId: integer("revision_id"),
+
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  // Tek unique index hem benzersizliği hem cevap aramasını karşılar;
+  // aynı sütunlara ikinci bir düz index eklemek saf yazma maliyetidir.
+  uniqPerQuestion: uniqueIndex("accepted_answers_uniq").on(t.questionId, t.normalizedAnswer),
+}));
+
+// ---------------------------------------------------------------------------
+// Katman 2 — oynanış telemetrisi (bedava triyaj)
+// ---------------------------------------------------------------------------
+
+export const questionStats = pgTable("question_stats", {
+  questionId: integer("question_id").primaryKey()
+    .references(() => questions.id, { onDelete: "cascade" }),
+
+  shown: integer("shown").notNull().default(0),
+  correct: integer("correct").notNull().default(0),
+  wrong: integer("wrong").notNull().default(0),
+  passed: integer("passed").notNull().default(0),
+  /** Anında pas = tanım anlaşılmıyor sinyali. */
+  instantPass: integer("instant_pass").notNull().default(0),
+  avgAnswerMs: integer("avg_answer_ms"),
+
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Reddedilen cevaplar — kabul[] boşluklarını bulan asıl tablo.
+ * 40 kişi aynı kelimeyi yazıp reddedildiyse ya o da geçerli bir cevaptır
+ * ya da tanım yanlış kelimeyi tarif ediyordur. Her denemeyi değil,
+ * cevap başına sayacı tutar; tablo sınırlı büyür.
+ */
+export const rejectedAnswers = pgTable("rejected_answers", {
+  questionId: integer("question_id").notNull()
+    .references(() => questions.id, { onDelete: "cascade" }),
+  normalizedAnswer: text("normalized_answer").notNull(),
+  count: integer("count").notNull().default(1),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.questionId, t.normalizedAnswer] }),
+  // Kısmi index: tablo her yanlış cevapla büyür ama denetim kuyruğu sadece
+  // tekrar edenlerle ilgilenir. Index'i küçük tutar.
+  hotIdx: index("rejected_answers_hot_idx").on(t.count).where(sql`${t.count} >= 5`),
+}));
+
+// ---------------------------------------------------------------------------
+// Katman 3 — şikâyet ve denetim
+// ---------------------------------------------------------------------------
+
+export const questionReports = pgTable("question_reports", {
+  id: serial("id").primaryKey(),
+  questionId: integer("question_id").notNull()
+    .references(() => questions.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id),
+
+  type: reportType("type").notNull(),
+
+  /**
+   * Serbest metin öneri. SADECE moderator/admin doldurabilir ve konsensüs
+   * ne olursa olsun otomatik uygulanmaz — vandalizm ve içerik enjeksiyonu
+   * yüzeyi. Normal üye sadece type işaretler.
+   */
+  suggestedAnswer: text("suggested_answer"),
+
+  /** Şikâyet anında kullanıcının yazdığı cevap — serbest metinden değerli. */
+  userTypedAnswer: text("user_typed_answer"),
+  sessionId: text("session_id"),
+
+  /** Üyenin şikâyet anındaki güven skoru; sonradan değişse de karar dondurulur. */
+  weightAtReport: real("weight_at_report").notNull().default(0.5),
+
+  status: reportStatus("status").notNull().default("pending"),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  resolvedByUserId: text("resolved_by_user_id").references(() => users.id),
+
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  // Bir üye aynı soruya aynı türden bir kez şikâyet edebilir
+  uniqPerUser: uniqueIndex("question_reports_uniq").on(t.questionId, t.userId, t.type),
+  queueIdx: index("question_reports_queue_idx").on(t.status, t.questionId),
+  byUserIdx: index("question_reports_by_user_idx").on(t.userId, t.status),
+}));
+
+/**
+ * Değişiklik defteri — yalnızca ekleme yapılır, satır güncellenmez.
+ * Toplu geri almayı mümkün kılan tablo budur.
+ */
+export const questionRevisions = pgTable("question_revisions", {
+  id: serial("id").primaryKey(),
+  questionId: integer("question_id").notNull()
+    .references(() => questions.id, { onDelete: "cascade" }),
+
+  type: revisionType("type").notNull(),
+  before: jsonb("before"),
+  after: jsonb("after"),
+  reason: text("reason"),
+
+  /** Bu değişikliği tetikleyen şikâyetler. Geri alma bunun üzerinden yürür. */
+  sourceReportIds: integer("source_report_ids").array().notNull().default(sql`'{}'`),
+
+  /** null ise konsensüs otomatik uyguladı; doluysa moderatör elle yaptı. */
+  appliedByUserId: text("applied_by_user_id").references(() => users.id),
+
+  revertedAt: timestamp("reverted_at", { withTimezone: true }),
+  revertedByUserId: text("reverted_by_user_id").references(() => users.id),
+
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  byQuestionIdx: index("question_revisions_by_question_idx").on(t.questionId),
+  liveIdx: index("question_revisions_live_idx").on(t.revertedAt),
+}));
+
+// ---------------------------------------------------------------------------
+// İlişkiler
+// ---------------------------------------------------------------------------
+
+export const questionsRelations = relations(questions, ({ many, one }) => ({
+  answers: many(acceptedAnswers),
+  reports: many(questionReports),
+  revisions: many(questionRevisions),
+  stats: one(questionStats, {
+    fields: [questions.id], references: [questionStats.questionId],
+  }),
+}));
+
+export const acceptedAnswersRelations = relations(acceptedAnswers, ({ one }) => ({
+  question: one(questions, {
+    fields: [acceptedAnswers.questionId], references: [questions.id],
+  }),
+}));
+
+export const questionReportsRelations = relations(questionReports, ({ one }) => ({
+  question: one(questions, {
+    fields: [questionReports.questionId], references: [questions.id],
+  }),
+  user: one(users, {
+    fields: [questionReports.userId], references: [users.id],
+  }),
+}));
+
+export const questionRevisionsRelations = relations(questionRevisions, ({ one }) => ({
+  question: one(questions, {
+    fields: [questionRevisions.questionId], references: [questions.id],
+  }),
+}));

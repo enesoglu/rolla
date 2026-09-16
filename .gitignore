@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.local
+__pycache__/
+*.pyc
+.DS_Store
+
+# Yeniden üretilebilir / indirilebilir veri — repoda durmasın
+data/v12.gts.sqlite3.db
+data/tdk_api_cache.sqlite3
+data/tdk_harfler/
+data/tdk_temiz/
