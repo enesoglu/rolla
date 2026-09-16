@@ -230,6 +230,30 @@ export const gameSessions = pgTable("game_sessions", {
   passCount: integer("pass_count").notNull().default(0),
 });
 
+/**
+ * Oturum açılırken seçilen her soru için bir satır önceden yazılır
+ * (outcome='unanswered'). Pas/cevap geldikçe bu satır UPDATE edilir,
+ * yeni satır eklenmez — (session_id, letter) unique index'i bunu korur.
+ */
+export const gameAnswers = pgTable("game_answers", {
+  id: serial("id").primaryKey(),
+  sessionId: integer("session_id").notNull()
+    .references(() => gameSessions.id, { onDelete: "cascade" }),
+  questionId: integer("question_id").notNull()
+    .references(() => questions.id),
+  letter: varchar("letter", { length: 1 }).notNull(),
+
+  /** Oyuncunun yazdığı ham metin — normalize edilmemiş. */
+  submittedAnswer: text("submitted_answer"),
+  outcome: gameAnswerOutcome("outcome").notNull().default("unanswered"),
+
+  answeredAt: timestamp("answered_at", { withTimezone: true }),
+  elapsedMs: integer("elapsed_ms"),
+}, (t) => ({
+  // Aynı oturumda bir harf bir kez yer alır.
+  uniqPerSession: uniqueIndex("game_answers_session_letter_uniq").on(t.sessionId, t.letter),
+}));
+
 // ---------------------------------------------------------------------------
 // Katman 2 — oynanış telemetrisi (bedava triyaj)
 // ---------------------------------------------------------------------------
