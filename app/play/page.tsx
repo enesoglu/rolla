@@ -166,7 +166,7 @@ export default function PlayPage() {
           Doğru: {finishResult.correctCount} · Yanlış: {finishResult.wrongCount} · Pas:{" "}
           {finishResult.passCount}
         </p>
-        <ul className="flex w-full max-w-md flex-col gap-sm">
+        <ul className="flex w-full max-w-text flex-col gap-sm">
           {finishResult.answerKey.map((item) => (
             <li key={item.letter} className="rounded-md border border-border p-sm">
               <strong>{item.letter.toUpperCase()}</strong> — {item.clue}
@@ -206,7 +206,7 @@ export default function PlayPage() {
       </div>
 
       {selectedLetter && currentClue ? (
-        <form onSubmit={handleSubmit} className="flex w-full max-w-md flex-col items-center gap-sm">
+        <form onSubmit={handleSubmit} className="flex w-full max-w-field flex-col items-center gap-sm">
           <p className="text-center">{currentClue}</p>
           <input
             ref={inputRef}
