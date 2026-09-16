@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { GAME_DURATION_MS, remainingSeconds } from "../../lib/countdown";
 import {
@@ -101,6 +101,15 @@ export default function PlayPage() {
     void resolveCurrent(answerText);
   }
 
+  function handleInputKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Tab") {
+      // Tarayıcının varsayılan Tab davranışı odağı bir sonraki elemana taşır;
+      // burada Tab'ı pas geçme kısayolu olarak kullanıyoruz, odak kutuda kalır.
+      e.preventDefault();
+      void resolveCurrent("");
+    }
+  }
+
   function handleSelectLetter(letter: string) {
     if (ring[letter] === undefined) return;
     setRing((r) => selectLetter(r, letter));
@@ -147,6 +156,7 @@ export default function PlayPage() {
             ref={inputRef}
             value={answerText}
             onChange={(e) => setAnswerText(e.target.value)}
+            onKeyDown={handleInputKeyDown}
             className="w-full rounded-md border border-border p-sm"
             autoComplete="off"
           />
