@@ -4,6 +4,7 @@ node_modules/
 __pycache__/
 *.pyc
 .DS_Store
+.next/
 
 # Yeniden üretilebilir / indirilebilir veri — repoda durmasın
 data/v12.gts.sqlite3.db
