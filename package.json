@@ -14,9 +14,11 @@
     "db:seed": "tsx db/seed.ts"
   },
   "dependencies": {
+    "@auth/drizzle-adapter": "^1.0.0",
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",
-    "next": "^15.5.25",
+    "next": "^16.3.5",
+    "next-auth": "beta",
     "pg": "^8.23.0",
     "react": "^19.2.3",
     "react-dom": "^19.2.3"
@@ -31,5 +33,9 @@
     "tsx": "^4.23.13",
     "typescript": "^6.0.3",
     "vitest": "^5.0.1"
+  },
+  "allowScripts": {
+    "esbuild@0.15.18": true,
+    "es5-ext@0.10.64": true
   }
 }

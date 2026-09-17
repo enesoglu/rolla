@@ -1,11 +1,19 @@
 import { eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
+import { auth } from "../../../auth";
 import { gameAnswers, gameSessions, questionStats, questions } from "../../../db/schema";
 import { db } from "../../../lib/db";
 import { pickOneQuestionPerLetter } from "../../../lib/questions";
 
 export async function POST() {
+  // Pilot kapalı devre: oyun oynamak için giriş şart. Oturumu kullanıcıya
+  // bağlamak ayrıca şikâyetlerin ve güven skorunun dayanağı.
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Giriş gerekli" }, { status: 401 });
+  }
+
   const activeQuestions = await db
     .select({ id: questions.id, letter: questions.letter, clue: questions.clue })
     .from(questions)
@@ -14,15 +22,15 @@ export async function POST() {
   const selected = pickOneQuestionPerLetter(activeQuestions);
 
   const sessionId = await db.transaction(async (tx) => {
-    const [session] = await tx
+    const [gameSession] = await tx
       .insert(gameSessions)
-      .values({})
+      .values({ userId: session.user.id })
       .returning({ id: gameSessions.id });
 
     if (selected.length > 0) {
       await tx.insert(gameAnswers).values(
         selected.map((q) => ({
-          sessionId: session.id,
+          sessionId: gameSession.id,
           questionId: q.id,
           letter: q.letter,
         })),
@@ -39,7 +47,7 @@ export async function POST() {
       }
     }
 
-    return session.id;
+    return gameSession.id;
   });
 
   return NextResponse.json({
