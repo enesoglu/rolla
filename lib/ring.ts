@@ -47,7 +47,7 @@ export function isComplete(ring: RingState): boolean {
  */
 export function pickNextLetter(
   ring: RingState,
-  alphabet: string[],
+  alphabet: readonly string[],
   from: string | null,
 ): string | null {
   const startIndex = from ? alphabet.indexOf(from) : -1;

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { auth } from "../../../../auth";
 import { acceptedAnswers, gameAnswers, gameSessions, questions } from "../../../../db/schema";
+import { compareByAlphabet } from "../../../../lib/alphabet";
 import { db } from "../../../../lib/db";
 import { summarizeSession } from "../../../../lib/session";
 
@@ -50,6 +51,10 @@ export async function POST(request: Request) {
     .from(gameAnswers)
     .innerJoin(questions, eq(gameAnswers.questionId, questions.id))
     .where(eq(gameAnswers.sessionId, sessionId));
+
+  // Postgres satır sırasını garanti etmez; cevap anahtarı Türkçe alfabe
+  // sırasında görünmeli.
+  rows.sort((a, b) => compareByAlphabet(a.letter, b.letter));
 
   const summary = summarizeSession(rows);
 

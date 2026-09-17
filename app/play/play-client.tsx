@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
+import { TURKISH_ALPHABET as ALPHABET } from "../../lib/alphabet";
 import { GAME_DURATION_MS, isExpired, remainingSeconds } from "../../lib/countdown";
 import {
   createRing,
@@ -11,11 +12,6 @@ import {
   selectLetter,
   type RingState,
 } from "../../lib/ring";
-
-const ALPHABET = [
-  "a", "b", "c", "ç", "d", "e", "f", "g", "h", "i", "k", "l", "m", "n", "o",
-  "ö", "p", "r", "s", "ş", "t", "u", "ü", "v", "y", "z",
-];
 
 type GameQuestion = { questionId: number; letter: string; clue: string };
 type QuestionInfo = { questionId: number; clue: string };
