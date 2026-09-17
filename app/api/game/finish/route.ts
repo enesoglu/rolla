@@ -1,6 +1,7 @@
 import { eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
+import { auth } from "../../../../auth";
 import { acceptedAnswers, gameAnswers, gameSessions, questions } from "../../../../db/schema";
 import { db } from "../../../../lib/db";
 import { summarizeSession } from "../../../../lib/session";
@@ -10,6 +11,11 @@ type FinishRequestBody = {
 };
 
 export async function POST(request: Request) {
+  const authSession = await auth();
+  if (!authSession?.user?.id) {
+    return NextResponse.json({ error: "Giriş gerekli" }, { status: 401 });
+  }
+
   const body = (await request.json()) as FinishRequestBody;
   const { sessionId } = body;
 
@@ -18,13 +24,19 @@ export async function POST(request: Request) {
   }
 
   const [session] = await db
-    .select({ startedAt: gameSessions.startedAt })
+    .select({ startedAt: gameSessions.startedAt, userId: gameSessions.userId })
     .from(gameSessions)
     .where(eq(gameSessions.id, sessionId))
     .limit(1);
 
   if (!session) {
     return NextResponse.json({ error: "oturum bulunamadı" }, { status: 404 });
+  }
+
+  // Cevap anahtarını döndüren uç bu — sahiplik doğrulanmazsa biri sıradaki
+  // oturum numarasını deneyerek başkasının sorularının cevaplarını okuyabilir.
+  if (session.userId !== authSession.user.id) {
+    return NextResponse.json({ error: "Bu oturum size ait değil" }, { status: 403 });
   }
 
   const rows = await db

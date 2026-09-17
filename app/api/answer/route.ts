@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
+import { auth } from "../../../auth";
 import { normalizeAnswer } from "../../../db/normalize";
 import {
   acceptedAnswers,
@@ -20,6 +21,11 @@ type AnswerRequestBody = {
 };
 
 export async function POST(request: Request) {
+  const authSession = await auth();
+  if (!authSession?.user?.id) {
+    return NextResponse.json({ error: "Giriş gerekli" }, { status: 401 });
+  }
+
   const body = (await request.json()) as AnswerRequestBody;
   const { sessionId, questionId } = body;
 
@@ -36,6 +42,7 @@ export async function POST(request: Request) {
       outcome: gameAnswers.outcome,
       answeredAt: gameAnswers.answeredAt,
       sessionStartedAt: gameSessions.startedAt,
+      sessionUserId: gameSessions.userId,
     })
     .from(gameAnswers)
     .innerJoin(gameSessions, eq(gameAnswers.sessionId, gameSessions.id))
@@ -44,6 +51,12 @@ export async function POST(request: Request) {
 
   if (!current) {
     return NextResponse.json({ error: "oturumda bu soru yok" }, { status: 404 });
+  }
+
+  // Oturum sahipliği: sessionId tahmin edilebilir bir sayı, sahibini
+  // doğrulamazsak herkes başkasının oyununa cevap yazabilir.
+  if (current.sessionUserId !== authSession.user.id) {
+    return NextResponse.json({ error: "Bu oturum size ait değil" }, { status: 403 });
   }
 
   let isCorrect = false;
