@@ -3,9 +3,8 @@ import { NextResponse } from "next/server";
 
 import { auth } from "../../../../auth";
 import { acceptedAnswers, gameAnswers, gameSessions, questions } from "../../../../db/schema";
-import { compareByAlphabet } from "../../../../lib/alphabet";
 import { db } from "../../../../lib/db";
-import { summarizeSession } from "../../../../lib/session";
+import { buildAnswerKey, summarizeSession } from "../../../../lib/session";
 
 type FinishRequestBody = {
   sessionId?: number;
@@ -52,10 +51,6 @@ export async function POST(request: Request) {
     .innerJoin(questions, eq(gameAnswers.questionId, questions.id))
     .where(eq(gameAnswers.sessionId, sessionId));
 
-  // Postgres satır sırasını garanti etmez; cevap anahtarı Türkçe alfabe
-  // sırasında görünmeli.
-  rows.sort((a, b) => compareByAlphabet(a.letter, b.letter));
-
   const summary = summarizeSession(rows);
 
   const endedAt = new Date();
@@ -84,27 +79,7 @@ export async function POST(request: Request) {
         .where(inArray(acceptedAnswers.questionId, questionIds))
     : [];
 
-  const answersByQuestion = new Map<number, typeof answers>();
-  for (const a of answers) {
-    const list = answersByQuestion.get(a.questionId) ?? [];
-    list.push(a);
-    answersByQuestion.set(a.questionId, list);
-  }
-
-  const answerKey = rows.map((r) => {
-    const list = (answersByQuestion.get(r.questionId) ?? [])
-      .slice()
-      .sort((a, b) => Number(b.isCanonical) - Number(a.isCanonical));
-
-    return {
-      letter: r.letter,
-      questionId: r.questionId,
-      clue: r.clue,
-      outcome: r.outcome,
-      submittedAnswer: r.submittedAnswer,
-      acceptedAnswers: list.map((a) => a.answerText),
-    };
-  });
+  const answerKey = buildAnswerKey(rows, answers);
 
   return NextResponse.json({
     sessionId,

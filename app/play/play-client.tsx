@@ -23,7 +23,7 @@ type AnswerKeyItem = {
   clue: string;
   outcome: AnswerOutcome | "unanswered";
   submittedAnswer: string | null;
-  acceptedAnswers: string[];
+  correctAnswer: string | null;
 };
 type FinishResult = {
   correctCount: number;
@@ -182,16 +182,19 @@ export default function PlayClient() {
         <ul className="flex w-full max-w-text flex-col gap-sm">
           {finishResult.answerKey.map((item) => (
             <li key={item.letter} className="rounded-md border border-border p-sm">
-              <strong>{item.letter.toLocaleUpperCase("tr-TR")}</strong> — {item.clue}
-              <br />
-              <span className="text-muted">{item.acceptedAnswers.join(", ")}</span>
-              {item.submittedAnswer && item.outcome === "wrong" ? (
-                <>
-                  <br />
-                  <span className="text-muted text-sm">
-                    Sen: {item.submittedAnswer}
-                  </span>
-                </>
+              <div className="flex items-center justify-between gap-sm">
+                <span>
+                  <strong>{item.letter.toLocaleUpperCase("tr-TR")}</strong> — {item.clue}
+                </span>
+                <span className={outcomeLabelClass(item.outcome)}>
+                  {OUTCOME_LABELS[item.outcome]}
+                </span>
+              </div>
+              {item.submittedAnswer ? (
+                <p className="text-muted text-sm">Sen: {item.submittedAnswer}</p>
+              ) : null}
+              {item.correctAnswer ? (
+                <p className="text-muted text-sm">Doğru cevap: {item.correctAnswer}</p>
               ) : null}
               {sessionId ? <ReportControls sessionId={sessionId} item={item} /> : null}
             </li>
@@ -244,6 +247,27 @@ export default function PlayClient() {
       )}
     </main>
   );
+}
+
+const OUTCOME_LABELS: Record<AnswerKeyItem["outcome"], string> = {
+  correct: "Doğru",
+  wrong: "Yanlış",
+  passed: "Pas geçildi",
+  unanswered: "Cevaplanmadı",
+};
+
+/** Renk tek başına ayırt edici olmasın diye her outcome'un metin etiketi de var. */
+function outcomeLabelClass(outcome: AnswerKeyItem["outcome"]): string {
+  const base = "text-sm font-semibold";
+  switch (outcome) {
+    case "correct":
+      return `${base} text-success`;
+    case "wrong":
+      return `${base} text-danger`;
+    case "passed":
+    case "unanswered":
+      return `${base} text-muted`;
+  }
 }
 
 function ringButtonClass(status: RingState[string] | undefined): string {
