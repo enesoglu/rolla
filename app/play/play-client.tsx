@@ -177,7 +177,7 @@ export default function PlayClient() {
         <ul className="flex w-full max-w-text flex-col gap-sm">
           {finishResult.answerKey.map((item) => (
             <li key={item.letter} className="rounded-md border border-border p-sm">
-              <strong>{item.letter.toUpperCase()}</strong> — {item.clue}
+              <strong>{item.letter.toLocaleUpperCase("tr-TR")}</strong> — {item.clue}
               <br />
               <span className="text-muted">{item.acceptedAnswers.join(", ")}</span>
               {item.submittedAnswer && item.outcome === "wrong" ? (
@@ -217,7 +217,7 @@ export default function PlayClient() {
             className={ringButtonClass(ring[letter])}
             aria-current={ring[letter] === "active"}
           >
-            {letter.toUpperCase()}
+            {letter.toLocaleUpperCase("tr-TR")}
           </button>
         ))}
       </div>
