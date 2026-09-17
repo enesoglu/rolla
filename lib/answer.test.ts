@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { matchAnswer, resolveOutcome } from "./answer";
+import { isEndGameCommand, matchAnswer, resolveOutcome } from "./answer";
 
 describe("matchAnswer", () => {
   const accepted = new Set(["cekic", "baslik"]);
@@ -60,4 +60,22 @@ describe("resolveOutcome", () => {
       reason: "already_resolved",
     });
   });
+});
+
+describe("isEndGameCommand", () => {
+  it("bitir yazımının büyük/küçük harf ve Türkçe karakter varyantlarını tanır", () => {
+    expect(isEndGameCommand("bitir")).toBe(true);
+    expect(isEndGameCommand("BİTİR")).toBe(true);
+    expect(isEndGameCommand("Bitir")).toBe(true);
+    expect(isEndGameCommand("bıtır")).toBe(true);
+  });
+
+  it("bitir olmayan girdileri reddeder", () => {
+    expect(isEndGameCommand("bitirdim")).toBe(false);
+    expect(isEndGameCommand("")).toBe(false);
+    expect(isEndGameCommand("çekiç")).toBe(false);
+  });
+
+  // Not: cevabı gerçekten "bitir" olan bir soru olsaydı bu kural onu
+  // gölgelerdi (oyuncu o soruyu asla doğru cevaplayamaz) — kabul edilebilir.
 });

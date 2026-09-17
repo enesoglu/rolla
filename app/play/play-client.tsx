@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
+import { isEndGameCommand } from "../../lib/answer";
 import { TURKISH_ALPHABET as ALPHABET } from "../../lib/alphabet";
 import { GAME_DURATION_MS, isExpired, remainingSeconds } from "../../lib/countdown";
 import {
@@ -111,6 +112,14 @@ export default function PlayClient() {
 
   async function resolveCurrent(answer: string) {
     if (!selectedLetter || !sessionId) return;
+
+    // "bitir" yazıp göndermek cevap olarak işlenmez,
+    // oturumu doğrudan bitirir.
+    if (isEndGameCommand(answer)) {
+      void finishGame();
+      return;
+    }
+
     const question = questionsByLetter.get(selectedLetter);
     if (!question) return;
 

@@ -15,6 +15,17 @@ export function matchAnswer(
   return normalized.length > 0 && acceptedNormalized.has(normalized);
 }
 
+const END_GAME_COMMAND = normalizeAnswer("bitir");
+
+/**
+ * Cevap kutusuna "bitir" yazıp göndermek oturumu erken
+ * bitirir. Cevabı gerçekten "bitir" olan bir soru varsa bu kural onu
+ * gölgeler — o soru hiçbir zaman doğru cevaplanamaz; kabul edilebilir ödün.
+ */
+export function isEndGameCommand(rawInput: string): boolean {
+  return normalizeAnswer(rawInput) === END_GAME_COMMAND;
+}
+
 export type ResolveAction = { type: "pass" } | { type: "answer"; isCorrect: boolean };
 
 export type ResolveResult =
