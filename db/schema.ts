@@ -315,6 +315,17 @@ export const questionReports = pgTable("question_reports", {
   userTypedAnswer: text("user_typed_answer"),
   sessionId: text("session_id"),
 
+  /**
+   * Şikâyetçinin kısa açıklaması. suggestedAnswer'dan farklı: o, uygulanacak
+   * bir öneridir ve moderatöre kısıtlıdır; bu sadece okunacak bir nottur,
+   * hiçbir otomatik işleme girmez.
+   *
+   * "Cevabım kabul edilmeliydi" için gerekmez — userTypedAnswer oyuncunun
+   * yazdığını zaten tutuyor. Asıl işe yaradığı yer bad_clue: bir sorunun
+   * neden bozuk olduğunu tür seçiminden anlamanın yolu yok.
+   */
+  note: text("note"),
+
   /** Üyenin şikâyet anındaki güven skoru; sonradan değişse de karar dondurulur. */
   weightAtReport: real("weight_at_report").notNull().default(0.5),
 
@@ -326,6 +337,8 @@ export const questionReports = pgTable("question_reports", {
 }, (t) => ({
   // Bir üye aynı soruya aynı türden bir kez şikâyet edebilir
   uniqPerUser: uniqueIndex("question_reports_uniq").on(t.questionId, t.userId, t.type),
+  noteLength: check("question_reports_note_length",
+    sql`${t.note} IS NULL OR char_length(${t.note}) <= 500`),
   queueIdx: index("question_reports_queue_idx").on(t.status, t.questionId),
   byUserIdx: index("question_reports_by_user_idx").on(t.userId, t.status),
 }));

@@ -44,6 +44,7 @@ export async function POST(request: Request) {
       outcome: gameAnswers.outcome,
       letter: gameAnswers.letter,
       questionId: gameAnswers.questionId,
+      submittedAnswer: gameAnswers.submittedAnswer,
       clue: questions.clue,
     })
     .from(gameAnswers)
@@ -92,7 +93,10 @@ export async function POST(request: Request) {
 
     return {
       letter: r.letter,
+      questionId: r.questionId,
       clue: r.clue,
+      outcome: r.outcome,
+      submittedAnswer: r.submittedAnswer,
       acceptedAnswers: list.map((a) => a.answerText),
     };
   });

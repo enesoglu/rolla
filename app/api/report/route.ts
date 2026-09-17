@@ -1,0 +1,113 @@
+import { and, eq } from "drizzle-orm";
+import { NextResponse } from "next/server";
+
+import { auth } from "../../../auth";
+import { gameAnswers, gameSessions, questionReports, users } from "../../../db/schema";
+import { db } from "../../../lib/db";
+
+/** Oyuncunun seçebileceği şikâyet türleri. */
+const PLAYER_REPORT_TYPES = [
+  "alt_answer_valid", // yazdığım da geçerli bir cevaptı
+  "bad_clue", // soru bozuk / anlaşılmıyor
+  "wrong_answer", // kabul edilen cevap tanımla uyuşmuyor
+  "inappropriate", // uygunsuz içerik
+] as const;
+
+type PlayerReportType = (typeof PLAYER_REPORT_TYPES)[number];
+
+type ReportRequestBody = {
+  sessionId?: number;
+  questionId?: number;
+  type?: string;
+  note?: string;
+};
+
+function isPlayerReportType(value: unknown): value is PlayerReportType {
+  return typeof value === "string" && PLAYER_REPORT_TYPES.includes(value as PlayerReportType);
+}
+
+export async function POST(request: Request) {
+  const authSession = await auth();
+  if (!authSession?.user?.id) {
+    return NextResponse.json({ error: "Giriş gerekli" }, { status: 401 });
+  }
+
+  const body = (await request.json()) as ReportRequestBody;
+  const { sessionId, questionId } = body;
+
+  if (!sessionId || !questionId || !isPlayerReportType(body.type)) {
+    return NextResponse.json(
+      { error: "sessionId, questionId ve geçerli bir type zorunlu" },
+      { status: 400 },
+    );
+  }
+
+  /**
+   * Soru, şikâyetçinin OYNADIĞI bir oturumdan gelmeli. Bu tek kontrol iki işi
+   * birden yapıyor: oturum sahipliğini doğruluyor, ve oynamadan soru havuzunu
+   * tarayıp toplu şikâyet yağdırmayı engelliyor.
+   */
+  const [played] = await db
+    .select({
+      submittedAnswer: gameAnswers.submittedAnswer,
+      outcome: gameAnswers.outcome,
+    })
+    .from(gameAnswers)
+    .innerJoin(gameSessions, eq(gameAnswers.sessionId, gameSessions.id))
+    .where(
+      and(
+        eq(gameAnswers.sessionId, sessionId),
+        eq(gameAnswers.questionId, questionId),
+        eq(gameSessions.userId, authSession.user.id),
+      ),
+    )
+    .limit(1);
+
+  if (!played) {
+    return NextResponse.json(
+      { error: "Bu soruyu bu oturumda oynamadınız" },
+      { status: 403 },
+    );
+  }
+
+  // Not yalnızca soruyla ilgili türlerde anlamlı; cevap itirazında oyuncunun
+  // yazdığı zaten kayıtlı, ayrıca metin istemiyoruz.
+  const note =
+    body.type === "bad_clue" || body.type === "inappropriate"
+      ? body.note?.trim().slice(0, 500) || null
+      : null;
+
+  /**
+   * Şikâyet anındaki güven skoru dondurulur: üyenin skoru sonradan değişse
+   * bile bu şikâyetin konsensüsteki ağırlığı sabit kalsın.
+   */
+  const [reporter] = await db
+    .select({ trustScore: users.trustScore })
+    .from(users)
+    .where(eq(users.id, authSession.user.id))
+    .limit(1);
+
+  const inserted = await db
+    .insert(questionReports)
+    .values({
+      questionId,
+      userId: authSession.user.id,
+      type: body.type,
+      userTypedAnswer: played.submittedAnswer,
+      sessionId: String(sessionId),
+      note,
+      weightAtReport: reporter?.trustScore ?? 0.5,
+    })
+    // Aynı üye aynı soruya aynı türden bir kez şikâyet edebilir (unique index).
+    // İkinci gönderim hata değil, sessizce yok sayılır — kullanıcı açısından
+    // "zaten bildirdin" ile "bildirildi" aynı sonuç.
+    .onConflictDoNothing({
+      target: [questionReports.questionId, questionReports.userId, questionReports.type],
+    })
+    .returning({ id: questionReports.id });
+
+  return NextResponse.json({
+    ok: true,
+    alreadyReported: inserted.length === 0,
+  });
+}
