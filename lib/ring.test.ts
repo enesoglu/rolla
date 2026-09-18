@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { createRing, isComplete, markOutcome, pickNextLetter, selectLetter } from "./ring";
+import {
+  createRing,
+  isComplete,
+  markOutcome,
+  pickNextLetter,
+  selectLetter,
+  tallyRing,
+} from "./ring";
+import { summarizeSession } from "./session";
 
 describe("createRing", () => {
   it("tüm harfleri idle olarak başlatır", () => {
@@ -91,5 +99,93 @@ describe("pickNextLetter", () => {
     ring = markOutcome(ring, "a", "correct");
     ring = markOutcome(ring, "b", "wrong");
     expect(pickNextLetter(ring, ["a", "b"], "a")).toBeNull();
+  });
+});
+
+describe("tallyRing — canlı sayaçlar", () => {
+  const zero = { correctCount: 0, wrongCount: 0, passCount: 0 };
+
+  it("yeni halkada hepsi sıfır (idle harfler sayılmaz)", () => {
+    expect(tallyRing(createRing(["a", "b", "c"]))).toEqual(zero);
+    expect(tallyRing(createRing([]))).toEqual(zero);
+  });
+
+  it("doğru, yanlış ve pas sonrası ilgili sayaç tam bir artıyor", () => {
+    let ring = createRing(["a", "b", "c", "d"]);
+
+    ring = markOutcome(ring, "a", "correct");
+    expect(tallyRing(ring)).toEqual({ correctCount: 1, wrongCount: 0, passCount: 0 });
+
+    ring = markOutcome(ring, "b", "wrong");
+    expect(tallyRing(ring)).toEqual({ correctCount: 1, wrongCount: 1, passCount: 0 });
+
+    ring = markOutcome(ring, "c", "passed");
+    expect(tallyRing(ring)).toEqual({ correctCount: 1, wrongCount: 1, passCount: 1 });
+  });
+
+  it("pas geçilen harf sonradan cevaplanınca Pas'tan düşüp Doğru'ya ekleniyor", () => {
+    let ring = createRing(["a", "b"]);
+    ring = markOutcome(ring, "a", "passed");
+    expect(tallyRing(ring)).toEqual({ correctCount: 0, wrongCount: 0, passCount: 1 });
+
+    ring = selectLetter(ring, "a");
+    ring = markOutcome(ring, "a", "correct");
+
+    expect(tallyRing(ring)).toEqual({ correctCount: 1, wrongCount: 0, passCount: 0 });
+  });
+
+  it("aynı harf yeniden pas geçilince Pas iki kez sayılmıyor", () => {
+    let ring = createRing(["a"]);
+    ring = markOutcome(ring, "a", "passed");
+    ring = selectLetter(ring, "a");
+    ring = markOutcome(ring, "a", "passed");
+
+    expect(tallyRing(ring)).toEqual({ correctCount: 0, wrongCount: 0, passCount: 1 });
+  });
+
+  it("terminal harfe yapılan sonraki işlemler (no-op) sayaçları değiştirmez", () => {
+    let ring = createRing(["a", "b"]);
+    ring = markOutcome(ring, "a", "correct");
+    ring = markOutcome(ring, "b", "wrong");
+    const before = tallyRing(ring);
+
+    ring = markOutcome(ring, "a", "wrong");
+    ring = markOutcome(ring, "b", "correct");
+    ring = markOutcome(ring, "a", "passed");
+    ring = selectLetter(ring, "a");
+
+    expect(tallyRing(ring)).toEqual(before);
+    expect(before).toEqual({ correctCount: 1, wrongCount: 1, passCount: 0 });
+  });
+
+  it("aktif harf hiçbir sayaca girmez — daha önce pas geçilmiş olsa bile (halkada görünen neyse o)", () => {
+    let ring = createRing(["a", "b"]);
+    ring = markOutcome(ring, "a", "passed");
+    ring = markOutcome(ring, "b", "passed");
+    expect(tallyRing(ring).passCount).toBe(2);
+
+    // Pas geçilmiş "a"ya dönüldü: halkada aktif görünüyor, sayaçta yok.
+    ring = selectLetter(ring, "a");
+    expect(ring.a).toBe("active");
+    expect(tallyRing(ring)).toEqual({ correctCount: 0, wrongCount: 0, passCount: 1 });
+  });
+
+  it("aktif olmayan harfler çözüldüğünde sunucunun bitiş sayımıyla birebir aynı", () => {
+    let ring = createRing(["a", "b", "c", "ç", "d"]);
+    ring = markOutcome(ring, "a", "correct");
+    ring = markOutcome(ring, "b", "correct");
+    ring = markOutcome(ring, "c", "wrong");
+    ring = markOutcome(ring, "ç", "passed");
+    ring = markOutcome(ring, "d", "passed");
+
+    const serverSummary = summarizeSession([
+      { outcome: "correct" },
+      { outcome: "correct" },
+      { outcome: "wrong" },
+      { outcome: "passed" },
+      { outcome: "passed" },
+    ]);
+
+    expect(tallyRing(ring)).toEqual(serverSummary);
   });
 });
