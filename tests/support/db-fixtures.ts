@@ -17,6 +17,7 @@ import "./require-local-database";
 import { randomUUID } from "node:crypto";
 
 import { eq, inArray, sql } from "drizzle-orm";
+import { vi } from "vitest";
 
 import { normalizeAnswer } from "../../db/normalize";
 import {
@@ -127,4 +128,24 @@ export async function statsFor(questionId: number) {
     /** Satır hiç oluşmadıysa false: "sayaç 0" ile "hiç dokunulmadı" ayrımı. */
     hasRow: stats !== undefined,
   };
+}
+
+export const HOUR_MS = 3_600_000;
+
+/**
+ * Uygulamanın `Date`ini kaydırır: uygulama ile veritabanı saati arasındaki
+ * sapmayı taklit eder. Yalnızca Date sahte (zamanlayıcılar gerçek kalır), yani
+ * DB sürücüsü etkilenmez. Testin sonunda `vi.useRealTimers()` çağrılmalı.
+ * Süre tek saatten (veritabanı) hesaplanıyorsa sonuç bundan HİÇ etkilenmez.
+ */
+export function skewAppClock(offsetMs: number): void {
+  const realNow = Date.now();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(realNow + offsetMs);
+}
+
+/** Veritabanının şu anki saati (uygulama saatinden bağımsız referans). */
+export async function dbNow(): Promise<Date> {
+  const result = await db.execute(sql`select now() as now`);
+  return new Date((result.rows[0] as { now: string | Date }).now);
 }

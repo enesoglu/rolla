@@ -6,7 +6,7 @@
  * Bu fonksiyon question_stats'a DOKUNMAZ: oyunu bitirmek hiçbir soruyu
  * "gösterilmiş" yapmaz (bkz. lib/record-answer.ts, shown).
  */
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 import { acceptedAnswers, gameAnswers, gameSessions, questions } from "../db/schema";
 import { db } from "./db";
@@ -36,7 +36,7 @@ export async function finishGame(input: {
   const { sessionId } = input;
 
   const [session] = await db
-    .select({ startedAt: gameSessions.startedAt, userId: gameSessions.userId })
+    .select({ userId: gameSessions.userId })
     .from(gameSessions)
     .where(eq(gameSessions.id, sessionId))
     .limit(1);
@@ -61,19 +61,25 @@ export async function finishGame(input: {
 
   const summary = summarizeSession(rows);
 
-  const endedAt = new Date();
-  const durationSeconds = Math.round((endedAt.getTime() - session.startedAt.getTime()) / 1000);
-
-  await db
+  // ended_at ve süre TEK saatten (veritabanı), aynı UPDATE içinde: `now()` ile
+  // started_at aynı saatten gelir. Eskiden ended_at uygulamanın `new Date()`i,
+  // started_at veritabanının now()'ıydı; iki saat aynı çıkarmada buluşuyordu.
+  // Üretimde ikisi aynı makinede olduğu için zararsızdı, DB ayrı bir hosta
+  // taşınırsa (ya da yerel Docker'ın ~1 sn kayan saatinde) süre sessizce bozulurdu,
+  // hatta negatif ya da -0 çıkabilirdi. greatest(0, ...): DB saati geri sarsa bile
+  // süre negatif olamaz. Dönen değer, saklananın kendisi.
+  const [ended] = await db
     .update(gameSessions)
     .set({
-      endedAt,
-      durationSeconds,
+      endedAt: sql`now()`,
+      durationSeconds: sql<number>`greatest(0, round(extract(epoch from (now() - ${gameSessions.startedAt}))))::int`,
       correctCount: summary.correctCount,
       wrongCount: summary.wrongCount,
       passCount: summary.passCount,
     })
-    .where(eq(gameSessions.id, sessionId));
+    .where(eq(gameSessions.id, sessionId))
+    .returning({ durationSeconds: gameSessions.durationSeconds });
+  const durationSeconds = ended.durationSeconds ?? 0;
 
   const questionIds = rows.map((r) => r.questionId);
   const answers = questionIds.length

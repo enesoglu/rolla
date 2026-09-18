@@ -1,14 +1,17 @@
 // DB'ye dokunuyor: hedef yerel değilse ya da NODE_ENV=production ise çalışmayı
 // reddeder. DB'ye dokunan ilk import'tan ÖNCE gelmek zorunda (bkz. tests/db-test-guard.test.ts).
 import "../tests/support/require-local-database";
-import { eq } from "drizzle-orm";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { eq, sql } from "drizzle-orm";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { gameAnswers, gameSessions } from "../db/schema";
 import {
   cleanupFixtures,
   createQuestion,
   createUser,
+  dbNow,
+  HOUR_MS,
+  skewAppClock,
   statsFor,
   trackSession,
   warmPool,
@@ -164,11 +167,9 @@ describe("finishGame — route'tan taşınırken davranış korundu", () => {
 
     expect(finished.result.sessionId).toBe(game.sessionId);
     expect(finished.result).toMatchObject({ correctCount: 0, wrongCount: 1, passCount: 1 });
-    // Süre iki farklı saatin farkı: başlangıç veritabanının now()'ı, bitiş
-    // uygulamanın Date'i. Yerel Docker'da bu saatler ~1 sn kayabilir, yani işaretine
-    // güvenilmez (anında biten oyun -1 çıkabilir). Yalnızca tam sayı olduğu ve
-    // döndürülenin saklananla aynı olduğu denetlenir.
+    // Süre tek saatten (veritabanı) geldiği için tam sayı ve negatif olamaz.
     expect(Number.isInteger(finished.result.durationSeconds)).toBe(true);
+    expect(finished.result.durationSeconds).toBeGreaterThanOrEqual(0);
 
     const [session] = await db
       .select()
@@ -176,9 +177,7 @@ describe("finishGame — route'tan taşınırken davranış korundu", () => {
       .where(eq(gameSessions.id, game.sessionId));
     expect(session.endedAt).not.toBeNull();
     expect(session).toMatchObject({ correctCount: 0, wrongCount: 1, passCount: 1 });
-    // toBe değil: Math.round(-0.3) === -0 ve Object.is(0, -0) false — veritabanı sade
-    // 0 saklar. toBeCloseTo(_, 0) tam sayılar için birebir eşitlik, ±0'ı ayırmaz.
-    expect(session.durationSeconds).toBeCloseTo(finished.result.durationSeconds, 0);
+    expect(session.durationSeconds).toBe(finished.result.durationSeconds);
   });
 
   it("başkasının oturumunu bitiremez ve cevap anahtarını okuyamaz", async () => {
@@ -199,5 +198,89 @@ describe("finishGame — route'tan taşınırken davranış korundu", () => {
     const userId = await createUser();
 
     expect(await finishGame({ userId, sessionId: 2147483647 })).toEqual({ status: "not_found" });
+  });
+});
+
+describe("finishGame — süre tek saatten (veritabanı) gelir", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Oturumu, veritabanı saatiyle `seconds` saniye önce başlamış yapar. */
+  async function backdateStart(sessionId: number, seconds: number) {
+    await db
+      .update(gameSessions)
+      .set({ startedAt: sql`now() - make_interval(secs => ${seconds})` })
+      .where(eq(gameSessions.id, sessionId));
+  }
+
+  const storedSession = async (sessionId: number) =>
+    (await db.select().from(gameSessions).where(eq(gameSessions.id, sessionId)))[0];
+
+  it.each([
+    ["1 saat GERİDE", -HOUR_MS],
+    ["1 saat İLERİDE", HOUR_MS],
+    ["sapma yok", 0],
+  ])("uygulama saati %s olsa da durationSeconds negatif değil ve küçük; saklananla birebir aynı", async (_label, offset) => {
+    const game = await startGame(["a"]);
+    skewAppClock(offset);
+
+    const finished = await finishGame({ userId: game.userId, sessionId: game.sessionId });
+    vi.useRealTimers();
+
+    expect(finished.status).toBe("ok");
+    if (finished.status !== "ok") return;
+    const { durationSeconds } = finished.result;
+
+    expect(Number.isInteger(durationSeconds)).toBe(true);
+    expect(durationSeconds).toBeGreaterThanOrEqual(0);
+    // Oyun az önce açıldı: gerçek süre saniyeler, ±3600 değil.
+    expect(durationSeconds).toBeLessThan(60);
+    // toBe: eskiden Math.round(-0.3) === -0 çıkıp Object.is ile 0'dan ayrılıyordu.
+    expect((await storedSession(game.sessionId)).durationSeconds).toBe(durationSeconds);
+  });
+
+  it.each([
+    ["1 saat GERİDE", -HOUR_MS],
+    ["1 saat İLERİDE", HOUR_MS],
+  ])("uygulama saati %s olsa da ended_at veritabanı saatidir", async (_label, offset) => {
+    const game = await startGame(["a"]);
+    skewAppClock(offset);
+
+    await finishGame({ userId: game.userId, sessionId: game.sessionId });
+    vi.useRealTimers();
+
+    const session = await storedSession(game.sessionId);
+    const drift = Math.abs(session.endedAt!.getTime() - (await dbNow()).getTime());
+    expect(drift).toBeLessThan(30_000);
+  });
+
+  it.each([
+    ["1 saat GERİDE", -HOUR_MS],
+    ["1 saat İLERİDE", HOUR_MS],
+  ])("gerçek süreyi (DB'de 90 sn önce başlayan oyun) uygulama saati %s olsa da doğru ölçer", async (_label, offset) => {
+    const game = await startGame(["a"]);
+    await backdateStart(game.sessionId, 90);
+    skewAppClock(offset);
+
+    const finished = await finishGame({ userId: game.userId, sessionId: game.sessionId });
+    vi.useRealTimers();
+
+    expect(finished.status).toBe("ok");
+    if (finished.status !== "ok") return;
+    expect(finished.result.durationSeconds).toBeGreaterThanOrEqual(90);
+    expect(finished.result.durationSeconds).toBeLessThan(95);
+  });
+
+  it("başlangıç gelecekteyse (DB saati geri sarmış) süre 0'a sabitlenir; negatif ya da -0 olmaz", async () => {
+    const game = await startGame(["a"]);
+    await backdateStart(game.sessionId, -3600); // 1 saat GELECEKTE
+
+    const finished = await finishGame({ userId: game.userId, sessionId: game.sessionId });
+
+    expect(finished.status).toBe("ok");
+    if (finished.status !== "ok") return;
+    expect(Object.is(finished.result.durationSeconds, 0)).toBe(true);
+    expect((await storedSession(game.sessionId)).durationSeconds).toBe(0);
   });
 });

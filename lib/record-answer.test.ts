@@ -10,7 +10,10 @@ import {
   createQuestion,
   createSession,
   createUser,
+  dbNow,
+  HOUR_MS,
   RIGHT,
+  skewAppClock,
   statsFor,
   warmPool,
   WRONG,
@@ -49,6 +52,20 @@ async function storedRow(f: Fixture) {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Satırın answered_at'ini, VERİTABANI saatiyle `seconds` saniye öncesine çeker.
+ * answered_at artık veritabanı saatiyle yazıldığı için testler "kısa bir süre
+ * bekleyip" aradaki farka güvenemez: yerel Docker VM'inin saati zaman zaman
+ * geri sarıyor (birkaç yüz ms - ~1 sn), iki işlem arasındaki fark 0'a sabitlenip
+ * testi aralıklı kırıyordu. Referansı açıkça kurmak belirleyici olur.
+ */
+async function backdateAnsweredAt(f: Fixture, seconds: number) {
+  await db
+    .update(gameAnswers)
+    .set({ answeredAt: sql`now() - make_interval(secs => ${seconds})` })
+    .where(and(eq(gameAnswers.sessionId, f.sessionId), eq(gameAnswers.questionId, f.questionId)));
+}
 
 describe("recordAnswer — aynı cevabı iki kez göndermek sayaçları bir artırır", () => {
   it("yanlış cevap, arka arkaya: wrong ve rejected_answers birer artar", async () => {
@@ -146,8 +163,8 @@ describe("recordAnswer — geçerli akışlar bozulmuyor", () => {
     const f = await createFixture();
 
     await pass(f);
+    await backdateAnsweredAt(f, 5);
     const firstPassAt = (await storedRow(f)).answeredAt!;
-    await sleep(20);
     const again = await pass(f);
     const row = await storedRow(f);
 
@@ -328,19 +345,6 @@ describe("recordAnswer — sahiplik ve bulunamayan satır", () => {
  * Date: zamanlayıcılar gerçek kalır, DB sürücüsü etkilenmez). Tek saat
  * kullanılıyorsa sonuç bundan HİÇ etkilenmemeli.
  */
-const HOUR_MS = 3_600_000;
-
-function skewAppClock(offsetMs: number) {
-  const realNow = Date.now();
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(realNow + offsetMs);
-}
-
-async function dbNow(): Promise<Date> {
-  const result = await db.execute(sql`select now() as now`);
-  return new Date((result.rows[0] as { now: string | Date }).now);
-}
-
 async function avgAnswerMs(questionId: number): Promise<number | null> {
   const [row] = await db
     .select({ avg: questionStats.avgAnswerMs })
@@ -399,7 +403,8 @@ describe("recordAnswer — geçen süre tek saatten (veritabanı) gelir", () => 
     vi.useRealTimers();
     const passElapsed = (await storedRow(f)).elapsedMs!;
 
-    await sleep(60);
+    // Pas DB saatiyle 5 sn önce olmuş sayılır (bkz. backdateAnsweredAt).
+    await backdateAnsweredAt(f, 5);
     skewAppClock(HOUR_MS);
     await submit(f, RIGHT);
     const answerElapsed = (await storedRow(f)).elapsedMs!;
@@ -407,9 +412,9 @@ describe("recordAnswer — geçen süre tek saatten (veritabanı) gelir", () => 
     // İlk dokunuş: referans oturum başlangıcı (~10 dk = 600 sn).
     expect(passElapsed).toBeGreaterThan(590_000);
     expect(passElapsed).toBeLessThan(630_000);
-    // İkincisi: referans PASIN answered_at'i. İki çağrı arasında uygulama saati
-    // 2 saat sıçradı; DB için ~60 ms geçti — 10 dakika DEĞİL.
-    expect(answerElapsed).toBeGreaterThanOrEqual(40);
+    // İkincisi: referans PASIN answered_at'i (~5 sn), oturum başlangıcı (~10 dk)
+    // DEĞİL; ve iki çağrı arasında uygulama saati 2 saat sıçramasına rağmen.
+    expect(answerElapsed).toBeGreaterThan(3_000);
     expect(answerElapsed).toBeLessThan(30_000);
   });
 
