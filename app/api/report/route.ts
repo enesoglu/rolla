@@ -94,7 +94,7 @@ export async function POST(request: Request) {
       userId: authSession.user.id,
       type: body.type,
       userTypedAnswer: played.submittedAnswer,
-      sessionId: String(sessionId),
+      sessionId,
       note,
       weightAtReport: reporter?.trustScore ?? 0.5,
     })

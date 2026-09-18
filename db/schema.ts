@@ -313,7 +313,8 @@ export const questionReports = pgTable("question_reports", {
 
   /** Şikâyet anında kullanıcının yazdığı cevap — serbest metinden değerli. */
   userTypedAnswer: text("user_typed_answer"),
-  sessionId: text("session_id"),
+  sessionId: integer("session_id").notNull()
+    .references(() => gameSessions.id),
 
   /**
    * Şikâyetçinin kısa açıklaması. suggestedAnswer'dan farklı: o, uygulanacak
@@ -397,6 +398,9 @@ export const questionReportsRelations = relations(questionReports, ({ one }) => 
   }),
   user: one(users, {
     fields: [questionReports.userId], references: [users.id],
+  }),
+  session: one(gameSessions, {
+    fields: [questionReports.sessionId], references: [gameSessions.id],
   }),
 }));
 

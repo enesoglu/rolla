@@ -1,0 +1,3 @@
+ALTER TABLE "question_reports" ALTER COLUMN "session_id" SET DATA TYPE integer USING "session_id"::integer;--> statement-breakpoint
+ALTER TABLE "question_reports" ALTER COLUMN "session_id" SET NOT NULL;--> statement-breakpoint
+ALTER TABLE "question_reports" ADD CONSTRAINT "question_reports_session_id_game_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."game_sessions"("id") ON DELETE no action ON UPDATE no action;
