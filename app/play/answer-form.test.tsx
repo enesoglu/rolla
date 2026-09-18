@@ -8,6 +8,7 @@ import {
   findAll,
   findOne,
   handler,
+  textOf,
 } from "../../tests/support/element-tree";
 import { AnswerForm } from "./answer-form";
 
@@ -18,9 +19,14 @@ type SetupOptions = {
   resolveImpl?: (answer: string) => Promise<void>;
   /** Odak isteklerini de `calls` kaydına yazar (varsayılan: yazmaz). */
   logFocus?: boolean;
+  /** Formun gösterdiği hata mesajı (varsayılan: yok). */
+  error?: string | null;
 };
 
-function setup(answerText = "kedi", { resolveImpl, logFocus = false }: SetupOptions = {}) {
+function setup(
+  answerText = "kedi",
+  { resolveImpl, logFocus = false, error = null }: SetupOptions = {},
+) {
   // Sıra önemli olan çağrıların ortak kaydı: prime, preventDefault, resolve.
   const calls: string[] = [];
   vi.mocked(primeAudioContext).mockReset();
@@ -49,6 +55,7 @@ function setup(answerText = "kedi", { resolveImpl, logFocus = false }: SetupOpti
       inputRef,
       flight,
       pending: flight.busy,
+      error,
     });
   const query = (tree: ReturnType<typeof render>) => ({
     tree,
@@ -535,5 +542,50 @@ describe("AnswerForm — istek hata ile bitince kontroller yeniden açılır", (
     await expect(handler(pas, "onClick")() as Promise<void>).rejects.toThrow("ağ koptu");
 
     expect(calls.at(-1)).toBe("focus");
+  });
+});
+
+describe("AnswerForm — başarısız istek mesajı", () => {
+  const MESSAGE = "Cevap gönderilemedi. Tekrar dene.";
+  const classesOf = (el: { props: { className?: string } }) =>
+    (el.props.className ?? "").split(/\s+/);
+  const alerts = (tree: Parameters<typeof findAll>[0]) =>
+    findAll(tree, (el) => el.props.role === "alert");
+
+  it("hata yokken hiçbir uyarı çizilmez", () => {
+    const { tree } = setup("kedi", { error: null });
+
+    expect(alerts(tree)).toHaveLength(0);
+  });
+
+  it("hata varken tek bir role=alert öğesi mesajı gösterir", () => {
+    const { tree } = setup("kedi", { error: MESSAGE });
+
+    const [alert, ...rest] = alerts(tree);
+    expect(rest).toHaveLength(0);
+    expect(alert.type).toBe("p");
+    expect(textOf(alert.props.children)).toBe(MESSAGE);
+    expect(classesOf(alert)).toContain("text-danger");
+  });
+
+  it("mesaj butonların altında, formun içinde", () => {
+    const { tree } = setup("kedi", { error: MESSAGE });
+
+    const order = findAll(
+      tree,
+      (el) => ["input", "button"].includes(String(el.type)) || el.props.role === "alert",
+    ).map((el) => (el.props.role === "alert" ? "alert" : String(el.type)));
+
+    expect(order).toEqual(["input", "button", "button", "alert"]);
+  });
+
+  it("mesaj kontrolleri kilitlemez: oyuncu aynı soruyu tekrar deneyebilir", async () => {
+    const { pas, gonder, form, onResolve } = setup("kedi", { error: MESSAGE });
+
+    expect(pas.props["aria-disabled"]).toBe(false);
+    expect(gonder.props["aria-disabled"]).toBe(false);
+
+    await handler(form, "onSubmit")(fakeEvent());
+    expect(onResolve).toHaveBeenCalledWith("kedi");
   });
 });

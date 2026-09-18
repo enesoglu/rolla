@@ -2,24 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { isEndGameCommand } from "../../lib/answer";
 import { TURKISH_ALPHABET as ALPHABET } from "../../lib/alphabet";
 import { GAME_DURATION_MS, isExpired, remainingSeconds } from "../../lib/countdown";
-import {
-  createRing,
-  isComplete,
-  markOutcome,
-  pickNextLetter,
-  selectLetter,
-  type RingState,
-} from "../../lib/ring";
+import { resolveAnswer } from "../../lib/resolve-answer";
+import { createRing, pickNextLetter, selectLetter, type RingState } from "../../lib/ring";
 import { createSingleFlight } from "../../lib/single-flight";
 import { isMuted, playCorrect, playPass, playWrong, primeAudioContext, setMuted } from "../../lib/sound";
+import { submitAnswer, type AnswerOutcome } from "../../lib/submit-answer";
 import { GameScreen } from "./game-screen";
 
 type GameQuestion = { questionId: number; letter: string; clue: string };
 type QuestionInfo = { questionId: number; clue: string };
-type AnswerOutcome = "correct" | "wrong" | "passed";
 type AnswerKeyItem = {
   letter: string;
   questionId: number;
@@ -54,6 +47,8 @@ export default function PlayClient() {
   // kilit `flight` içinde ve senkron (bkz. lib/single-flight.ts).
   const [pending, setPending] = useState(false);
   const [flight] = useState(() => createSingleFlight(setPending));
+  // Son cevap isteği başarısız olduysa gösterilen kısa mesaj (bkz. lib/resolve-answer.ts).
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -119,47 +114,31 @@ export default function PlayClient() {
   }
 
   async function resolveCurrent(answer: string) {
-    if (!selectedLetter || !sessionId) return;
-
-    // "bitir" yazıp göndermek cevap olarak işlenmez,
-    // oturumu doğrudan bitirir.
-    if (isEndGameCommand(answer)) {
-      void finishGame();
-      return;
-    }
-
-    const question = questionsByLetter.get(selectedLetter);
-    if (!question) return;
-
-    const res = await fetch("/api/answer", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId, questionId: question.questionId, answer }),
-    });
-    const { outcome } = (await res.json()) as { outcome: AnswerOutcome };
-
-    if (outcome === "correct") playCorrect();
-    else if (outcome === "wrong") playWrong();
-    else playPass();
-
-    const resolvedRing = markOutcome(ring, selectedLetter, outcome);
-    setAnswerText("");
-
-    if (isComplete(resolvedRing)) {
-      setRing(resolvedRing);
-      setSelectedLetter(null);
-      void finishGame();
-      return;
-    }
-
-    const nextLetter = pickNextLetter(resolvedRing, ALPHABET, selectedLetter);
-    setRing(nextLetter ? selectLetter(resolvedRing, nextLetter) : resolvedRing);
-    setSelectedLetter(nextLetter);
+    await resolveAnswer(
+      {
+        sessionId,
+        selectedLetter,
+        ring,
+        alphabet: ALPHABET,
+        questionIdForLetter: (letter) => questionsByLetter.get(letter)?.questionId,
+      },
+      {
+        submit: submitAnswer,
+        playOutcome,
+        setRing,
+        setSelectedLetter,
+        setAnswerText,
+        setError: setErrorMessage,
+        finishGame: () => void finishGame(),
+      },
+      answer,
+    );
   }
 
   function handleSelectLetter(letter: string) {
     primeAudioContext();
     if (ring[letter] === undefined) return;
+    setErrorMessage(null);
     setRing((r) => selectLetter(r, letter));
     setSelectedLetter(letter);
   }
@@ -230,11 +209,19 @@ export default function PlayClient() {
               inputRef,
               flight,
               pending,
+              error: errorMessage,
             }
           : null
       }
     />
   );
+}
+
+/** Yalnızca BAŞARILI istekte çağrılır; başarısız istekte hiçbir ses çalmaz. */
+function playOutcome(outcome: AnswerOutcome) {
+  if (outcome === "correct") playCorrect();
+  else if (outcome === "wrong") playWrong();
+  else playPass();
 }
 
 const OUTCOME_LABELS: Record<AnswerKeyItem["outcome"], string> = {

@@ -18,6 +18,8 @@ export type AnswerFormProps = {
   flight: SingleFlight;
   /** `flight.busy`nin render'a yansıması; yalnızca arayüz (aria-disabled) için. */
   pending: boolean;
+  /** Son isteğin başarısız olduğunu söyleyen kısa mesaj; yoksa null. */
+  error: string | null;
 };
 
 /**
@@ -33,6 +35,7 @@ export function AnswerForm({
   inputRef,
   flight,
   pending,
+  error,
 }: AnswerFormProps) {
   /**
    * Telefonda input odağı giderse klavye kapanır, sayfa zıplar ve kullanıcı
@@ -139,6 +142,12 @@ export function AnswerForm({
           Pas
         </button>
       </div>
+      {/* Başarısız istekte harf ilerlemez; oyuncu neden ilerlemediğini görsün, aynı soruyu tekrar denesin. */}
+      {error ? (
+        <p role="alert" className="text-danger text-sm">
+          {error}
+        </p>
+      ) : null}
     </form>
   );
 }

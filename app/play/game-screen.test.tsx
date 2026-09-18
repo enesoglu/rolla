@@ -69,8 +69,8 @@ function buildRing(): RingState {
   return selectLetter(ring, "ç");
 }
 
-function render(overrides: { withForm?: boolean; ring?: RingState } = {}) {
-  const { withForm = true, ring = buildRing() } = overrides;
+function render(overrides: { withForm?: boolean; ring?: RingState; error?: string | null } = {}) {
+  const { withForm = true, ring = buildRing(), error = null } = overrides;
   const onToggleMuted = vi.fn();
   const onSelectLetter = vi.fn();
 
@@ -90,6 +90,7 @@ function render(overrides: { withForm?: boolean; ring?: RingState } = {}) {
           inputRef: { current: null },
           flight: createSingleFlight(),
           pending: false,
+          error,
         }
       : null,
   });
@@ -117,6 +118,14 @@ describe("GameScreen — ekrandaki her interaktif öğe 44×44 tabanını taşı
     expect(interactive.filter((el) => el.type === "button").length).toBeGreaterThanOrEqual(27);
     expect(interactive.some((el) => el.type === "input")).toBe(false);
 
+    expect(belowTouchFloor(tree)).toEqual([]);
+  });
+
+  it("hata mesajı görünürken de ekran denetimden geçer (mesaj etkileşimli değil)", () => {
+    const { tree } = render({ error: "Cevap gönderilemedi. Tekrar dene." });
+
+    const alerts = findAll(tree, (el) => el.props.role === "alert", { expand: true });
+    expect(alerts).toHaveLength(1);
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
