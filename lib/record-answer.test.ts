@@ -1,3 +1,6 @@
+// DB'ye dokunuyor: hedef yerel değilse ya da NODE_ENV=production ise çalışmayı
+// reddeder. DB'ye dokunan ilk import'tan ÖNCE gelmek zorunda (bkz. tests/db-test-guard.test.ts).
+import "../tests/support/require-local-database";
 import { randomUUID } from "node:crypto";
 
 import { and, eq, inArray, sql } from "drizzle-orm";
