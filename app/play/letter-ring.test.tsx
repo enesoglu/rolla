@@ -93,3 +93,16 @@ describe("LetterRing — davranış taşınırken korundu", () => {
     expect(current.map((b) => textOf(b.props.children))).toEqual(["Ç"]);
   });
 });
+
+describe("LetterRing — dar ekran (~400px) düzeni", () => {
+  it("sabit piksel genişliği yok: tek meşru sabit 44px dokunma tabanı", () => {
+    const { tree } = render();
+
+    const fixedWidths = findAll(tree, () => true)
+      .flatMap(classesOf)
+      .filter((c) => /^(?:min-|max-)?w-(?:\d+|\[[^\]]+\])$/.test(c))
+      .filter((c) => c !== "min-w-11");
+
+    expect(fixedWidths).toEqual([]);
+  });
+});

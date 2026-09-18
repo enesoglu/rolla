@@ -277,3 +277,42 @@ describe("AnswerForm — dokunma hedefleri en az 44×44", () => {
     }
   });
 });
+
+describe("AnswerForm — dar ekran (~400px) düzeni", () => {
+  const classesOf = (el: { props: { className?: string } }) =>
+    (el.props.className ?? "").split(/\s+/);
+
+  it("form dikey yığılıyor ve tam genişlikte: kutu üstte, butonlar altta", () => {
+    const { form, tree } = setup();
+
+    expect(classesOf(form)).toEqual(expect.arrayContaining(["flex", "flex-col", "w-full"]));
+
+    // DOM sırası kutu → butonlar; flex-col ile görsel sıra da aynı.
+    const order = findAll(tree, (el) => ["input", "button"].includes(String(el.type))).map(
+      (el) => String(el.type),
+    );
+    expect(order).toEqual(["input", "button", "button"]);
+  });
+
+  it("butonlar tam genişlikte bir satırda, genişliği eşit paylaşıyor", () => {
+    const { tree, gonder, pas } = setup();
+    const row = findOne(tree, (el) => el.type === "div");
+
+    expect(classesOf(row)).toEqual(expect.arrayContaining(["flex", "w-full"]));
+    expect(classesOf(gonder)).toContain("flex-1");
+    expect(classesOf(pas)).toContain("flex-1");
+  });
+
+  it("sabit piksel genişliği yok: taşma yaratacak w-/min-w-/max-w- sayısal ya da keyfi sınıf kullanılmıyor", () => {
+    const { tree } = setup();
+
+    // 44px dokunma tabanı (min-w-11) tek meşru sabit; başka her sayısal/keyfi
+    // genişlik 400px'de taşabilir. Adlı token'lar (max-w-field) serbest.
+    const fixedWidths = findAll(tree, () => true)
+      .flatMap(classesOf)
+      .filter((c) => /^(?:min-|max-)?w-(?:\d+|\[[^\]]+\])$/.test(c))
+      .filter((c) => c !== "min-w-11");
+
+    expect(fixedWidths).toEqual([]);
+  });
+});

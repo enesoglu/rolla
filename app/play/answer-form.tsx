@@ -91,12 +91,17 @@ export function AnswerForm({
         className={`w-full rounded-md border border-border p-sm ${TOUCH_TARGET_CLASS}`}
         autoComplete="off"
       />
-      <div className="flex gap-sm">
+      {/*
+        Dar ekranda (~400px) butonlar cevap kutusunun ALTINDA, tam genişlikte
+        ve eşit paylaşımlı: sabit piksel genişliği yok, bu yüzden form
+        genişliğinin dışına taşıp yatay kaydırma çıkaramazlar.
+      */}
+      <div className="flex w-full gap-sm">
         {/* Gönder bir submit butonu: Enter'la aynı form onSubmit'inden geçer. */}
         <button
           type="submit"
           onMouseDown={keepInputFocus}
-          className={`rounded-md bg-accent px-md py-sm text-accent-foreground ${TOUCH_TARGET_CLASS}`}
+          className={`flex-1 rounded-md bg-accent px-md py-sm text-accent-foreground ${TOUCH_TARGET_CLASS}`}
         >
           Gönder
         </button>
@@ -104,7 +109,7 @@ export function AnswerForm({
           type="button"
           onClick={pass}
           onMouseDown={keepInputFocus}
-          className={`rounded-md border border-border bg-surface px-md py-sm ${TOUCH_TARGET_CLASS}`}
+          className={`flex-1 rounded-md border border-border bg-surface px-md py-sm ${TOUCH_TARGET_CLASS}`}
         >
           Pas
         </button>
