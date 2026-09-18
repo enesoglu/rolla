@@ -34,6 +34,23 @@ import {
 } from "./answer";
 import { db } from "./db";
 
+/**
+ * Bu cevabın, önceki dokunuştan (önceki pas ya da oturum başlangıcı) beri geçen
+ * süresi, ms — TAMAMEN veritabanı saatiyle: `now()` ile satırdaki/oturumdaki
+ * zaman damgaları aynı saatten gelir. Eskiden answered_at uygulamanın
+ * `new Date()`iyle yazılıyor, süre `Date.now()` − (DB'nin now()'ıyla yazılmış
+ * started_at) olarak hesaplanıyordu: iki saat aynı çıkarmada buluşuyordu.
+ * Üretimde ikisi aynı makinede olduğu için zararsızdı, ama DB ayrı bir hosta
+ * taşınırsa avg_answer_ms sessizce çöp üretirdi.
+ *
+ * greatest(0, ...): DB saati geri sarsa bile (NTP düzeltmesi) süre negatif
+ * olamaz; çöp bir negatif değer avg_answer_ms'i zehirlerdi.
+ *
+ * UPDATE'in SET listesinde sütun başvuruları ESKİ satır değerini görür, yani
+ * answered_at burada bu güncellemenin yazdığı değil, önceki dokunuştur.
+ */
+const ELAPSED_SINCE_PREVIOUS_TOUCH_MS = sql<number>`greatest(0, round(extract(epoch from (now() - coalesce(${gameAnswers.answeredAt}, (select ${gameSessions.startedAt} from ${gameSessions} where ${gameSessions.id} = ${gameAnswers.sessionId})))) * 1000))::int`;
+
 export type RecordAnswerInput = {
   /** Auth'tan gelen, doğrulanmış kullanıcı. */
   userId: string;
@@ -60,8 +77,6 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
     .select({
       id: gameAnswers.id,
       outcome: gameAnswers.outcome,
-      answeredAt: gameAnswers.answeredAt,
-      sessionStartedAt: gameSessions.startedAt,
       sessionUserId: gameSessions.userId,
     })
     .from(gameAnswers)
@@ -93,14 +108,12 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
   // bayat olabilir — asıl koruma aşağıdaki koşullu UPDATE'tir.
   if (!result.allowed) return { status: "ok", outcome: result.outcome };
 
-  const referenceTime = current.answeredAt ?? current.sessionStartedAt;
-  const elapsedMs = Date.now() - referenceTime.getTime();
-
+  // answered_at ve süre AYNI saatten (veritabanı): bkz. ELAPSED_SINCE_PREVIOUS_TOUCH_MS.
   const values = {
     submittedAnswer: submitted || null,
     outcome: result.outcome,
-    answeredAt: new Date(),
-    elapsedMs,
+    answeredAt: sql`now()`,
+    elapsedMs: ELAPSED_SINCE_PREVIOUS_TOUCH_MS,
   };
 
   const outcome = await db.transaction(async (tx) => {
@@ -115,14 +128,17 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
       : ["unanswered", ...OPEN_OUTCOMES.filter((state) => state !== "unanswered")];
 
     let claimedFrom: GameAnswerOutcome | null = null;
+    // Veritabanının hesapladığı süre; avg_answer_ms bundan beslenir.
+    let elapsedMs = 0;
     for (const from of claimOrder) {
       const claimed = await tx
         .update(gameAnswers)
         .set(values)
         .where(and(eq(gameAnswers.id, current.id), eq(gameAnswers.outcome, from)))
-        .returning({ id: gameAnswers.id });
+        .returning({ id: gameAnswers.id, elapsedMs: gameAnswers.elapsedMs });
       if (claimed.length > 0) {
         claimedFrom = from;
+        elapsedMs = claimed[0].elapsedMs ?? 0;
         break;
       }
     }

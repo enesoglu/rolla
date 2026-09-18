@@ -1,10 +1,10 @@
 // DB'ye dokunuyor: hedef yerel değilse ya da NODE_ENV=production ise çalışmayı
 // reddeder. DB'ye dokunan ilk import'tan ÖNCE gelmek zorunda (bkz. tests/db-test-guard.test.ts).
 import "../tests/support/require-local-database";
-import { and, eq } from "drizzle-orm";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { and, eq, sql } from "drizzle-orm";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { gameAnswers } from "../db/schema";
+import { gameAnswers, gameSessions, questionStats } from "../db/schema";
 import {
   cleanupFixtures,
   createQuestion,
@@ -313,5 +313,169 @@ describe("recordAnswer — sahiplik ve bulunamayan satır", () => {
     });
 
     expect(result).toEqual({ status: "not_found" });
+  });
+});
+
+/**
+ * Süre TEK saatten gelir: answered_at ve elapsed_ms tamamen veritabanı saatiyle
+ * yazılır/hesaplanır. Eskiden answered_at uygulamanın `new Date()`iyle yazılıyor,
+ * elapsed_ms `Date.now()` − (DB'nin now()'ıyla yazılmış started_at) idi: iki saat
+ * aynı çıkarmada buluşuyordu. Üretimde ikisi aynı makinede olduğu için zararsızdı,
+ * DB ayrı bir hosta taşınırsa (ya da yerel Docker'ın ~1 sn kayan saatinde)
+ * `avg_answer_ms` sessizce çöp üretirdi.
+ *
+ * Sapmayı taklit etmek için uygulamanın `Date`ini ±1 saat kaydırırız (yalnızca
+ * Date: zamanlayıcılar gerçek kalır, DB sürücüsü etkilenmez). Tek saat
+ * kullanılıyorsa sonuç bundan HİÇ etkilenmemeli.
+ */
+const HOUR_MS = 3_600_000;
+
+function skewAppClock(offsetMs: number) {
+  const realNow = Date.now();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(realNow + offsetMs);
+}
+
+async function dbNow(): Promise<Date> {
+  const result = await db.execute(sql`select now() as now`);
+  return new Date((result.rows[0] as { now: string | Date }).now);
+}
+
+async function avgAnswerMs(questionId: number): Promise<number | null> {
+  const [row] = await db
+    .select({ avg: questionStats.avgAnswerMs })
+    .from(questionStats)
+    .where(eq(questionStats.questionId, questionId));
+  return row?.avg ?? null;
+}
+
+describe("recordAnswer — geçen süre tek saatten (veritabanı) gelir", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["1 saat GERİDE", -HOUR_MS],
+    ["1 saat İLERİDE", HOUR_MS],
+    ["sapma yok", 0],
+  ])("uygulama saati %s olsa da elapsed_ms negatif değil ve küçük", async (_label, offset) => {
+    const f = await createFixture();
+    skewAppClock(offset);
+
+    await submit(f, WRONG);
+
+    const row = await storedRow(f);
+    expect(row.elapsedMs).not.toBeNull();
+    expect(row.elapsedMs!).toBeGreaterThanOrEqual(0);
+    // Oturum az önce açıldı: gerçek süre saniyeler, ±1 saat değil.
+    expect(row.elapsedMs!).toBeLessThan(60_000);
+  });
+
+  it.each([
+    ["1 saat GERİDE", -HOUR_MS],
+    ["1 saat İLERİDE", HOUR_MS],
+  ])("uygulama saati %s olsa da answered_at veritabanı saatidir", async (_label, offset) => {
+    const f = await createFixture();
+    skewAppClock(offset);
+
+    await submit(f, WRONG);
+    vi.useRealTimers();
+
+    const row = await storedRow(f);
+    const drift = Math.abs(row.answeredAt!.getTime() - (await dbNow()).getTime());
+    expect(drift).toBeLessThan(30_000);
+  });
+
+  it("pas → cevap: ilk dokunuş oturum başlangıcından, ikincisi pastan itibaren ölçülür; uygulama saatinden bağımsız", async () => {
+    const f = await createFixture();
+    // Oturum 10 dakika önce başlamış (DB saatiyle): iki referansı ayırt edilebilir kılar.
+    await db
+      .update(gameSessions)
+      .set({ startedAt: sql`now() - interval '10 minutes'` })
+      .where(eq(gameSessions.id, f.sessionId));
+
+    skewAppClock(-HOUR_MS);
+    await pass(f);
+    vi.useRealTimers();
+    const passElapsed = (await storedRow(f)).elapsedMs!;
+
+    await sleep(60);
+    skewAppClock(HOUR_MS);
+    await submit(f, RIGHT);
+    const answerElapsed = (await storedRow(f)).elapsedMs!;
+
+    // İlk dokunuş: referans oturum başlangıcı (~10 dk = 600 sn).
+    expect(passElapsed).toBeGreaterThan(590_000);
+    expect(passElapsed).toBeLessThan(630_000);
+    // İkincisi: referans PASIN answered_at'i. İki çağrı arasında uygulama saati
+    // 2 saat sıçradı; DB için ~60 ms geçti — 10 dakika DEĞİL.
+    expect(answerElapsed).toBeGreaterThanOrEqual(40);
+    expect(answerElapsed).toBeLessThan(30_000);
+  });
+
+  it("veritabanı saati geri sararsa (referans gelecekte) süre 0'a sabitlenir, negatif olmaz", async () => {
+    const f = await createFixture();
+    await db
+      .update(gameSessions)
+      .set({ startedAt: sql`now() + interval '1 hour'` })
+      .where(eq(gameSessions.id, f.sessionId));
+
+    await submit(f, WRONG);
+
+    expect((await storedRow(f)).elapsedMs).toBe(0);
+  });
+
+  it("önceki pasın answered_at'i gelecekteyse de süre 0'a sabitlenir", async () => {
+    const f = await createFixture();
+    await pass(f);
+    await db
+      .update(gameAnswers)
+      .set({ answeredAt: sql`now() + interval '1 hour'` })
+      .where(and(eq(gameAnswers.sessionId, f.sessionId), eq(gameAnswers.questionId, f.questionId)));
+
+    await submit(f, RIGHT);
+
+    expect((await storedRow(f)).elapsedMs).toBe(0);
+  });
+
+  it("avg_answer_ms DB'nin hesapladığı süreden beslenir; uygulama saati sapsa da çöp üretmez", async () => {
+    const first = await createFixture();
+    skewAppClock(-HOUR_MS);
+    await submit(first, WRONG);
+    vi.useRealTimers();
+
+    const firstElapsed = (await storedRow(first)).elapsedMs!;
+    expect(firstElapsed).toBeGreaterThanOrEqual(0);
+    // İlk çözülen: ortalama tam olarak o sürenin kendisi.
+    expect(await avgAnswerMs(first.questionId)).toBe(firstElapsed);
+
+    // Aynı soru başka bir oturumda, bu kez saat İLERİDE: ortalama iki gerçek sürenin ortası.
+    const secondSessionId = await createSession(first.userId, [
+      { questionId: first.questionId, letter: "z" },
+    ]);
+    const second: Fixture = { ...first, sessionId: secondSessionId };
+    skewAppClock(HOUR_MS);
+    await submit(second, WRONG);
+    vi.useRealTimers();
+
+    const secondElapsed = (await storedRow(second)).elapsedMs!;
+    expect(secondElapsed).toBeGreaterThanOrEqual(0);
+    expect(secondElapsed).toBeLessThan(60_000);
+    expect(await avgAnswerMs(first.questionId)).toBe(
+      Math.round((firstElapsed * 1 + secondElapsed) / 2),
+    );
+  });
+
+  it("yinelenen (kaybeden) istek süreyi ve answered_at'i değiştirmez", async () => {
+    const f = await createFixture();
+    await submit(f, WRONG);
+    const before = await storedRow(f);
+
+    await sleep(30);
+    await submit(f, WRONG);
+    const after = await storedRow(f);
+
+    expect(after.elapsedMs).toBe(before.elapsedMs);
+    expect(after.answeredAt!.getTime()).toBe(before.answeredAt!.getTime());
   });
 });
