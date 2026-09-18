@@ -11,11 +11,13 @@ import {
   markOutcome,
   pickNextLetter,
   selectLetter,
+  tallyRing,
   type RingState,
 } from "../../lib/ring";
 import { isMuted, playCorrect, playPass, playWrong, primeAudioContext, setMuted } from "../../lib/sound";
 import { AnswerForm } from "./answer-form";
 import { LetterRing } from "./letter-ring";
+import { ScoreLine } from "./score-line";
 
 type GameQuestion = { questionId: number; letter: string; clue: string };
 type QuestionInfo = { questionId: number; clue: string };
@@ -222,6 +224,8 @@ export default function PlayClient() {
           {muted ? "Sesi aç" : "Sesi kapat"}
         </button>
       </div>
+
+      <ScoreLine {...tallyRing(ring)} />
 
       <LetterRing ring={ring} onSelectLetter={handleSelectLetter} />
 
