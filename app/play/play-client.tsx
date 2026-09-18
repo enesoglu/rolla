@@ -14,6 +14,7 @@ import {
   tallyRing,
   type RingState,
 } from "../../lib/ring";
+import { createSingleFlight } from "../../lib/single-flight";
 import { isMuted, playCorrect, playPass, playWrong, primeAudioContext, setMuted } from "../../lib/sound";
 import { AnswerForm } from "./answer-form";
 import { LetterRing } from "./letter-ring";
@@ -52,6 +53,10 @@ export default function PlayClient() {
   const [muted, setMutedState] = useState(() => isMuted());
   const inputRef = useRef<HTMLInputElement>(null);
   const finishingRef = useRef(false);
+  // Aynı anda tek cevap/pas isteği. `pending` yalnızca arayüzü yansıtır; asıl
+  // kilit `flight` içinde ve senkron (bkz. lib/single-flight.ts).
+  const [pending, setPending] = useState(false);
+  const [flight] = useState(() => createSingleFlight(setPending));
 
   useEffect(() => {
     let cancelled = false;
@@ -236,6 +241,8 @@ export default function PlayClient() {
           onAnswerChange={setAnswerText}
           onResolve={resolveCurrent}
           inputRef={inputRef}
+          flight={flight}
+          pending={pending}
         />
       ) : (
         <p>Sıradaki harf yok.</p>

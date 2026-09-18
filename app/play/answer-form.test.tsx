@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { createSingleFlight } from "../../lib/single-flight";
 import { primeAudioContext } from "../../lib/sound";
 import {
   buttonLabelled,
@@ -36,23 +37,35 @@ function setup(answerText = "kedi", { resolveImpl, logFocus = false }: SetupOpti
   });
   const inputRef = { current: { focus } as unknown as HTMLInputElement };
 
-  const tree = AnswerForm({
-    clue: "Miyavlayan evcil hayvan",
-    answerText,
-    onAnswerChange: vi.fn(),
-    onResolve,
-    inputRef,
-  });
-
-  return {
+  // Üst bileşenin yaptığı gibi tek bir kilit; `pending` her render'da onun
+  // anlık durumundan gelir (PlayClient'ta setPending ile aynı sonuç).
+  const flight = createSingleFlight();
+  const render = () =>
+    AnswerForm({
+      clue: "Miyavlayan evcil hayvan",
+      answerText,
+      onAnswerChange: vi.fn(),
+      onResolve,
+      inputRef,
+      flight,
+      pending: flight.busy,
+    });
+  const query = (tree: ReturnType<typeof render>) => ({
     tree,
-    calls,
-    onResolve,
-    focus,
     form: findOne(tree, byTag("form")),
     input: findOne(tree, byTag("input")),
     gonder: findOne(tree, buttonLabelled("Gönder")),
     pas: findOne(tree, buttonLabelled("Pas")),
+  });
+
+  return {
+    ...query(render()),
+    calls,
+    onResolve,
+    focus,
+    flight,
+    /** Aynı prop'larla yeniden çizer: uçan istek sırasındaki arayüzü görmek için. */
+    rerender: () => query(render()),
   };
 }
 
@@ -314,5 +327,213 @@ describe("AnswerForm — dar ekran (~400px) düzeni", () => {
       .filter((c) => c !== "min-w-11");
 
     expect(fixedWidths).toEqual([]);
+  });
+});
+
+describe("AnswerForm — istek uçarken ikinci gönderim tetiklenmez", () => {
+  /** Elle bitirilebilen sunucu yanıtı: "uçan istek". */
+  function inFlight(answerText = "kedi") {
+    let finish!: () => void;
+    let fail!: (error: Error) => void;
+    const ctx = setup(answerText, {
+      resolveImpl: () =>
+        new Promise<void>((resolve, reject) => {
+          finish = resolve;
+          fail = reject;
+        }),
+    });
+    return { ...ctx, finish: () => finish(), fail: (e: Error) => fail(e) };
+  }
+
+  it("Pas'a art arda iki kez dokunmak tek istek gönderir (aynı tick'te bile)", async () => {
+    const { pas, onResolve, finish } = inFlight();
+
+    const first = handler(pas, "onClick")() as Promise<void>;
+    const second = handler(pas, "onClick")() as Promise<void>;
+
+    expect(onResolve).toHaveBeenCalledTimes(1);
+
+    finish();
+    await Promise.all([first, second]);
+    expect(onResolve).toHaveBeenCalledTimes(1);
+  });
+
+  it("Gönder'e art arda iki kez basmak tek istek gönderir; yok sayılan gönderim yine de preventDefault eder", async () => {
+    const { form, onResolve, finish } = inFlight("kedi");
+
+    const firstEvent = fakeEvent();
+    const secondEvent = fakeEvent();
+    const first = handler(form, "onSubmit")(firstEvent) as Promise<void>;
+    const second = handler(form, "onSubmit")(secondEvent) as Promise<void>;
+
+    expect(onResolve).toHaveBeenCalledTimes(1);
+    // Yok sayılsa da varsayılan engellenmeli, yoksa tarayıcı sayfayı yeniden yükler.
+    expect(secondEvent.preventDefault).toHaveBeenCalledTimes(1);
+
+    finish();
+    await Promise.all([first, second]);
+  });
+
+  it("Enter'ın tuş tekrarı: uçan istek varken gelen form gönderimi yok sayılır", async () => {
+    const { form, input, onResolve, finish } = inFlight("kedi");
+
+    const first = handler(form, "onSubmit")(fakeEvent()) as Promise<void>;
+
+    // Enter basılı tutulunca keydown tekrar eder; engellenmez, tarayıcı formu
+    // yine gönderir — kilit bunu yakalar.
+    const repeat = fakeEvent("Enter");
+    handler(input, "onKeyDown")(repeat);
+    expect(repeat.preventDefault).not.toHaveBeenCalled();
+    await handler(form, "onSubmit")(fakeEvent());
+
+    expect(onResolve).toHaveBeenCalledTimes(1);
+    finish();
+    await first;
+  });
+
+  it("Tab: uçan istek varken odak kaymasın diye engellenir ama ikinci pas gönderilmez", async () => {
+    const { input, form, onResolve, finish } = inFlight("kedi");
+
+    const first = handler(form, "onSubmit")(fakeEvent()) as Promise<void>;
+
+    const tab = fakeEvent("Tab");
+    await handler(input, "onKeyDown")(tab);
+
+    expect(tab.preventDefault).toHaveBeenCalledTimes(1);
+    expect(onResolve).toHaveBeenCalledTimes(1);
+    expect(onResolve).toHaveBeenCalledWith("kedi");
+
+    finish();
+    await first;
+  });
+
+  it("yollar arası tek kilit: uçan Pas varken Gönder de, uçan Gönder varken Pas da yok sayılır", async () => {
+    const passFirst = inFlight("kedi");
+    const p = handler(passFirst.pas, "onClick")() as Promise<void>;
+    await handler(passFirst.form, "onSubmit")(fakeEvent());
+    expect(passFirst.onResolve).toHaveBeenCalledTimes(1);
+    expect(passFirst.onResolve).toHaveBeenCalledWith("");
+    passFirst.finish();
+    await p;
+
+    const submitFirst = inFlight("kedi");
+    const s = handler(submitFirst.form, "onSubmit")(fakeEvent()) as Promise<void>;
+    await handler(submitFirst.pas, "onClick")();
+    expect(submitFirst.onResolve).toHaveBeenCalledTimes(1);
+    expect(submitFirst.onResolve).toHaveBeenCalledWith("kedi");
+    submitFirst.finish();
+    await s;
+  });
+
+  it("istek bitince yeni gönderim çalışır", async () => {
+    const { pas, onResolve, finish } = inFlight();
+
+    const first = handler(pas, "onClick")() as Promise<void>;
+    finish();
+    await first;
+
+    void handler(pas, "onClick")();
+    expect(onResolve).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("AnswerForm — uçan istek sırasında arayüz", () => {
+  const ariaDisabled = (el: { props: Record<string, unknown> }) => el.props["aria-disabled"];
+
+  it("Gönder ve Pas aria-disabled olur; cevap kutusu AÇIK kalır (klavye kapanmasın)", async () => {
+    const { pas, rerender, flight } = setup("kedi", { resolveImpl: () => new Promise(() => {}) });
+
+    expect(ariaDisabled(rerender().gonder)).toBe(false);
+    expect(ariaDisabled(rerender().pas)).toBe(false);
+
+    void handler(pas, "onClick")();
+    expect(flight.busy).toBe(true);
+
+    const during = rerender();
+    expect(ariaDisabled(during.gonder)).toBe(true);
+    expect(ariaDisabled(during.pas)).toBe(true);
+    // Input devre dışı olursa telefonda klavye kapanır.
+    expect(during.input.props.disabled).toBeUndefined();
+    expect(during.input.props.readOnly).toBeUndefined();
+  });
+
+  it("butonlar gerçek `disabled` değil: fare olayları (odak koruması) yutulmasın", () => {
+    const { gonder, pas, rerender } = setup("kedi", { resolveImpl: () => new Promise(() => {}) });
+    void handler(pas, "onClick")();
+
+    for (const button of [rerender().gonder, rerender().pas]) {
+      expect(button.props.disabled).toBeUndefined();
+      const down = fakeEvent();
+      handler(button, "onMouseDown")(down);
+      expect(down.preventDefault).toHaveBeenCalledTimes(1);
+    }
+    expect(gonder.props.type).toBe("submit");
+  });
+
+  it("devre dışı görünüm sınıfı tanımlı (aria-disabled:opacity-40)", () => {
+    const { gonder, pas } = setup();
+
+    for (const button of [gonder, pas]) {
+      expect(button.props.className).toContain("aria-disabled:opacity-40");
+    }
+  });
+
+  it("istek bitince butonlar yeniden etkinleşir", async () => {
+    const { pas, rerender, finish } = (() => {
+      let done!: () => void;
+      const ctx = setup("kedi", {
+        resolveImpl: () =>
+          new Promise<void>((resolve) => {
+            done = resolve;
+          }),
+      });
+      return { ...ctx, finish: () => done() };
+    })();
+
+    const running = handler(pas, "onClick")() as Promise<void>;
+    expect(ariaDisabled(rerender().pas)).toBe(true);
+
+    finish();
+    await running;
+
+    expect(ariaDisabled(rerender().pas)).toBe(false);
+    expect(ariaDisabled(rerender().gonder)).toBe(false);
+  });
+});
+
+describe("AnswerForm — istek hata ile bitince kontroller yeniden açılır", () => {
+  it("başarısız tek istek oyunu kilitlemez: butonlar etkinleşir ve sonraki gönderim çalışır", async () => {
+    let attempt = 0;
+    const { pas, form, rerender, onResolve, flight } = setup("kedi", {
+      resolveImpl: async () => {
+        attempt += 1;
+        if (attempt === 1) throw new Error("ağ koptu");
+      },
+    });
+
+    // Yol içinde arayüz kilitli, hata sonrası açık.
+    const failing = handler(pas, "onClick")() as Promise<void>;
+    expect(rerender().pas.props["aria-disabled"]).toBe(true);
+    await expect(failing).rejects.toThrow("ağ koptu");
+
+    expect(flight.busy).toBe(false);
+    expect(rerender().pas.props["aria-disabled"]).toBe(false);
+    expect(rerender().gonder.props["aria-disabled"]).toBe(false);
+
+    // Yeniden denemek mümkün: hem Gönder hem Pas yolu çalışır.
+    await handler(form, "onSubmit")(fakeEvent());
+    expect(onResolve).toHaveBeenCalledTimes(2);
+    expect(onResolve).toHaveBeenLastCalledWith("kedi");
+  });
+
+  it("hata sonrası odak input'a geri verilir (klavye açık kalır)", async () => {
+    const { pas, calls } = setup("kedi", {
+      logFocus: true,
+      resolveImpl: () => Promise.reject(new Error("ağ koptu")),
+    });
+
+    await expect(handler(pas, "onClick")() as Promise<void>).rejects.toThrow("ağ koptu");
+
+    expect(calls.at(-1)).toBe("focus");
   });
 });
