@@ -18,6 +18,7 @@ import { createSingleFlight } from "../../lib/single-flight";
 import { isMuted, playCorrect, playPass, playWrong, primeAudioContext, setMuted } from "../../lib/sound";
 import { AnswerForm } from "./answer-form";
 import { LetterRing } from "./letter-ring";
+import { MuteToggle } from "./mute-toggle";
 import { ScoreLine } from "./score-line";
 
 type GameQuestion = { questionId: number; letter: string; clue: string };
@@ -217,17 +218,14 @@ export default function PlayClient() {
         <div className="text-2xl font-bold">
           {minutes}:{seconds}
         </div>
-        <button
-          type="button"
-          onClick={() => {
+        <MuteToggle
+          muted={muted}
+          onToggle={() => {
             const next = !muted;
             setMuted(next);
             setMutedState(next);
           }}
-          className="text-muted text-sm underline"
-        >
-          {muted ? "Sesi aç" : "Sesi kapat"}
-        </button>
+        />
       </div>
 
       <ScoreLine {...tallyRing(ring)} />
