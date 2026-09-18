@@ -13,6 +13,7 @@ import {
   selectLetter,
   type RingState,
 } from "../../lib/ring";
+import { isMuted, playCorrect, playPass, playWrong, setMuted } from "../../lib/sound";
 
 type GameQuestion = { questionId: number; letter: string; clue: string };
 type QuestionInfo = { questionId: number; clue: string };
@@ -44,6 +45,7 @@ export default function PlayClient() {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [finishResult, setFinishResult] = useState<FinishResult | null>(null);
+  const [muted, setMutedState] = useState(() => isMuted());
   const inputRef = useRef<HTMLInputElement>(null);
   const finishingRef = useRef(false);
 
@@ -130,6 +132,10 @@ export default function PlayClient() {
     });
     const { outcome } = (await res.json()) as { outcome: AnswerOutcome };
 
+    if (outcome === "correct") playCorrect();
+    else if (outcome === "wrong") playWrong();
+    else playPass();
+
     const resolvedRing = markOutcome(ring, selectedLetter, outcome);
     setAnswerText("");
 
@@ -211,8 +217,21 @@ export default function PlayClient() {
 
   return (
     <main className="flex min-h-screen flex-col items-center gap-lg p-lg">
-      <div className="text-2xl font-bold">
-        {minutes}:{seconds}
+      <div className="flex items-center gap-md">
+        <div className="text-2xl font-bold">
+          {minutes}:{seconds}
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            const next = !muted;
+            setMuted(next);
+            setMutedState(next);
+          }}
+          className="text-muted text-sm underline"
+        >
+          {muted ? "Sesi aç" : "Sesi kapat"}
+        </button>
       </div>
 
       <div className="flex flex-wrap justify-center gap-xs" role="list" aria-label="Harf halkası">
