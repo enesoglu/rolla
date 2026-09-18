@@ -38,18 +38,26 @@ export const DEV_SESSION_COOKIE = {
   },
 } as const;
 
-export async function createDevSession(): Promise<{ sessionToken: string; expires: Date }> {
+/**
+ * `email` parametresi sadece testler için var: her test kendi tek kullanımlık
+ * adresini üretip geçiriyor ki gerçek `dev@localhost` hesabına (ve ona bağlı
+ * oynanış telemetrisine) hiç dokunmasın. Gerçek çağrı (app/giris/page.tsx)
+ * parametresiz kalır, hep aynı sabit hesabı kullanır.
+ */
+export async function createDevSession(
+  email: string = DEV_LOGIN_EMAIL,
+): Promise<{ sessionToken: string; expires: Date }> {
   if (!isDevLoginEnabled()) {
     throw new Error("Yerel geliştirme girişi bu ortamda kapalı.");
   }
 
   // DrizzleAdapter bu üç metodu her zaman uygular; Adapter arayüzündeki
   // opsiyonellik generic adaptörler için, bizimkinde geçerli değil.
-  let user = await adapter.getUserByEmail!(DEV_LOGIN_EMAIL);
+  let user = await adapter.getUserByEmail!(email);
   if (!user) {
     user = await adapter.createUser!({
       id: randomUUID(),
-      email: DEV_LOGIN_EMAIL,
+      email,
       name: "Yerel Geliştirici",
       emailVerified: null,
     });
