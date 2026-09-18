@@ -32,22 +32,27 @@ export function AnswerForm({
     void onResolve(answerText);
   }
 
-  function handlePassClick() {
+  /**
+   * Pas'ın TEK yolu: Pas butonu da Tab kısayolu da buradan geçer, ayrı bir
+   * pas mantığı yok. Yazılı metin görmezden gelinir, boş cevap gönderilir.
+   */
+  function pass() {
     primeAudioContext();
-    void onResolve("");
+    return onResolve("");
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    // Safari/iOS, AudioContext.resume()'un gerçek jest handler'ının senkron
-    // çağrı yığınında olmasını istiyor — burada, herhangi bir await'ten önce.
-    primeAudioContext();
-
     if (e.key === "Tab") {
       // Tarayıcının varsayılan Tab davranışı odağı bir sonraki elemana taşır;
       // burada Tab'ı pas geçme kısayolu olarak kullanıyoruz, odak kutuda kalır.
       e.preventDefault();
-      void onResolve("");
+      void pass();
+      return;
     }
+
+    // Safari/iOS, AudioContext.resume()'un gerçek jest handler'ının senkron
+    // çağrı yığınında olmasını istiyor — burada, herhangi bir await'ten önce.
+    primeAudioContext();
   }
 
   return (
@@ -68,7 +73,7 @@ export function AnswerForm({
         </button>
         <button
           type="button"
-          onClick={handlePassClick}
+          onClick={() => void pass()}
           className="rounded-md border border-border bg-surface px-md py-sm"
         >
           Pas

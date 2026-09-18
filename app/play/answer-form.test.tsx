@@ -109,6 +109,44 @@ describe("AnswerForm — Gönder ve Pas butonları", () => {
   });
 });
 
+describe("AnswerForm — Pas butonu ile Tab aynı kod yolunu kullanır", () => {
+  function passViaButton(answerText: string) {
+    const { pas, calls, onResolve } = setup(answerText);
+    handler(pas, "onClick")(fakeEvent());
+    return { calls, onResolve };
+  }
+
+  function passViaTab(answerText: string) {
+    const { input, calls, onResolve } = setup(answerText);
+    handler(input, "onKeyDown")(fakeEvent("Tab"));
+    return { calls, onResolve };
+  }
+
+  it("aynı çağrı dizisini üretir: önce prime, sonra boş cevapla resolve", () => {
+    const button = passViaButton("kedi");
+    const tab = passViaTab("kedi");
+
+    expect(button.calls).toEqual(["prime", "resolve:"]);
+    expect(tab.calls).toEqual(button.calls);
+  });
+
+  it("kutuda yazılı metin olsa da ikisi de onu görmezden gelip boş cevap gönderir", () => {
+    for (const { onResolve } of [passViaButton("yarım kalmış"), passViaTab("yarım kalmış")]) {
+      expect(onResolve).toHaveBeenCalledTimes(1);
+      expect(onResolve).toHaveBeenCalledWith("");
+    }
+  });
+
+  it("Tab dışındaki tuşlar pas geçmez", () => {
+    const { input, onResolve } = setup();
+
+    handler(input, "onKeyDown")(fakeEvent("a"));
+    handler(input, "onKeyDown")(fakeEvent("Enter"));
+
+    expect(onResolve).not.toHaveBeenCalled();
+  });
+});
+
 describe("AnswerForm — butonlar primeAudioContext'i her şeyden önce çağırır", () => {
   it("Pas: prime senkron ve resolve'dan önce", () => {
     const { pas, calls } = setup();
