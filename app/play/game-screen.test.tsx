@@ -69,10 +69,21 @@ function buildRing(): RingState {
   return selectLetter(ring, "ç");
 }
 
-function render(overrides: { withForm?: boolean; ring?: RingState; error?: string | null } = {}) {
-  const { withForm = true, ring = buildRing(), error = null } = overrides;
+const FINISH_MESSAGE = "Oyun bitirilemedi.";
+
+function render(
+  overrides: {
+    withForm?: boolean;
+    ring?: RingState;
+    error?: string | null;
+    /** Oyunu bitirme başarısız: `busy` tekrar denemenin uçup uçmadığı. */
+    finishFailure?: { busy: boolean } | null;
+  } = {},
+) {
+  const { withForm = true, ring = buildRing(), error = null, finishFailure = null } = overrides;
   const onToggleMuted = vi.fn();
   const onSelectLetter = vi.fn();
+  const onRetry = vi.fn();
 
   const tree = GameScreen({
     minutes: "05",
@@ -93,9 +104,12 @@ function render(overrides: { withForm?: boolean; ring?: RingState; error?: strin
           error,
         }
       : null,
+    finishFailure: finishFailure
+      ? { message: FINISH_MESSAGE, busy: finishFailure.busy, onRetry }
+      : null,
   });
 
-  return { tree, onToggleMuted, onSelectLetter };
+  return { tree, onToggleMuted, onSelectLetter, onRetry };
 }
 
 describe("GameScreen — ekrandaki her interaktif öğe 44×44 tabanını taşır", () => {
@@ -183,14 +197,22 @@ describe("GameScreen — denetimin kendisi çalışıyor", () => {
 });
 
 describe("GameScreen — ekran taşınırken davranış korundu", () => {
+  // Koşullu (boş olabilen) yuvalar `null`/`false` gelir; sıra yalnızca çizilenler için.
+  const renderedOrder = (tree: { props: { children: unknown } }) =>
+    (tree.props.children as (TreeElement | null | false)[])
+      .filter((child): child is TreeElement => Boolean(child))
+      .map((child) => (typeof child.type === "function" ? child.type.name : String(child.type)));
+
   it("bileşenler sırasıyla: başlık, skor, halka, cevap formu", () => {
     const { tree } = render();
 
-    const order = (tree.props.children as TreeElement[]).map((child) =>
-      typeof child.type === "function" ? child.type.name : String(child.type),
-    );
+    expect(renderedOrder(tree)).toEqual(["div", "ScoreLine", "LetterRing", "AnswerForm"]);
+  });
 
-    expect(order).toEqual(["div", "ScoreLine", "LetterRing", "AnswerForm"]);
+  it("bitirme başarısızsa hata bloğu en sonda, formdan sonra gelir", () => {
+    const { tree } = render({ finishFailure: { busy: false } });
+
+    expect(renderedOrder(tree)).toEqual(["div", "ScoreLine", "LetterRing", "AnswerForm", "div"]);
   });
 
   it("süre, mm:ss olarak gösteriliyor", () => {
@@ -227,5 +249,65 @@ describe("GameScreen — ekran taşınırken davranış korundu", () => {
 
     handler(findAll(tree, buttonLabelled("B"), { expand: true })[0], "onClick")();
     expect(onSelectLetter).toHaveBeenCalledWith("b");
+  });
+});
+
+describe("GameScreen — oyunu bitirme başarısız olunca", () => {
+  const alerts = (tree: Parameters<typeof findAll>[0]) =>
+    findAll(tree, (el) => el.props.role === "alert", { expand: true });
+  const retryButton = (tree: Parameters<typeof findAll>[0]) =>
+    findAll(tree, buttonLabelled("Tekrar dene"), { expand: true });
+
+  it("hata yokken mesaj da Tekrar dene düğmesi de yok", () => {
+    const { tree } = render({ finishFailure: null });
+
+    expect(alerts(tree)).toHaveLength(0);
+    expect(retryButton(tree)).toHaveLength(0);
+  });
+
+  it("başarısızlıkta mesaj (role=alert) ve tek bir Tekrar dene düğmesi görünür", () => {
+    const { tree } = render({ finishFailure: { busy: false } });
+
+    const [alert, ...restAlerts] = alerts(tree);
+    expect(restAlerts).toHaveLength(0);
+    expect(textOf(alert.props.children)).toBe(FINISH_MESSAGE);
+    expect(retryButton(tree)).toHaveLength(1);
+  });
+
+  it("Tekrar dene, üst bileşenin onRetry'ına bağlı ve form göndermeyen normal buton", () => {
+    const { tree, onRetry } = render({ finishFailure: { busy: false } });
+    const [button] = retryButton(tree);
+
+    handler(button, "onClick")();
+
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(button.props.type).toBe("button");
+  });
+
+  it("tekrar deneme uçarken düğme aria-disabled; gerçek disabled değil", () => {
+    const idle = retryButton(render({ finishFailure: { busy: false } }).tree)[0];
+    const busy = retryButton(render({ finishFailure: { busy: true } }).tree)[0];
+
+    expect(idle.props["aria-disabled"]).toBe(false);
+    expect(busy.props["aria-disabled"]).toBe(true);
+    expect(busy.props.disabled).toBeUndefined();
+    expect(String(busy.props.className)).toContain("aria-disabled:opacity-40");
+  });
+
+  it("oynanacak harf kalmamış olsa da (form yok) mesaj ve düğme görünür", () => {
+    const { tree } = render({ withForm: false, finishFailure: { busy: false } });
+
+    expect(alerts(tree)).toHaveLength(1);
+    expect(retryButton(tree)).toHaveLength(1);
+  });
+
+  it("Tekrar dene düğmesi de 44×44 tabanını taşır: ekran denetiminden geçer", () => {
+    for (const withForm of [true, false]) {
+      const { tree } = render({ withForm, finishFailure: { busy: false } });
+
+      expect(belowTouchFloor(tree), `withForm=${withForm}`).toEqual([]);
+      const [button] = retryButton(tree);
+      expect(meetsFloor(button)).toBe(true);
+    }
   });
 });

@@ -3,6 +3,7 @@ import { AnswerForm, type AnswerFormProps } from "./answer-form";
 import { LetterRing } from "./letter-ring";
 import { MuteToggle } from "./mute-toggle";
 import { ScoreLine } from "./score-line";
+import { TOUCH_TARGET_CLASS } from "./touch-target";
 
 type GameScreenProps = {
   minutes: string;
@@ -13,6 +14,11 @@ type GameScreenProps = {
   onSelectLetter: (letter: string) => void;
   /** null: oynanacak harf kalmadı. */
   answerForm: AnswerFormProps | null;
+  /**
+   * Oyunu bitirme isteği başarısız olduysa (bkz. lib/finish-flow.ts): mesaj ve
+   * elle tekrar deneme; yoksa null. `busy`: tekrar deneme uçuyor.
+   */
+  finishFailure: { message: string; busy: boolean; onRetry: () => void } | null;
 };
 
 /**
@@ -30,6 +36,7 @@ export function GameScreen({
   ring,
   onSelectLetter,
   answerForm,
+  finishFailure,
 }: GameScreenProps) {
   return (
     <main className="flex min-h-screen flex-col items-center gap-lg p-lg">
@@ -45,6 +52,27 @@ export function GameScreen({
       <LetterRing ring={ring} onSelectLetter={onSelectLetter} />
 
       {answerForm ? <AnswerForm {...answerForm} /> : <p>Sıradaki harf yok.</p>}
+
+      {finishFailure ? (
+        <div className="flex flex-col items-center gap-sm">
+          <p role="alert" className="text-danger text-sm">
+            {finishFailure.message}
+          </p>
+          {/*
+            Aynı kalıp: gerçek `disabled` değil aria-disabled (kilit finish-flow'da).
+            Otomatik (süre dolunca) denemeler başarısız olduktan sonra susar; bu
+            düğme oyuncunun elle tekrar denemesi.
+          */}
+          <button
+            type="button"
+            onClick={finishFailure.onRetry}
+            aria-disabled={finishFailure.busy}
+            className={`rounded-md border border-border bg-surface px-md py-sm aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
+          >
+            Tekrar dene
+          </button>
+        </div>
+      ) : null}
     </main>
   );
 }

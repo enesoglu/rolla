@@ -4,30 +4,23 @@ import { useEffect, useRef, useState } from "react";
 
 import { TURKISH_ALPHABET as ALPHABET } from "../../lib/alphabet";
 import { GAME_DURATION_MS, isExpired, remainingSeconds } from "../../lib/countdown";
+import {
+  createFinishFlow,
+  FINISH_REQUEST_FAILED_MESSAGE,
+  type FinishState,
+  type FinishTrigger,
+} from "../../lib/finish-flow";
 import { resolveAnswer } from "../../lib/resolve-answer";
 import { createRing, pickNextLetter, selectLetter, type RingState } from "../../lib/ring";
+import type { AnswerKeyItem } from "../../lib/session";
 import { createSingleFlight } from "../../lib/single-flight";
 import { isMuted, playCorrect, playPass, playWrong, primeAudioContext, setMuted } from "../../lib/sound";
 import { submitAnswer, type AnswerOutcome } from "../../lib/submit-answer";
+import { submitFinish, type FinishResult } from "../../lib/submit-finish";
 import { GameScreen } from "./game-screen";
 
 type GameQuestion = { questionId: number; letter: string; clue: string };
 type QuestionInfo = { questionId: number; clue: string };
-type AnswerKeyItem = {
-  letter: string;
-  questionId: number;
-  clue: string;
-  outcome: AnswerOutcome | "unanswered";
-  submittedAnswer: string | null;
-  correctAnswer: string | null;
-};
-type FinishResult = {
-  correctCount: number;
-  wrongCount: number;
-  passCount: number;
-  answerKey: AnswerKeyItem[];
-};
-
 export default function PlayClient() {
   const [phase, setPhase] = useState<"loading" | "playing" | "finished" | "error">("loading");
   const [sessionId, setSessionId] = useState<number | null>(null);
@@ -42,13 +35,15 @@ export default function PlayClient() {
   const [finishResult, setFinishResult] = useState<FinishResult | null>(null);
   const [muted, setMutedState] = useState(() => isMuted());
   const inputRef = useRef<HTMLInputElement>(null);
-  const finishingRef = useRef(false);
   // Aynı anda tek cevap/pas isteği. `pending` yalnızca arayüzü yansıtır; asıl
   // kilit `flight` içinde ve senkron (bkz. lib/single-flight.ts).
   const [pending, setPending] = useState(false);
   const [flight] = useState(() => createSingleFlight(setPending));
   // Son cevap isteği başarısız olduysa gösterilen kısa mesaj (bkz. lib/resolve-answer.ts).
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Oyunu bitirme: tek uçan istek, başarısızlıkta tekrar deneme (bkz. lib/finish-flow.ts).
+  const [finishState, setFinishState] = useState<FinishState>({ busy: false, failed: false });
+  const [finishFlow] = useState(() => createFinishFlow(setFinishState));
 
   useEffect(() => {
     let cancelled = false;
@@ -89,7 +84,8 @@ export default function PlayClient() {
       const tick = Date.now();
       setNow(tick);
       if (isExpired(startedAt, GAME_DURATION_MS, tick)) {
-        void finishGame();
+        // Otomatik: başarısız bir denemeden sonra susar, oyuncu elle tekrar dener.
+        void finishGame("auto");
       }
     }, 1000);
     return () => clearInterval(id);
@@ -99,18 +95,14 @@ export default function PlayClient() {
     inputRef.current?.focus();
   }, [selectedLetter]);
 
-  async function finishGame() {
-    if (finishingRef.current || !sessionId) return;
-    finishingRef.current = true;
-
-    const res = await fetch("/api/game/finish", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId }),
+  function finishGame(trigger: FinishTrigger = "manual") {
+    return finishFlow.run(trigger, sessionId, {
+      submit: submitFinish,
+      onFinished: (data) => {
+        setFinishResult(data);
+        setPhase("finished");
+      },
     });
-    const data: FinishResult = await res.json();
-    setFinishResult(data);
-    setPhase("finished");
   }
 
   async function resolveCurrent(answer: string) {
@@ -129,7 +121,7 @@ export default function PlayClient() {
         setSelectedLetter,
         setAnswerText,
         setError: setErrorMessage,
-        finishGame: () => void finishGame(),
+        finishGame: () => void finishGame("manual"),
       },
       answer,
     );
@@ -210,6 +202,15 @@ export default function PlayClient() {
               flight,
               pending,
               error: errorMessage,
+            }
+          : null
+      }
+      finishFailure={
+        finishState.failed
+          ? {
+              message: FINISH_REQUEST_FAILED_MESSAGE,
+              busy: finishState.busy,
+              onRetry: () => void finishGame("manual"),
             }
           : null
       }
