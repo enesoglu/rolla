@@ -1,7 +1,9 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { auth, signIn } from "../../auth";
+import { createDevSession, DEV_SESSION_COOKIE, isDevLoginEnabled } from "../../lib/dev-login";
 
 /**
  * Giriş sayfası. Pilot kapalı devre olduğu için tek bir sağlayıcı var ve
@@ -48,6 +50,27 @@ export default async function GirisPage({
           Google ile giriş yap
         </button>
       </form>
+
+      {isDevLoginEnabled() ? (
+        <form
+          action={async () => {
+            "use server";
+            const { sessionToken, expires } = await createDevSession();
+            (await cookies()).set(DEV_SESSION_COOKIE.name, sessionToken, {
+              ...DEV_SESSION_COOKIE.options,
+              expires,
+            });
+            redirect("/play");
+          }}
+        >
+          <button
+            type="submit"
+            className="rounded-md border-2 border-dashed border-border px-lg py-sm text-sm text-muted"
+          >
+            Yerel geliştirici girişi (yalnızca localhost)
+          </button>
+        </form>
+      ) : null}
 
       <Link href="/" className="text-sm underline">
         Ana sayfaya dön

@@ -8,12 +8,11 @@
  * bu yüzden middleware yok, kontroller Node tarafında (route handler ve sunucu
  * bileşeni) yapılıyor.
  */
-import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 
-import { accounts, sessions, users, verificationTokens } from "./db/schema";
-import { db } from "./lib/db";
+import { adapter } from "./lib/auth-adapter";
+import { DEV_SESSION_COOKIE, isDevLoginEnabled } from "./lib/dev-login";
 
 /**
  * Kapalı devre pilot listesi. Google ile giriş tek başına HERKESE kapı açar —
@@ -31,16 +30,17 @@ function allowedEmails(): string[] {
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  adapter: DrizzleAdapter(db, {
-    usersTable: users,
-    accountsTable: accounts,
-    sessionsTable: sessions,
-    verificationTokensTable: verificationTokens,
-  }),
+  adapter,
 
   providers: [Google],
 
   session: { strategy: "database" },
+
+  // Yerel parolasız giriş (lib/dev-login.ts) Auth.js'in sign-in action'ından
+  // hiç geçmeden bu cookie adına elle yazıyor — sadece bayrak açıkken devrede,
+  // production'da bu anahtar hiç geçmez, Auth.js'in kendi otomatik
+  // (https-duyarlı) cookie adlandırması aynen kalır.
+  ...(isDevLoginEnabled() ? { cookies: { sessionToken: DEV_SESSION_COOKIE } } : {}),
 
   pages: {
     signIn: "/giris",
