@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { isEndGameCommand } from "../../lib/answer";
 import { TURKISH_ALPHABET as ALPHABET } from "../../lib/alphabet";
@@ -14,6 +14,7 @@ import {
   type RingState,
 } from "../../lib/ring";
 import { isMuted, playCorrect, playPass, playWrong, primeAudioContext, setMuted } from "../../lib/sound";
+import { AnswerForm } from "./answer-form";
 
 type GameQuestion = { questionId: number; letter: string; clue: string };
 type QuestionInfo = { questionId: number; clue: string };
@@ -151,24 +152,6 @@ export default function PlayClient() {
     setSelectedLetter(nextLetter);
   }
 
-  function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    void resolveCurrent(answerText);
-  }
-
-  function handleInputKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    // Safari/iOS, AudioContext.resume()'un gerçek jest handler'ının senkron
-    // çağrı yığınında olmasını istiyor — burada, herhangi bir await'ten önce.
-    primeAudioContext();
-
-    if (e.key === "Tab") {
-      // Tarayıcının varsayılan Tab davranışı odağı bir sonraki elemana taşır;
-      // burada Tab'ı pas geçme kısayolu olarak kullanıyoruz, odak kutuda kalır.
-      e.preventDefault();
-      void resolveCurrent("");
-    }
-  }
-
   function handleSelectLetter(letter: string) {
     primeAudioContext();
     if (ring[letter] === undefined) return;
@@ -255,17 +238,13 @@ export default function PlayClient() {
       </div>
 
       {selectedLetter && currentClue ? (
-        <form onSubmit={handleSubmit} className="flex w-full max-w-field flex-col items-center gap-sm">
-          <p className="text-center">{currentClue}</p>
-          <input
-            ref={inputRef}
-            value={answerText}
-            onChange={(e) => setAnswerText(e.target.value)}
-            onKeyDown={handleInputKeyDown}
-            className="w-full rounded-md border border-border p-sm"
-            autoComplete="off"
-          />
-        </form>
+        <AnswerForm
+          clue={currentClue}
+          answerText={answerText}
+          onAnswerChange={setAnswerText}
+          onResolve={resolveCurrent}
+          inputRef={inputRef}
+        />
       ) : (
         <p>Sıradaki harf yok.</p>
       )}
