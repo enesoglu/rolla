@@ -260,3 +260,20 @@ describe("AnswerForm — butona dokunmak cevap kutusunun odağını kaybettirmez
     expect(calls.at(-1)).toBe("focus");
   });
 });
+
+describe("AnswerForm — dokunma hedefleri en az 44×44", () => {
+  const classesOf = (el: { props: { className?: string } }) =>
+    (el.props.className ?? "").split(/\s+/);
+
+  it("Gönder, Pas ve cevap kutusu min-h-11 / min-w-11 (2.75rem = 44px) taşıyor", () => {
+    const { gonder, pas, input } = setup();
+
+    for (const [name, el] of [
+      ["Gönder", gonder],
+      ["Pas", pas],
+      ["cevap kutusu", input],
+    ] as const) {
+      expect(classesOf(el), name).toEqual(expect.arrayContaining(["min-h-11", "min-w-11"]));
+    }
+  });
+});

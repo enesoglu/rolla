@@ -1,6 +1,7 @@
 import type { FormEvent, KeyboardEvent, MouseEvent, RefObject } from "react";
 
 import { primeAudioContext } from "../../lib/sound";
+import { TOUCH_TARGET_CLASS } from "./touch-target";
 
 type AnswerFormProps = {
   clue: string;
@@ -87,7 +88,7 @@ export function AnswerForm({
         value={answerText}
         onChange={(e) => onAnswerChange(e.target.value)}
         onKeyDown={handleKeyDown}
-        className="w-full rounded-md border border-border p-sm"
+        className={`w-full rounded-md border border-border p-sm ${TOUCH_TARGET_CLASS}`}
         autoComplete="off"
       />
       <div className="flex gap-sm">
@@ -95,7 +96,7 @@ export function AnswerForm({
         <button
           type="submit"
           onMouseDown={keepInputFocus}
-          className="rounded-md bg-accent px-md py-sm text-accent-foreground"
+          className={`rounded-md bg-accent px-md py-sm text-accent-foreground ${TOUCH_TARGET_CLASS}`}
         >
           Gönder
         </button>
@@ -103,7 +104,7 @@ export function AnswerForm({
           type="button"
           onClick={pass}
           onMouseDown={keepInputFocus}
-          className="rounded-md border border-border bg-surface px-md py-sm"
+          className={`rounded-md border border-border bg-surface px-md py-sm ${TOUCH_TARGET_CLASS}`}
         >
           Pas
         </button>

@@ -15,6 +15,7 @@ import {
 } from "../../lib/ring";
 import { isMuted, playCorrect, playPass, playWrong, primeAudioContext, setMuted } from "../../lib/sound";
 import { AnswerForm } from "./answer-form";
+import { LetterRing } from "./letter-ring";
 
 type GameQuestion = { questionId: number; letter: string; clue: string };
 type QuestionInfo = { questionId: number; clue: string };
@@ -222,20 +223,7 @@ export default function PlayClient() {
         </button>
       </div>
 
-      <div className="flex flex-wrap justify-center gap-xs" role="list" aria-label="Harf halkası">
-        {ALPHABET.map((letter) => (
-          <button
-            key={letter}
-            type="button"
-            disabled={ring[letter] === undefined}
-            onClick={() => handleSelectLetter(letter)}
-            className={ringButtonClass(ring[letter])}
-            aria-current={ring[letter] === "active"}
-          >
-            {letter.toLocaleUpperCase("tr-TR")}
-          </button>
-        ))}
-      </div>
+      <LetterRing ring={ring} onSelectLetter={handleSelectLetter} />
 
       {selectedLetter && currentClue ? (
         <AnswerForm
@@ -270,24 +258,6 @@ function outcomeLabelClass(outcome: AnswerKeyItem["outcome"]): string {
     case "passed":
     case "unanswered":
       return `${base} text-muted`;
-  }
-}
-
-function ringButtonClass(status: RingState[string] | undefined): string {
-  const base = "rounded-sm p-sm";
-  switch (status) {
-    case "active":
-      return `${base} bg-accent text-accent-foreground`;
-    case "correct":
-      return `${base} bg-success text-accent-foreground`;
-    case "wrong":
-      return `${base} bg-danger text-accent-foreground`;
-    case "passed":
-      return `${base} bg-muted text-accent-foreground`;
-    case "idle":
-      return `${base} bg-surface text-foreground border border-border`;
-    default:
-      return `${base} bg-surface text-muted opacity-40`;
   }
 }
 
