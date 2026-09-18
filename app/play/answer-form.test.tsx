@@ -12,7 +12,14 @@ import { AnswerForm } from "./answer-form";
 
 vi.mock("../../lib/sound", () => ({ primeAudioContext: vi.fn() }));
 
-function setup(answerText = "kedi") {
+type SetupOptions = {
+  /** Cevap işlemenin davranışı: gecikmeli ya da hatalı sunucu simülasyonu. */
+  resolveImpl?: (answer: string) => Promise<void>;
+  /** Odak isteklerini de `calls` kaydına yazar (varsayılan: yazmaz). */
+  logFocus?: boolean;
+};
+
+function setup(answerText = "kedi", { resolveImpl, logFocus = false }: SetupOptions = {}) {
   // Sıra önemli olan çağrıların ortak kaydı: prime, preventDefault, resolve.
   const calls: string[] = [];
   vi.mocked(primeAudioContext).mockReset();
@@ -22,8 +29,12 @@ function setup(answerText = "kedi") {
 
   const onResolve = vi.fn(async (answer: string) => {
     calls.push(`resolve:${answer}`);
+    await resolveImpl?.(answer);
   });
-  const inputRef = { current: { focus: vi.fn() } as unknown as HTMLInputElement };
+  const focus = vi.fn(() => {
+    if (logFocus) calls.push("focus");
+  });
+  const inputRef = { current: { focus } as unknown as HTMLInputElement };
 
   const tree = AnswerForm({
     clue: "Miyavlayan evcil hayvan",
@@ -37,6 +48,7 @@ function setup(answerText = "kedi") {
     tree,
     calls,
     onResolve,
+    focus,
     form: findOne(tree, byTag("form")),
     input: findOne(tree, byTag("input")),
     gonder: findOne(tree, buttonLabelled("Gönder")),
@@ -171,5 +183,80 @@ describe("AnswerForm — butonlar primeAudioContext'i her şeyden önce çağır
     handler(input, "onKeyDown")(fakeEvent("a", calls));
 
     expect(calls).toEqual(["prime"]);
+  });
+});
+
+describe("AnswerForm — butona dokunmak cevap kutusunun odağını kaybettirmez", () => {
+  it("Gönder ve Pas: mousedown varsayılanı engellenir, odak input'tan çalınmaz", () => {
+    const { gonder, pas } = setup();
+
+    for (const button of [gonder, pas]) {
+      const down = fakeEvent();
+      handler(button, "onMouseDown")(down);
+      expect(down.preventDefault).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("cevap kutusunun kendisi mousedown'ı engellemez (yazabilmek için)", () => {
+    const { input } = setup();
+
+    expect(input.props.onMouseDown).toBeUndefined();
+  });
+
+  it("Pas: odak önce senkron, işlem bitince bir kez daha input'a verilir", async () => {
+    let finish!: () => void;
+    const { pas, calls } = setup("kedi", {
+      logFocus: true,
+      resolveImpl: () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    });
+
+    const done = handler(pas, "onClick")() as Promise<void>;
+
+    // Sunucu yanıtı gelmeden: jestin içinde odak verilmiş, henüz "sonra" yok.
+    expect(calls).toEqual(["prime", "focus", "resolve:"]);
+
+    finish();
+    await done;
+    expect(calls).toEqual(["prime", "focus", "resolve:", "focus"]);
+  });
+
+  it("Gönder: odak önce senkron, işlem bitince bir kez daha input'a verilir", async () => {
+    let finish!: () => void;
+    const { form, calls } = setup("kedi", {
+      logFocus: true,
+      resolveImpl: () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    });
+
+    const done = handler(form, "onSubmit")(fakeEvent(undefined, calls)) as Promise<void>;
+    expect(calls).toEqual(["prime", "preventDefault", "focus", "resolve:kedi"]);
+
+    finish();
+    await done;
+    expect(calls).toEqual(["prime", "preventDefault", "focus", "resolve:kedi", "focus"]);
+  });
+
+  it("Tab kısayolu da aynı odak korumasından geçer", async () => {
+    const { input, focus } = setup("kedi");
+
+    await handler(input, "onKeyDown")(fakeEvent("Tab"));
+
+    expect(focus).toHaveBeenCalledTimes(2);
+  });
+
+  it("işlem hata fırlatsa da (ağ kopması) odak input'a geri verilir", async () => {
+    const { pas, calls } = setup("kedi", {
+      logFocus: true,
+      resolveImpl: () => Promise.reject(new Error("ağ hatası")),
+    });
+
+    await expect(handler(pas, "onClick")() as Promise<void>).rejects.toThrow("ağ hatası");
+
+    expect(calls.at(-1)).toBe("focus");
   });
 });

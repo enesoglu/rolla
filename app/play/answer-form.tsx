@@ -1,4 +1,4 @@
-import type { FormEvent, KeyboardEvent, RefObject } from "react";
+import type { FormEvent, KeyboardEvent, MouseEvent, RefObject } from "react";
 
 import { primeAudioContext } from "../../lib/sound";
 
@@ -23,13 +23,29 @@ export function AnswerForm({
   onResolve,
   inputRef,
 }: AnswerFormProps) {
+  /**
+   * Telefonda input odağı giderse klavye kapanır, sayfa zıplar ve kullanıcı
+   * her soruda kutuya yeniden dokunmak zorunda kalır. Odak iki kez input'a
+   * verilir: işlemden ÖNCE, jestin senkron çağrı yığınında (iOS klavyeyi
+   * ancak jestin içindeki focus() ile geri açar) ve işlemden SONRA (hata
+   * fırlatsa bile). Odak zaten input'taysa ikisi de no-op.
+   */
+  async function resolveKeepingFocus(answer: string) {
+    inputRef.current?.focus();
+    try {
+      await onResolve(answer);
+    } finally {
+      inputRef.current?.focus();
+    }
+  }
+
   function handleSubmit(e: FormEvent) {
     // Gönder ve Enter'ın ortak yolu. Butonlar yeni jest giriş noktaları:
     // kullanıcı hiç tuşa basmadan doğrudan dokunmuş olabilir, ses bağlamı bu
     // noktaya kadar hiç ısınmamış olabilir — bu yüzden her şeyden önce.
     primeAudioContext();
     e.preventDefault();
-    void onResolve(answerText);
+    return resolveKeepingFocus(answerText);
   }
 
   /**
@@ -38,7 +54,7 @@ export function AnswerForm({
    */
   function pass() {
     primeAudioContext();
-    return onResolve("");
+    return resolveKeepingFocus("");
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLInputElement>) {
@@ -46,13 +62,21 @@ export function AnswerForm({
       // Tarayıcının varsayılan Tab davranışı odağı bir sonraki elemana taşır;
       // burada Tab'ı pas geçme kısayolu olarak kullanıyoruz, odak kutuda kalır.
       e.preventDefault();
-      void pass();
-      return;
+      return pass();
     }
 
     // Safari/iOS, AudioContext.resume()'un gerçek jest handler'ının senkron
     // çağrı yığınında olmasını istiyor — burada, herhangi bir await'ten önce.
     primeAudioContext();
+  }
+
+  /**
+   * Butona basış (mouse ve dokunmanın emüle ettiği mousedown) odağı butona
+   * taşır ve input'u blur eder. Varsayılanı engellemek odağı input'ta tutar;
+   * click yine de normal ateşlenir.
+   */
+  function keepInputFocus(e: MouseEvent) {
+    e.preventDefault();
   }
 
   return (
@@ -68,12 +92,17 @@ export function AnswerForm({
       />
       <div className="flex gap-sm">
         {/* Gönder bir submit butonu: Enter'la aynı form onSubmit'inden geçer. */}
-        <button type="submit" className="rounded-md bg-accent px-md py-sm text-accent-foreground">
+        <button
+          type="submit"
+          onMouseDown={keepInputFocus}
+          className="rounded-md bg-accent px-md py-sm text-accent-foreground"
+        >
           Gönder
         </button>
         <button
           type="button"
-          onClick={() => void pass()}
+          onClick={pass}
+          onMouseDown={keepInputFocus}
           className="rounded-md border border-border bg-surface px-md py-sm"
         >
           Pas
