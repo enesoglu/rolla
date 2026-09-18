@@ -1,6 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { assertSafeTestDatabase, checkTestDatabase } from "./support/database-guard";
+
+// Bu dosya sunucuda (NODE_ENV=production) da çalışır ve yeşil kalmalı: guard'ın
+// kendi testleri DB'ye yazmaz. Ortamdan gelen NODE_ENV, URL'ye dayalı sebebi
+// ("yerel olmayan hedef") NODE_ENV sebebinin arkasına saklamasın diye her test
+// NODE_ENV=test ile başlar; üretimi deneyen testler onu açıkça kendisi ayarlar.
+beforeEach(() => {
+  vi.stubEnv("NODE_ENV", "test");
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
