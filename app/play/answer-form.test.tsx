@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { primeAudioContext } from "../../lib/sound";
 import {
   buttonLabelled,
   byTag,
@@ -12,7 +13,16 @@ import { AnswerForm } from "./answer-form";
 vi.mock("../../lib/sound", () => ({ primeAudioContext: vi.fn() }));
 
 function setup(answerText = "kedi") {
-  const onResolve = vi.fn(async (_answer: string) => {});
+  // Sıra önemli olan çağrıların ortak kaydı: prime, preventDefault, resolve.
+  const calls: string[] = [];
+  vi.mocked(primeAudioContext).mockReset();
+  vi.mocked(primeAudioContext).mockImplementation(() => {
+    calls.push("prime");
+  });
+
+  const onResolve = vi.fn(async (answer: string) => {
+    calls.push(`resolve:${answer}`);
+  });
   const inputRef = { current: { focus: vi.fn() } as unknown as HTMLInputElement };
 
   const tree = AnswerForm({
@@ -25,6 +35,7 @@ function setup(answerText = "kedi") {
 
   return {
     tree,
+    calls,
     onResolve,
     form: findOne(tree, byTag("form")),
     input: findOne(tree, byTag("input")),
@@ -33,7 +44,14 @@ function setup(answerText = "kedi") {
   };
 }
 
-const fakeEvent = (key?: string) => ({ key, preventDefault: vi.fn() });
+function fakeEvent(key?: string, calls?: string[]) {
+  return {
+    key,
+    preventDefault: vi.fn(() => {
+      calls?.push("preventDefault");
+    }),
+  };
+}
 
 describe("AnswerForm — Gönder ve Pas butonları", () => {
   it("iki buton da formun içinde ve cevap kutusundan sonra geliyor", () => {
@@ -88,5 +106,32 @@ describe("AnswerForm — Gönder ve Pas butonları", () => {
 
     expect(tab.preventDefault).toHaveBeenCalledTimes(1);
     expect(onResolve).toHaveBeenCalledWith("");
+  });
+});
+
+describe("AnswerForm — butonlar primeAudioContext'i her şeyden önce çağırır", () => {
+  it("Pas: prime senkron ve resolve'dan önce", () => {
+    const { pas, calls } = setup();
+
+    handler(pas, "onClick")(fakeEvent("", calls));
+
+    // await yok: prime, jestin senkron çağrı yığınında çalışmış olmalı.
+    expect(calls).toEqual(["prime", "resolve:"]);
+  });
+
+  it("Gönder (form submit): prime, preventDefault ve resolve'dan bile önce", () => {
+    const { form, calls } = setup("kedi");
+
+    handler(form, "onSubmit")(fakeEvent(undefined, calls));
+
+    expect(calls).toEqual(["prime", "preventDefault", "resolve:kedi"]);
+  });
+
+  it("cevap kutusundaki tuş vuruşu da prime ediyor (mevcut davranış korunuyor)", () => {
+    const { input, calls } = setup();
+
+    handler(input, "onKeyDown")(fakeEvent("a", calls));
+
+    expect(calls).toEqual(["prime"]);
   });
 });

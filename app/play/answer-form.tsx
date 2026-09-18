@@ -24,8 +24,17 @@ export function AnswerForm({
   inputRef,
 }: AnswerFormProps) {
   function handleSubmit(e: FormEvent) {
+    // Gönder ve Enter'ın ortak yolu. Butonlar yeni jest giriş noktaları:
+    // kullanıcı hiç tuşa basmadan doğrudan dokunmuş olabilir, ses bağlamı bu
+    // noktaya kadar hiç ısınmamış olabilir — bu yüzden her şeyden önce.
+    primeAudioContext();
     e.preventDefault();
     void onResolve(answerText);
+  }
+
+  function handlePassClick() {
+    primeAudioContext();
+    void onResolve("");
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLInputElement>) {
@@ -59,7 +68,7 @@ export function AnswerForm({
         </button>
         <button
           type="button"
-          onClick={() => void onResolve("")}
+          onClick={handlePassClick}
           className="rounded-md border border-border bg-surface px-md py-sm"
         >
           Pas
