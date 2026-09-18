@@ -1,0 +1,130 @@
+/**
+ * DB testleri için tek kullanımlık fikstürler. Testler GERÇEK geliştirme
+ * veritabanına yazar ve o veritabanı gerçek oynanış telemetrisi taşıyor — bu
+ * yüzden her test kendi kullanıcı/soru/oturumunu üretir ve SADECE onları siler.
+ *
+ * Sorular `draft`: oyun yalnızca `active` soruları seçtiği için gerçek bir oyun
+ * bunları asla çekemez. question_stats / rejected_answers / accepted_answers
+ * satırları soruya cascade bağlı; soru silinince onlar da gider.
+ *
+ * Kayıt defteri (`created`) modül seviyesinde: vitest her test dosyasını kendi
+ * modül bağlamında çalıştırır, dosyalar birbirinin fikstürünü silemez.
+ * Kullanan test dosyası `require-local-database`i KENDİ İLK import'u olarak
+ * eklemek zorunda (tests/db-test-guard.test.ts denetler).
+ */
+import "./require-local-database";
+
+import { randomUUID } from "node:crypto";
+
+import { eq, inArray, sql } from "drizzle-orm";
+
+import { normalizeAnswer } from "../../db/normalize";
+import {
+  acceptedAnswers,
+  gameAnswers,
+  gameSessions,
+  questionStats,
+  questions,
+  rejectedAnswers,
+  users,
+} from "../../db/schema";
+import { db } from "../../lib/db";
+
+export const RIGHT = "zeytin";
+export const WRONG = "zencefil";
+
+const created = {
+  userIds: [] as string[],
+  sessionIds: [] as number[],
+  questionIds: [] as number[],
+};
+
+/**
+ * Bağlantı havuzunu ısıt. Soğuk havuzda bağlantılar tek tek açılır ve "aynı
+ * anda" gönderilen istekler fiilen sıraya girer — yarış testleri eski kodda
+ * bile sahte yeşil verir. Isınmış havuzda gerçekten eşzamanlılar.
+ */
+export async function warmPool(): Promise<void> {
+  await Promise.all(Array.from({ length: 10 }, () => db.execute(sql`select 1`)));
+}
+
+/**
+ * afterEach'te çağrılır. Sıra önemli: game_answers.question_id cascade değil,
+ * önce oturum (ve cascade ile cevap satırları) gitmeli.
+ */
+export async function cleanupFixtures(): Promise<void> {
+  if (created.sessionIds.length) {
+    await db.delete(gameSessions).where(inArray(gameSessions.id, created.sessionIds));
+  }
+  if (created.questionIds.length) {
+    await db.delete(questions).where(inArray(questions.id, created.questionIds));
+  }
+  if (created.userIds.length) {
+    await db.delete(users).where(inArray(users.id, created.userIds));
+  }
+  created.userIds = [];
+  created.sessionIds = [];
+  created.questionIds = [];
+}
+
+export async function createUser(): Promise<string> {
+  const id = `answer-test-${randomUUID()}`;
+  await db.insert(users).values({ id, email: `${id}@localhost` });
+  created.userIds.push(id);
+  return id;
+}
+
+/** `letter` aynı oturumda tekrar edemez (game_answers (session, letter) unique). */
+export async function createQuestion(letter = "z"): Promise<number> {
+  const [q] = await db
+    .insert(questions)
+    .values({ letter, clue: "test ipucu", status: "draft" })
+    .returning({ id: questions.id });
+  created.questionIds.push(q.id);
+
+  await db.insert(acceptedAnswers).values({
+    questionId: q.id,
+    answerText: RIGHT,
+    normalizedAnswer: normalizeAnswer(RIGHT),
+    isCanonical: true,
+  });
+  return q.id;
+}
+
+export type SessionEntry = { questionId: number; letter: string };
+
+/** Oyun başında olduğu gibi: her soru için önceden yazılmış `unanswered` satırı. */
+export async function createSession(userId: string, entries: SessionEntry[]): Promise<number> {
+  const [s] = await db.insert(gameSessions).values({ userId }).returning({ id: gameSessions.id });
+  created.sessionIds.push(s.id);
+  await db
+    .insert(gameAnswers)
+    .values(entries.map((e) => ({ sessionId: s.id, questionId: e.questionId, letter: e.letter })));
+  return s.id;
+}
+
+/** Bir oturum dışarıdan (ör. createGameSession ile) oluşturulduysa temizlik listesine ekler. */
+export function trackSession(sessionId: number): void {
+  created.sessionIds.push(sessionId);
+}
+
+export async function statsFor(questionId: number) {
+  const [stats] = await db
+    .select()
+    .from(questionStats)
+    .where(eq(questionStats.questionId, questionId));
+  const rejected = await db
+    .select()
+    .from(rejectedAnswers)
+    .where(eq(rejectedAnswers.questionId, questionId));
+
+  return {
+    shown: stats?.shown ?? 0,
+    correct: stats?.correct ?? 0,
+    wrong: stats?.wrong ?? 0,
+    passed: stats?.passed ?? 0,
+    rejectedTotal: rejected.reduce((sum, r) => sum + r.count, 0),
+    /** Satır hiç oluşmadıysa false: "sayaç 0" ile "hiç dokunulmadı" ayrımı. */
+    hasRow: stats !== undefined,
+  };
+}

@@ -10,8 +10,13 @@
  * döndürmediyse başka bir istek bizden önce çözmüştür ve hiçbir sayaç artmaz.
  * (game_answers satırları oyun başında önceden eklendiği için burada INSERT ...
  * ON CONFLICT DO NOTHING yerine aynı ilkenin UPDATE karşılığı kullanılır.)
+ *
+ * `shown`, sorunun bu oturumda İLK kez sonuçlandığı anda — cevap, yanlış ya da
+ * pas — artar; oyun kurulurken değil (bkz. lib/create-game.ts). "İlk" bilgisi
+ * de aynı korumalı yazmadan gelir: satır `unanswered`dan alındıysa ilk, `passed`
+ * dan alındıysa (pas → sonra cevap) değil. Hiç ulaşılmayan harf saymaz.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { normalizeAnswer } from "../db/normalize";
 import {
@@ -99,18 +104,30 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
   };
 
   const outcome = await db.transaction(async (tx) => {
-    // Pas yalnızca hiç dokunulmamış bir satırdan "yeni" sayılır: ikinci turda
-    // aynı harfi yeniden pas geçmek (ya da çift dokunuş) passed'ı şişirmez.
-    // Cevap ise her açık durumdan (unanswered/passed) terminale geçer.
-    const claimFrom = isPass ? (["unanswered"] as const) : OPEN_OUTCOMES;
+    // Satırı durum durum, sırayla almayı dene; hangisinden alabildiğimiz "ilk
+    // sonuçlanma mı?" sorusunun cevabı (UPDATE ... RETURNING eski değeri
+    // döndüremez). "unanswered" hep ilk denenir. Pas yalnızca hiç dokunulmamış
+    // bir satırdan "yeni" sayılır: ikinci turda aynı harfi yeniden pas geçmek
+    // (ya da çift dokunuş) passed'ı şişirmez. Cevap ise her açık durumdan
+    // (unanswered/passed) terminale geçer.
+    const claimOrder: readonly GameAnswerOutcome[] = isPass
+      ? ["unanswered"]
+      : ["unanswered", ...OPEN_OUTCOMES.filter((state) => state !== "unanswered")];
 
-    const claimed = await tx
-      .update(gameAnswers)
-      .set(values)
-      .where(and(eq(gameAnswers.id, current.id), inArray(gameAnswers.outcome, [...claimFrom])))
-      .returning({ id: gameAnswers.id });
+    let claimedFrom: GameAnswerOutcome | null = null;
+    for (const from of claimOrder) {
+      const claimed = await tx
+        .update(gameAnswers)
+        .set(values)
+        .where(and(eq(gameAnswers.id, current.id), eq(gameAnswers.outcome, from)))
+        .returning({ id: gameAnswers.id });
+      if (claimed.length > 0) {
+        claimedFrom = from;
+        break;
+      }
+    }
 
-    if (claimed.length === 0) {
+    if (claimedFrom === null) {
       // Kaybettik: satırı başka bir istek bizden önce çözdü. Sayaç yok.
       if (isPass) {
         // Zaten pas geçilmiş bir harfin yeniden pas geçilmesi: satır eskisi
@@ -132,7 +149,11 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
       return stored.outcome;
     }
 
-    // Buradan sonrası SADECE satırı biz değiştirdiysek çalışır.
+    // Buradan sonrası SADECE satırı biz değiştirdiysek çalışır. Soru bu
+    // oturumda hiç dokunulmamışken çözüldüyse ilk kez sonuçlanmıştır; pas →
+    // sonra cevap gibi ikinci sonuçlanmada shown tekrar artmaz.
+    const shownDelta = claimedFrom === "unanswered" ? 1 : 0;
+
     if (result.outcome === "correct" || result.outcome === "wrong") {
       const [stats] = await tx
         .select({
@@ -152,6 +173,7 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
         .insert(questionStats)
         .values({
           questionId,
+          shown: shownDelta,
           correct: result.outcome === "correct" ? 1 : 0,
           wrong: result.outcome === "wrong" ? 1 : 0,
           avgAnswerMs: elapsedMs,
@@ -159,6 +181,7 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
         .onConflictDoUpdate({
           target: questionStats.questionId,
           set: {
+            shown: sql`${questionStats.shown} + ${shownDelta}`,
             correct: sql`${questionStats.correct} + ${result.outcome === "correct" ? 1 : 0}`,
             wrong: sql`${questionStats.wrong} + ${result.outcome === "wrong" ? 1 : 0}`,
             avgAnswerMs: newAvg,
@@ -184,10 +207,11 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
     } else {
       await tx
         .insert(questionStats)
-        .values({ questionId, passed: 1 })
+        .values({ questionId, passed: 1, shown: shownDelta })
         .onConflictDoUpdate({
           target: questionStats.questionId,
           set: {
+            shown: sql`${questionStats.shown} + ${shownDelta}`,
             passed: sql`${questionStats.passed} + 1`,
             updatedAt: new Date(),
           },
