@@ -26,6 +26,14 @@ export function isEndGameCommand(rawInput: string): boolean {
   return normalizeAnswer(rawInput) === END_GAME_COMMAND;
 }
 
+/**
+ * resolveOutcome'un üzerine yazmaya izin verdiği (terminal olmayan) durumlar.
+ * Veritabanındaki korumalı UPDATE'ler (lib/record-answer.ts) aynı kümeyi
+ * kullanır; ikisi ayrışırsa sayaç koruması sessizce bozulur, bu yüzden test
+ * (answer.test.ts) ikisinin uyuştuğunu doğrular.
+ */
+export const OPEN_OUTCOMES = ["unanswered", "passed"] as const satisfies readonly GameAnswerOutcome[];
+
 export type ResolveAction = { type: "pass" } | { type: "answer"; isCorrect: boolean };
 
 export type ResolveResult =

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { isEndGameCommand, matchAnswer, resolveOutcome } from "./answer";
+import {
+  isEndGameCommand,
+  matchAnswer,
+  OPEN_OUTCOMES,
+  resolveOutcome,
+  type GameAnswerOutcome,
+} from "./answer";
 
 describe("matchAnswer", () => {
   const accepted = new Set(["cekic", "baslik"]);
@@ -78,4 +84,24 @@ describe("isEndGameCommand", () => {
 
   // Not: cevabı gerçekten "bitir" olan bir soru olsaydı bu kural onu
   // gölgelerdi (oyuncu o soruyu asla doğru cevaplayamaz) — kabul edilebilir.
+});
+
+describe("OPEN_OUTCOMES", () => {
+  const all: GameAnswerOutcome[] = ["correct", "wrong", "passed", "unanswered"];
+
+  it("resolveOutcome'un cevaba izin verdiği durumlarla birebir aynı", () => {
+    // record-answer'ın koşullu UPDATE'i bu kümeyi kullanır; state machine ile
+    // ayrışırsa sayaç koruması sessizce bozulur.
+    for (const outcome of all) {
+      const allowsAnswer = resolveOutcome(outcome, { type: "answer", isCorrect: true }).allowed;
+      expect(OPEN_OUTCOMES.includes(outcome as (typeof OPEN_OUTCOMES)[number]), outcome).toBe(
+        allowsAnswer,
+      );
+    }
+  });
+
+  it("terminal durumlar (correct/wrong) kümede yok", () => {
+    expect(OPEN_OUTCOMES).not.toContain("correct");
+    expect(OPEN_OUTCOMES).not.toContain("wrong");
+  });
 });
