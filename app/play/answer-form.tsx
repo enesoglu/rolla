@@ -4,7 +4,7 @@ import type { SingleFlight } from "../../lib/single-flight";
 import { primeAudioContext } from "../../lib/sound";
 import { TOUCH_TARGET_CLASS } from "./touch-target";
 
-type AnswerFormProps = {
+export type AnswerFormProps = {
   clue: string;
   answerText: string;
   onAnswerChange: (value: string) => void;

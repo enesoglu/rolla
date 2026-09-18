@@ -11,15 +11,11 @@ import {
   markOutcome,
   pickNextLetter,
   selectLetter,
-  tallyRing,
   type RingState,
 } from "../../lib/ring";
 import { createSingleFlight } from "../../lib/single-flight";
 import { isMuted, playCorrect, playPass, playWrong, primeAudioContext, setMuted } from "../../lib/sound";
-import { AnswerForm } from "./answer-form";
-import { LetterRing } from "./letter-ring";
-import { MuteToggle } from "./mute-toggle";
-import { ScoreLine } from "./score-line";
+import { GameScreen } from "./game-screen";
 
 type GameQuestion = { questionId: number; letter: string; clue: string };
 type QuestionInfo = { questionId: number; clue: string };
@@ -213,39 +209,31 @@ export default function PlayClient() {
   const currentClue = selectedLetter ? questionsByLetter.get(selectedLetter)?.clue : null;
 
   return (
-    <main className="flex min-h-screen flex-col items-center gap-lg p-lg">
-      <div className="flex items-center gap-md">
-        <div className="text-2xl font-bold">
-          {minutes}:{seconds}
-        </div>
-        <MuteToggle
-          muted={muted}
-          onToggle={() => {
-            const next = !muted;
-            setMuted(next);
-            setMutedState(next);
-          }}
-        />
-      </div>
-
-      <ScoreLine {...tallyRing(ring)} />
-
-      <LetterRing ring={ring} onSelectLetter={handleSelectLetter} />
-
-      {selectedLetter && currentClue ? (
-        <AnswerForm
-          clue={currentClue}
-          answerText={answerText}
-          onAnswerChange={setAnswerText}
-          onResolve={resolveCurrent}
-          inputRef={inputRef}
-          flight={flight}
-          pending={pending}
-        />
-      ) : (
-        <p>Sıradaki harf yok.</p>
-      )}
-    </main>
+    <GameScreen
+      minutes={minutes}
+      seconds={seconds}
+      muted={muted}
+      onToggleMuted={() => {
+        const next = !muted;
+        setMuted(next);
+        setMutedState(next);
+      }}
+      ring={ring}
+      onSelectLetter={handleSelectLetter}
+      answerForm={
+        selectedLetter && currentClue
+          ? {
+              clue: currentClue,
+              answerText,
+              onAnswerChange: setAnswerText,
+              onResolve: resolveCurrent,
+              inputRef,
+              flight,
+              pending,
+            }
+          : null
+      }
+    />
   );
 }
 

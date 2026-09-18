@@ -15,7 +15,21 @@ export type ElementProps = {
 export type TreeElement = ReactElement<ElementProps>;
 export type Handler = (event?: unknown) => unknown;
 
-export function findAll(root: ReactNode, match: (el: TreeElement) => boolean): TreeElement[] {
+export type FindOptions = {
+  /**
+   * Fonksiyon bileşenlerini çağırıp döndürdükleri ağacı da gez: birleşik bir
+   * ekranın (GameScreen → LetterRing, AnswerForm ...) bütün host element'leri
+   * tek seferde görünür. Bileşenler hook içermemeli; hook kullanan bir bileşen
+   * düz çağrıda React hatası fırlatır — sessizce atlanmaz, yüksek sesle patlar.
+   */
+  expand?: boolean;
+};
+
+export function findAll(
+  root: ReactNode,
+  match: (el: TreeElement) => boolean,
+  { expand = false }: FindOptions = {},
+): TreeElement[] {
   const found: TreeElement[] = [];
 
   const visit = (node: ReactNode): void => {
@@ -24,6 +38,12 @@ export function findAll(root: ReactNode, match: (el: TreeElement) => boolean): T
       return;
     }
     if (!isValidElement<ElementProps>(node)) return;
+
+    if (expand && typeof node.type === "function") {
+      visit((node.type as (props: unknown) => ReactNode)(node.props));
+      return;
+    }
+
     if (match(node)) found.push(node);
     visit(node.props.children);
   };
