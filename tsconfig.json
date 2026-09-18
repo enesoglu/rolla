@@ -33,6 +33,7 @@
     "lib/**/*.tsx",
     "app/**/*.ts",
     "app/**/*.tsx",
+    "types/**/*.d.ts",
     "next-env.d.ts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"

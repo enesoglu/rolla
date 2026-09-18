@@ -25,12 +25,12 @@ export default async function GirisPage({
       <h1 className="text-2xl font-bold">rolla</h1>
 
       {error === "AccessDenied" ? (
-        <p className="max-w-sm text-sm">
+        <p className="max-w-text text-sm">
           Bu hesap davetli listesinde değil. rolla şu an kapalı bir grupla
           deneniyor; davetin varsa hangi hesapla giriş yaptığını kontrol et.
         </p>
       ) : (
-        <p className="max-w-sm text-sm">
+        <p className="max-w-text text-sm">
           rolla şimdilik davetlilere açık. Oynamak için giriş yap.
         </p>
       )}

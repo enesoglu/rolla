@@ -13,6 +13,7 @@ export async function POST() {
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Giriş gerekli" }, { status: 401 });
   }
+  const userId = session.user.id;
 
   const activeQuestions = await db
     .select({ id: questions.id, letter: questions.letter, clue: questions.clue })
@@ -24,7 +25,7 @@ export async function POST() {
   const sessionId = await db.transaction(async (tx) => {
     const [gameSession] = await tx
       .insert(gameSessions)
-      .values({ userId: session.user.id })
+      .values({ userId })
       .returning({ id: gameSessions.id });
 
     if (selected.length > 0) {
