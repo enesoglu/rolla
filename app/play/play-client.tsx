@@ -13,7 +13,7 @@ import {
   selectLetter,
   type RingState,
 } from "../../lib/ring";
-import { isMuted, playCorrect, playPass, playWrong, setMuted } from "../../lib/sound";
+import { isMuted, playCorrect, playPass, playWrong, primeAudioContext, setMuted } from "../../lib/sound";
 
 type GameQuestion = { questionId: number; letter: string; clue: string };
 type QuestionInfo = { questionId: number; clue: string };
@@ -157,6 +157,10 @@ export default function PlayClient() {
   }
 
   function handleInputKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    // Safari/iOS, AudioContext.resume()'un gerçek jest handler'ının senkron
+    // çağrı yığınında olmasını istiyor — burada, herhangi bir await'ten önce.
+    primeAudioContext();
+
     if (e.key === "Tab") {
       // Tarayıcının varsayılan Tab davranışı odağı bir sonraki elemana taşır;
       // burada Tab'ı pas geçme kısayolu olarak kullanıyoruz, odak kutuda kalır.
@@ -166,6 +170,7 @@ export default function PlayClient() {
   }
 
   function handleSelectLetter(letter: string) {
+    primeAudioContext();
     if (ring[letter] === undefined) return;
     setRing((r) => selectLetter(r, letter));
     setSelectedLetter(letter);

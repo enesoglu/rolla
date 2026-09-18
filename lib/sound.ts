@@ -74,6 +74,26 @@ function scheduleTone(ctx: AudioContext, spec: ToneSpec, startTime: number): voi
   osc.stop(startTime + spec.duration + 0.02);
 }
 
+/**
+ * Oyunun gerçek, senkron kullanıcı jestlerinin (harf tıklaması, cevap
+ * kutusunda tuşa basma) İÇİNDE, herhangi bir await'ten önce çağrılmalı.
+ * Safari/iOS, resume()'un jest event handler'ının senkron çağrı yığınında
+ * olmasını istiyor — sunucu yanıtı geldikten sonra (bir await'in ardından)
+ * çağrılırsa reddediyor. Idempotent: context zaten kurulu ve çalışıyorsa
+ * no-op'tur, her jestte çağırmak zararsız.
+ */
+export function primeAudioContext(): void {
+  try {
+    const ctx = getContext();
+    if (!ctx) return;
+    if (ctx.state === "suspended") {
+      void ctx.resume();
+    }
+  } catch {
+    // Ses asla oyunu bozmasın — hiç açılamıyorsa sessiz kalır.
+  }
+}
+
 function playTones(specs: ToneSpec[]): void {
   if (isMuted()) return;
   // Ses asla oyunu bozmasın: AudioContext hiç açılamıyorsa veya planlama
@@ -81,9 +101,10 @@ function playTones(specs: ToneSpec[]): void {
   try {
     const ctx = getContext();
     if (!ctx) return;
+    // Normalde primeAudioContext() burada zaten resume etmiş olur; bu
+    // sadece prime hiç çağrılmadıysa (örn. ileride yeni bir çağrı yolu
+    // eklenirse) diye bir güvenlik ağı.
     if (ctx.state === "suspended") {
-      // Tarayıcılar kullanıcı etkileşimi olmadan sesi engeller; playX()
-      // zaten bir kullanıcı eyleminin (cevap/pas) ardından çağrılıyor.
       void ctx.resume();
     }
     let cursor = ctx.currentTime;
