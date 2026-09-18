@@ -134,12 +134,20 @@ def satiri_denetle(obj: dict, sozluk: Dict[int, dict], harf: str) -> tuple:
     if sizan:
         hata.append(f"ipucu cevabın kökünü sızdırıyor: '{sizan}'")
 
-    # Alternatif cevaplar CÖMERT olmalı: çekim/türev biçimler ve yaygın yanlış
-    # yazımlar beklenir, uyarı konusu değildir. Sadece normalizasyonun zaten
-    # hallettiği gereksiz varyantlar işaretlenir.
+    # Alternatif cevap istisnadır. Mekanik türevler (çoğul, mastar/fiil-isim)
+    # işe yaramaz ve bir kez 1.100+ adet üretildiği için burada yakalanır.
     for alt in kabul[1:]:
-        if fold(alt).replace(" ", "") == fold(cevap).replace(" ", ""):
-            uyari.append(f"alternatif '{alt}' normalizasyonla zaten eşleşiyor, gereksiz")
+        fa, fc = fold(alt).replace(" ", ""), fold(cevap).replace(" ", "")
+        if fa == fc:
+            uyari.append(f"normalizasyonla zaten eşleşen gereksiz alternatif ({alt})")
+        elif fa in (fc + "ler", fc + "lar", fc + "leri", fc + "lari"):
+            uyari.append(f"çoğul eki alternatif, eklenmemeli ({alt})")
+        elif any(
+            (fc.endswith(u) and fa == fc[: -len(u)] + k)
+            or (fa.endswith(u) and fc == fa[: -len(u)] + k)
+            for u, k in (("mak", "ma"), ("mek", "me"))
+        ):
+            uyari.append(f"mekanik fiil türevi alternatif, eklenmemeli ({alt})")
 
     n = len(clue.split())
     if n > MAX_WORDS:
