@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { QuestionDetail } from "../../../../lib/moderation-question";
 import { findAll, textOf } from "../../../../tests/support/element-tree";
 import { QuestionDetailView } from "./question-detail";
+import { ReportActions } from "./report-actions";
 
 const detail: QuestionDetail = {
   question: { id: 9, letter: "i", clue: "Soğuk mevsim", status: "active", difficulty: 2 },
@@ -146,6 +147,13 @@ describe("QuestionDetailView", () => {
     expect(text).toContain("Otomatik");
     expect(text).toContain("Cevap eklendi · geri alındı");
     expect(text).toContain("typed by three players");
+  });
+
+  it("offers the resolve actions on pending reports only", () => {
+    const actions = findAll(QuestionDetailView({ detail }), (el) => el.type === ReportActions);
+
+    // The fixture has one pending report (#2) and one applied report (#1).
+    expect(actions.map((el) => el.props.reportId)).toEqual([2]);
   });
 
   it("links back to the queue", () => {

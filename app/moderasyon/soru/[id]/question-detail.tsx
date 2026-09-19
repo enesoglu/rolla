@@ -18,6 +18,7 @@ import {
 } from "../../labels";
 import { renderReportItem } from "../../report-item";
 import { describeRevision } from "../../revision-summary";
+import { ReportActions } from "./report-actions";
 
 function renderAnswer(answer: DetailAnswer) {
   return (
@@ -154,7 +155,14 @@ export function QuestionDetailView({ detail }: { detail: QuestionDetail }) {
         {reports.length === 0 ? (
           <p className="text-sm text-muted">Bu soruya şikâyet yok.</p>
         ) : (
-          <ul className="flex flex-col gap-xs">{reports.map(renderReportItem)}</ul>
+          <ul className="flex flex-col gap-xs">
+            {reports.map((report) =>
+              renderReportItem(
+                report,
+                report.status === "pending" ? <ReportActions reportId={report.reportId} /> : null,
+              ),
+            )}
+          </ul>
         )}
       </section>
 

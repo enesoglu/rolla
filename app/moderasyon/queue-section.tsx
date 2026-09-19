@@ -21,7 +21,7 @@ function renderGroup(group: QueueGroup) {
         Kanonik cevap: <strong>{group.canonicalAnswer ?? "—"}</strong>
       </p>
 
-      <ul className="flex flex-col gap-xs">{group.reports.map(renderReportItem)}</ul>
+      <ul className="flex flex-col gap-xs">{group.reports.map((report) => renderReportItem(report))}</ul>
 
       <Link
         href={`/moderasyon/soru/${group.questionId}`}

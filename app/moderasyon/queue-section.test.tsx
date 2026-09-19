@@ -59,6 +59,21 @@ describe("QueueSection", () => {
     expect(textOf(detailLinks[0])).toBe("Soruyu incele");
   });
 
+  it("has no resolve actions in the queue, and nothing stray after each report", () => {
+    const tree = QueueSection({ groups: [group] });
+
+    expect(findAll(tree, (el) => el.type === "button")).toEqual([]);
+
+    // A report's `actions` slot stays empty here. `.map(renderReportItem)` would put the array
+    // index in it, and React would print a stray 0 or 1 under each report.
+    const items = findAll(tree, (el) => el.type === "li");
+    expect(items).toHaveLength(group.reports.length);
+    for (const item of items) {
+      const children = item.props.children as unknown[];
+      expect(children[children.length - 1]).toBeUndefined();
+    }
+  });
+
   it("says so when there is nothing to review", () => {
     expect(textOf(QueueSection({ groups: [] }))).toContain("Bekleyen şikâyet yok.");
   });

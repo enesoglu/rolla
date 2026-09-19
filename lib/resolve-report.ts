@@ -17,6 +17,7 @@
 import { and, eq, sql } from "drizzle-orm";
 
 import { questionReports, users } from "../db/schema";
+import { db } from "./db";
 import type { DbExecutor } from "./db-executor";
 import type { ReportType } from "./moderation-types";
 
@@ -109,4 +110,28 @@ export async function creditReporters(
       })
       .where(eq(users.id, userId));
   }
+}
+
+export type RejectResult =
+  | { status: "resolved" }
+  | { status: "already_resolved" }
+  | { status: "not_found" };
+
+/**
+ * Rejects a report: the moderator judged it unfounded. The report becomes
+ * `rejected` and its reporter's resolved counter goes up (not the accurate
+ * one). The question is not touched at all and no revision is written: nothing
+ * about the question changed.
+ */
+export async function rejectReport(input: {
+  reportId: number;
+  moderatorId: string;
+}): Promise<RejectResult> {
+  return db.transaction(async (tx) => {
+    const claimed = await claimReport(tx, input.reportId, "rejected", input.moderatorId);
+    if (!claimed) return explainMissedClaim(tx, input.reportId);
+
+    await creditReporters(tx, [claimed.userId], false);
+    return { status: "resolved" };
+  });
 }

@@ -4,7 +4,14 @@ import "../tests/support/require-local-database";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { questionReports, users } from "../db/schema";
+import {
+  acceptedAnswers,
+  questionReports,
+  questionRevisions,
+  questions,
+  questionStats,
+  users,
+} from "../db/schema";
 import {
   cleanupFixtures,
   createQuestion,
@@ -12,11 +19,17 @@ import {
   createUser,
   dbNow,
   HOUR_MS,
+  setQuestionStats,
   skewAppClock,
   warmPool,
 } from "../tests/support/db-fixtures";
 import { db } from "./db";
-import { claimReport, creditReporters, explainMissedClaim } from "./resolve-report";
+import {
+  claimReport,
+  creditReporters,
+  explainMissedClaim,
+  rejectReport,
+} from "./resolve-report";
 
 beforeAll(warmPool);
 afterEach(async () => {
@@ -307,5 +320,115 @@ describe("creditReporters", () => {
     ).rejects.toThrow("later failure");
 
     expect(await countersOf(user)).toMatchObject({ resolved: 0, accurate: 0 });
+  });
+});
+
+/** Everything about a question that a resolution could change, in one comparable value. */
+async function snapshotQuestion(questionId: number) {
+  const [question] = await db.select().from(questions).where(eq(questions.id, questionId));
+  const answers = await db.select().from(acceptedAnswers).where(eq(acceptedAnswers.questionId, questionId));
+  const revisions = await db.select().from(questionRevisions).where(eq(questionRevisions.questionId, questionId));
+  const stats = await db.select().from(questionStats).where(eq(questionStats.questionId, questionId));
+  return { question, answers, revisionCount: revisions.length, stats };
+}
+
+async function reporterCounters(userId: string) {
+  const [row] = await db
+    .select({ resolved: users.reportsResolved, accurate: users.reportsAccurate })
+    .from(users)
+    .where(eq(users.id, userId));
+  return row;
+}
+
+describe("rejectReport", () => {
+  it("rejects the report, stamps it, and counts it as resolved but not accurate", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const { reportId, userId } = await createReport({ questionId: q, type: "bad_clue" });
+
+    const result = await rejectReport({ reportId, moderatorId: moderator });
+
+    expect(result).toEqual({ status: "resolved" });
+    const row = await rowOf(reportId);
+    expect(row.status).toBe("rejected");
+    expect(row.resolvedByUserId).toBe(moderator);
+    expect(row.resolvedAt).not.toBeNull();
+    expect(await reporterCounters(userId)).toEqual({ resolved: 1, accurate: 0 });
+  });
+
+  it("does not touch the question: no change, no new answer, no revision", async () => {
+    const q = await createQuestion("z");
+    await setQuestionStats(q, { shown: 5, correct: 2 });
+    const moderator = await createUser();
+    const { reportId } = await createReport({
+      questionId: q,
+      type: "alt_answer_valid",
+      userTypedAnswer: "zeytinyağı",
+    });
+    const before = await snapshotQuestion(q);
+
+    await rejectReport({ reportId, moderatorId: moderator });
+
+    expect(await snapshotQuestion(q)).toEqual(before);
+    expect(before.revisionCount).toBe(0);
+  });
+
+  it("leaves the question's other pending reports pending", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const target = await createReport({ questionId: q, type: "bad_clue" });
+    const sibling = await createReport({ questionId: q, type: "wrong_answer" });
+
+    await rejectReport({ reportId: target.reportId, moderatorId: moderator });
+
+    expect(await statusOf(sibling.reportId)).toBe("pending");
+    expect(await reporterCounters(sibling.userId)).toEqual({ resolved: 0, accurate: 0 });
+  });
+
+  it("counts a double submission once: the second gets already_resolved and changes nothing", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const { reportId, userId } = await createReport({ questionId: q });
+
+    const first = await rejectReport({ reportId, moderatorId: moderator });
+    const second = await rejectReport({ reportId, moderatorId: moderator });
+
+    expect(first).toEqual({ status: "resolved" });
+    expect(second).toEqual({ status: "already_resolved" });
+    expect(await reporterCounters(userId)).toEqual({ resolved: 1, accurate: 0 });
+  });
+
+  it("counts simultaneous submissions once", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const { reportId, userId } = await createReport({ questionId: q });
+
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () => rejectReport({ reportId, moderatorId: moderator })),
+    );
+
+    expect(results.filter((r) => r.status === "resolved")).toHaveLength(1);
+    expect(results.filter((r) => r.status === "already_resolved")).toHaveLength(9);
+    expect(await reporterCounters(userId)).toEqual({ resolved: 1, accurate: 0 });
+  });
+
+  it("does not reject a report someone else already settled, and counts nothing for it", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const { reportId, userId } = await createReport({ questionId: q, status: "applied" });
+
+    const result = await rejectReport({ reportId, moderatorId: moderator });
+
+    expect(result).toEqual({ status: "already_resolved" });
+    expect(await statusOf(reportId)).toBe("applied");
+    expect(await reporterCounters(userId)).toEqual({ resolved: 0, accurate: 0 });
+  });
+
+  it("answers not_found for a report that does not exist", async () => {
+    const moderator = await createUser();
+
+    expect(await rejectReport({ reportId: 2_000_000_000, moderatorId: moderator })).toEqual({
+      status: "not_found",
+    });
   });
 });
