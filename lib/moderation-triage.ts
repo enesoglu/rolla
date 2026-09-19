@@ -1,0 +1,120 @@
+/**
+ * The suspicious-questions list: read-only telemetry triage. It is what makes
+ * the panel worth opening even when nobody has filed a report.
+ *
+ * Questions already pulled from play (`quarantined`, `retired`) are left out:
+ * they have been dealt with. The thresholds come from
+ * lib/moderation-thresholds.ts and the boundaries are decided by
+ * lib/triage-rules.ts; the SQL below only narrows the candidates cheaply, and
+ * every row it returns is judged again by the rules.
+ */
+import { and, desc, eq, gte, inArray, notInArray, or, sql } from "drizzle-orm";
+
+import { questionStats, questions, rejectedAnswers } from "../db/schema";
+import { db } from "./db";
+import { TRIAGE_THRESHOLDS, type TriageThresholds } from "./moderation-thresholds";
+import type { QuestionStatus } from "./moderation-types";
+import { compareTriageRows, triageReasons, type TriageReason } from "./triage-rules";
+
+export type TriageRow = {
+  questionId: number;
+  letter: string;
+  clue: string;
+  difficulty: number;
+  status: QuestionStatus;
+  shown: number;
+  correct: number;
+  instantPass: number;
+  /** The most repeated rejected answer at or above the threshold; null when there is none. */
+  hotRejected: { normalizedAnswer: string; count: number } | null;
+  /** At least one. */
+  reasons: TriageReason[];
+};
+
+const HANDLED_STATUSES: QuestionStatus[] = ["quarantined", "retired"];
+
+export async function getSuspiciousQuestions(
+  thresholds: Readonly<TriageThresholds> = TRIAGE_THRESHOLDS,
+): Promise<TriageRow[]> {
+  // Rejected answers typed often enough, most repeated first, so the first row
+  // seen for a question is its hottest.
+  const hotRows = await db
+    .select({
+      questionId: rejectedAnswers.questionId,
+      normalizedAnswer: rejectedAnswers.normalizedAnswer,
+      count: rejectedAnswers.count,
+    })
+    .from(rejectedAnswers)
+    .where(gte(rejectedAnswers.count, thresholds.hotRejectedCount))
+    .orderBy(desc(rejectedAnswers.count), rejectedAnswers.normalizedAnswer);
+
+  const hottest = new Map<number, { normalizedAnswer: string; count: number }>();
+  for (const row of hotRows) {
+    if (!hottest.has(row.questionId)) {
+      hottest.set(row.questionId, { normalizedAnswer: row.normalizedAnswer, count: row.count });
+    }
+  }
+  const hotQuestionIds = [...hottest.keys()];
+
+  // NULLIF: shown = 0 must never divide, whatever order the conditions run in.
+  const correctRate = sql`${questionStats.correct}::float8 / nullif(${questionStats.shown}, 0)`;
+  const instantPassRate = sql`${questionStats.instantPass}::float8 / nullif(${questionStats.shown}, 0)`;
+
+  const candidates = await db
+    .select({
+      questionId: questions.id,
+      letter: questions.letter,
+      clue: questions.clue,
+      difficulty: questions.difficulty,
+      status: questions.status,
+      shown: questionStats.shown,
+      correct: questionStats.correct,
+      instantPass: questionStats.instantPass,
+    })
+    .from(questions)
+    .leftJoin(questionStats, eq(questionStats.questionId, questions.id))
+    .where(
+      and(
+        notInArray(questions.status, HANDLED_STATUSES),
+        or(
+          hotQuestionIds.length > 0 ? inArray(questions.id, hotQuestionIds) : undefined,
+          and(
+            gte(questionStats.shown, thresholds.minShown),
+            or(
+              sql`${correctRate} < ${thresholds.lowCorrectRate}::float8`,
+              sql`${instantPassRate} >= ${thresholds.highInstantPassRate}::float8`,
+            ),
+          ),
+        ),
+      ),
+    );
+
+  const rows: TriageRow[] = [];
+  for (const candidate of candidates) {
+    const shown = candidate.shown ?? 0;
+    const correct = candidate.correct ?? 0;
+    const instantPass = candidate.instantPass ?? 0;
+    const hotRejected = hottest.get(candidate.questionId) ?? null;
+
+    const reasons = triageReasons(
+      { shown, correct, instantPass, topRejectedCount: hotRejected?.count ?? null },
+      thresholds,
+    );
+    if (reasons.length === 0) continue;
+
+    rows.push({
+      questionId: candidate.questionId,
+      letter: candidate.letter,
+      clue: candidate.clue,
+      difficulty: candidate.difficulty,
+      status: candidate.status,
+      shown,
+      correct,
+      instantPass,
+      hotRejected,
+      reasons,
+    });
+  }
+
+  return rows.sort(compareTriageRows);
+}

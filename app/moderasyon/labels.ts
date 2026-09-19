@@ -1,4 +1,5 @@
 /** Turkish UI text and display formatting for the moderation panel. */
+import type { TriageReason } from "../../lib/triage-rules";
 import type {
   AnswerOrigin,
   QuestionStatus,
@@ -41,6 +42,17 @@ export const REVISION_TYPE_LABELS: Record<RevisionType, string> = {
   difficulty_changed: "Zorluk değişti",
   status_changed: "Durum değişti",
 };
+
+export const TRIAGE_REASON_LABELS: Record<TriageReason, string> = {
+  low_correct_rate: "Düşük doğru bilme oranı",
+  high_instant_pass: "Yüksek anında pas oranı (tanım anlaşılmıyor olabilir)",
+  hot_rejected_answer: "Sık tekrar eden reddedilen cevap",
+};
+
+/** A whole-number percentage, "—" when there is nothing to divide by. */
+export function formatPercent(part: number, whole: number): string {
+  return whole > 0 ? `%${Math.round((part / whole) * 100)}` : "—";
+}
 
 /** "i" → "İ": plain toUpperCase() would give a dotless "I". */
 export function formatLetter(letter: string): string {

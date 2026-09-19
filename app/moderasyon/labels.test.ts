@@ -5,10 +5,12 @@ import {
   ANSWER_ORIGIN_LABELS,
   formatDateTime,
   formatLetter,
+  formatPercent,
   QUESTION_STATUS_LABELS,
   REPORT_STATUS_LABELS,
   REPORT_TYPE_LABELS,
   REVISION_TYPE_LABELS,
+  TRIAGE_REASON_LABELS,
 } from "./labels";
 
 describe("formatLetter", () => {
@@ -33,6 +35,27 @@ describe("status and origin labels", () => {
     expect(keys(QUESTION_STATUS_LABELS)).toEqual([...questionStatus.enumValues].sort());
     expect(keys(ANSWER_ORIGIN_LABELS)).toEqual([...answerOrigin.enumValues].sort());
     expect(keys(REVISION_TYPE_LABELS)).toEqual([...revisionType.enumValues].sort());
+  });
+});
+
+describe("TRIAGE_REASON_LABELS", () => {
+  it("has a label for every triage reason", () => {
+    expect(Object.keys(TRIAGE_REASON_LABELS).sort()).toEqual(
+      ["high_instant_pass", "hot_rejected_answer", "low_correct_rate"],
+    );
+  });
+});
+
+describe("formatPercent", () => {
+  it("rounds to a whole percentage", () => {
+    expect(formatPercent(1, 4)).toBe("%25");
+    expect(formatPercent(1, 3)).toBe("%33");
+    expect(formatPercent(2, 3)).toBe("%67");
+    expect(formatPercent(0, 8)).toBe("%0");
+  });
+
+  it("gives a dash when there is nothing to divide by", () => {
+    expect(formatPercent(0, 0)).toBe("—");
   });
 });
 
