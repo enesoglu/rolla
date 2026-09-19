@@ -100,12 +100,16 @@ async function claimPendingReportsOfQuestion(
   questionId: number,
   status: ResolutionStatus,
   resolverId: string,
-): Promise<{ id: number; userId: string }[]> {
+): Promise<{ id: number; userId: string; type: ReportType }[]> {
   return executor
     .update(questionReports)
     .set({ status, resolvedAt: sql`now()`, resolvedByUserId: resolverId })
     .where(and(eq(questionReports.questionId, questionId), eq(questionReports.status, "pending")))
-    .returning({ id: questionReports.id, userId: questionReports.userId });
+    .returning({
+      id: questionReports.id,
+      userId: questionReports.userId,
+      type: questionReports.type,
+    });
 }
 
 /** Why a claim matched nothing. */
@@ -265,7 +269,7 @@ export async function pullQuestion(input: {
     }
 
     const siblings = await claimPendingReportsOfQuestion(tx, questionId, "applied", moderatorId);
-    const closed = [{ id: claimed.id, userId: claimed.userId }, ...siblings];
+    const closed = [{ id: claimed.id, userId: claimed.userId, type: claimed.type }, ...siblings];
 
     if (expectedCloseCount !== undefined && closed.length !== expectedCloseCount) {
       throw new Rollback<PullResult>({ status: "close_count_changed", closeCount: closed.length });
@@ -285,12 +289,13 @@ export async function pullQuestion(input: {
       })
       .returning({ id: questionRevisions.id });
 
-    // The report the pull started from is credited by its own type. The others it
-    // closed count as resolved only, for now.
-    await creditReporters(tx, [
-      { userId: claimed.userId, accurate: PULL_VINDICATES[claimed.type] },
-      ...siblings.map((s) => ({ userId: s.userId, accurate: false })),
-    ]);
+    // Every report the pull closed counts as resolved; each counts as accurate only if pulling
+    // the question bears out what ITS type claims. The trigger has no special standing: which
+    // report the moderator started from decides nothing.
+    await creditReporters(
+      tx,
+      closed.map((report) => ({ userId: report.userId, accurate: PULL_VINDICATES[report.type] })),
+    );
 
     return {
       status: "resolved",

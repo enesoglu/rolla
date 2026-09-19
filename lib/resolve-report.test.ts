@@ -555,7 +555,7 @@ describe("pullQuestion", () => {
     expect(revisions[0].sourceReportIds).toEqual(all);
   });
 
-  it("credits the report the pull started from by its type, and counts the others it closed as resolved only", async () => {
+  it("credits every report a pull closes by its own type", async () => {
     const q = await createQuestion("z");
     const a = await createReport({ questionId: q, type: "bad_clue" });
     const b = await createReport({ questionId: q, type: "wrong_answer" });
@@ -563,7 +563,7 @@ describe("pullQuestion", () => {
     await pullQuestion({ reportId: a.reportId, moderatorId: await createUser(), target: "quarantined" });
 
     expect(await reporterCounters(a.userId)).toEqual({ resolved: 1, accurate: 1 });
-    expect(await reporterCounters(b.userId)).toEqual({ resolved: 1, accurate: 0 });
+    expect(await reporterCounters(b.userId)).toEqual({ resolved: 1, accurate: 1 });
   });
 
   it("credits a reporter once per report when they filed two on the question", async () => {
@@ -573,8 +573,8 @@ describe("pullQuestion", () => {
 
     await pullQuestion({ reportId: first.reportId, moderatorId: await createUser(), target: "retired" });
 
-    // Both reports resolved; only the one the pull started from is borne out.
-    expect(await reporterCounters(first.userId)).toEqual({ resolved: 2, accurate: 1 });
+    // Both reports resolved, and both are borne out by their types.
+    expect(await reporterCounters(first.userId)).toEqual({ resolved: 2, accurate: 2 });
   });
 
   it("leaves reports that were already settled, and other questions' reports, alone", async () => {
@@ -683,15 +683,13 @@ describe("pullQuestion", () => {
     expect(results.filter((r) => r.status === "resolved")).toHaveLength(1);
     expect(results.filter((r) => r.status === "already_resolved")).toHaveLength(8);
     expect(await revisionsOf(q)).toHaveLength(1);
-    // Every reporter is resolved exactly once. Only the report the winning pull started from is
-    // credited as accurate (and only if pulling bears out its type), so who wins decides which.
-    const winner = reports[results.findIndex((r) => r.status === "resolved") % 3];
-    for (const report of reports) {
-      const types = ["bad_clue", "wrong_answer", "alt_answer_valid"] as const;
-      const type = types[reports.indexOf(report)];
-      expect(await reporterCounters(report.userId)).toEqual({
+    // Every reporter is resolved exactly once, and accurate exactly when their own report's type is
+    // borne out by a pull — whichever report the winning pull happened to start from.
+    const types = ["bad_clue", "wrong_answer", "alt_answer_valid"] as const;
+    for (const [index, report] of reports.entries()) {
+      expect(await reporterCounters(report.userId), types[index]).toEqual({
         resolved: 1,
-        accurate: report === winner && PULL_VINDICATES[type] ? 1 : 0,
+        accurate: PULL_VINDICATES[types[index]] ? 1 : 0,
       });
     }
   });
@@ -713,9 +711,12 @@ describe("pullQuestion", () => {
       expect(pull.status).toBe("resolved");
       const siblingRow = await rowOf(sibling.reportId);
       expect(["applied", "rejected"]).toContain(siblingRow.status);
-      // Closed by the pull or rejected, the sibling is resolved once and is not the report the pull
-      // started from, so it is not credited as accurate either way.
-      expect(await reporterCounters(sibling.userId)).toEqual({ resolved: 1, accurate: 0 });
+      // Resolved once either way. Closed by the pull, it is borne out (a wrong_answer report);
+      // rejected, it is not.
+      expect(await reporterCounters(sibling.userId)).toEqual({
+        resolved: 1,
+        accurate: siblingRow.status === "applied" ? 1 : 0,
+      });
       expect(reject.status).toBe(siblingRow.status === "rejected" ? "resolved" : "already_resolved");
       const applied = [pulled.reportId, ...(siblingRow.status === "applied" ? [sibling.reportId] : [])];
       expect((await revisionsOf(q))[0].sourceReportIds).toEqual(applied.sort((a, b) => a - b));
@@ -1331,12 +1332,12 @@ describe("pullQuestion — the report it starts from is credited by its type", (
     const alt = await createReport({ questionId: q, type: "alt_answer_valid" });
     const clue = await createReport({ questionId: q, type: "bad_clue" });
 
-    // Started from the alt_answer_valid report: it is not credited, even though it was the trigger.
+    // Started from the alt_answer_valid report: it is not credited, even though it was the trigger,
+    // and the bad_clue report it closed alongside IS, even though it was not.
     await pullQuestion({ reportId: alt.reportId, moderatorId: await createUser(), target: "quarantined" });
 
     expect(await reporterCounters(alt.userId)).toEqual({ resolved: 1, accurate: 0 });
-    // (The report it closed alongside is checked in the next commit.)
-    expect((await reporterCounters(clue.userId)).resolved).toBe(1);
+    expect(await reporterCounters(clue.userId)).toEqual({ resolved: 1, accurate: 1 });
   });
 
   it("counts the trigger's reporter once for the trigger, however many other reports they filed", async () => {
@@ -1346,7 +1347,7 @@ describe("pullQuestion — the report it starts from is credited by its type", (
 
     await pullQuestion({ reportId: trigger.reportId, moderatorId: await createUser(), target: "retired" });
 
-    // Two reports resolved; the one that started the pull is borne out; the other is not the trigger.
+    // Two reports resolved; the wrong_answer one is borne out, the alt_answer_valid one is not.
     expect(await reporterCounters(trigger.userId)).toEqual({ resolved: 2, accurate: 1 });
   });
 
@@ -1371,5 +1372,95 @@ describe("pullQuestion — the report it starts from is credited by its type", (
 
     expect(await reporterCounters(rejected.userId)).toEqual({ resolved: 1, accurate: 0 });
     expect(await reporterCounters(added.userId)).toEqual({ resolved: 1, accurate: 1 });
+  });
+});
+
+describe("pullQuestion — the other reports it closes are credited by their own type", () => {
+  const ALL_TYPES = ["bad_clue", "wrong_answer", "inappropriate", "alt_answer_valid"] as const;
+
+  it.each(ALL_TYPES)("%s as a report the pull closes alongside: applied, resolved, accurate only if its type is borne out", async (type) => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const trigger = await createReport({ questionId: q, type: "bad_clue" });
+    // The trigger is bad_clue, so a sibling of that type is a different reporter's second report.
+    const sibling = await createReport({ questionId: q, type: type === "bad_clue" ? "wrong_answer" : type });
+    const siblingType = type === "bad_clue" ? "wrong_answer" : type;
+
+    await pullQuestion({ reportId: trigger.reportId, moderatorId: moderator, target: "quarantined" });
+
+    const row = await rowOf(sibling.reportId);
+    expect(row.status).toBe("applied");
+    expect(row.resolvedByUserId).toBe(moderator);
+    expect(row.resolvedAt).not.toBeNull();
+    expect(await reporterCounters(sibling.userId)).toEqual({
+      resolved: 1,
+      accurate: PULL_VINDICATES[siblingType] ? 1 : 0,
+    });
+  });
+
+  it("does not credit a closed alt_answer_valid report, and does credit the others, when it is the trigger", async () => {
+    const q = await createQuestion("z");
+    const alt = await createReport({ questionId: q, type: "alt_answer_valid" });
+    const clue = await createReport({ questionId: q, type: "bad_clue" });
+    const answer = await createReport({ questionId: q, type: "wrong_answer" });
+    const content = await createReport({ questionId: q, type: "inappropriate" });
+
+    await pullQuestion({ reportId: alt.reportId, moderatorId: await createUser(), target: "retired" });
+
+    expect(await reporterCounters(alt.userId)).toEqual({ resolved: 1, accurate: 0 });
+    expect(await reporterCounters(clue.userId)).toEqual({ resolved: 1, accurate: 1 });
+    expect(await reporterCounters(answer.userId)).toEqual({ resolved: 1, accurate: 1 });
+    expect(await reporterCounters(content.userId)).toEqual({ resolved: 1, accurate: 1 });
+  });
+
+  it("credits the same whichever of the pending reports the pull starts from", async () => {
+    const outcomes: string[] = [];
+
+    for (const triggerType of ALL_TYPES) {
+      const q = await createQuestion("z");
+      const reports = new Map<(typeof ALL_TYPES)[number], { reportId: number; userId: string }>();
+      for (const type of ALL_TYPES) reports.set(type, await createReport({ questionId: q, type }));
+
+      await pullQuestion({
+        reportId: reports.get(triggerType)!.reportId,
+        moderatorId: await createUser(),
+        target: "quarantined",
+      });
+
+      const counters: Record<string, unknown> = {};
+      for (const type of ALL_TYPES) counters[type] = await reporterCounters(reports.get(type)!.userId);
+      outcomes.push(JSON.stringify(counters));
+    }
+
+    // Four different triggers, one outcome: only the types decide.
+    expect(new Set(outcomes).size).toBe(1);
+    expect(JSON.parse(outcomes[0])).toEqual({
+      bad_clue: { resolved: 1, accurate: 1 },
+      wrong_answer: { resolved: 1, accurate: 1 },
+      inappropriate: { resolved: 1, accurate: 1 },
+      alt_answer_valid: { resolved: 1, accurate: 0 },
+    });
+  });
+
+  it("gives a reporter who reports every type on a question accuracy for the three that a pull bears out, not four", async () => {
+    const q = await createQuestion("z");
+    const first = await createReport({ questionId: q, type: "bad_clue" });
+    for (const type of ["wrong_answer", "inappropriate", "alt_answer_valid"] as const) {
+      await createReport({ questionId: q, userId: first.userId, type });
+    }
+
+    await pullQuestion({ reportId: first.reportId, moderatorId: await createUser(), target: "quarantined" });
+
+    expect(await reporterCounters(first.userId)).toEqual({ resolved: 4, accurate: 3 });
+  });
+
+  it("closes every one of them as applied, whatever it is credited", async () => {
+    const q = await createQuestion("z");
+    const reports = [];
+    for (const type of ALL_TYPES) reports.push(await createReport({ questionId: q, type }));
+
+    await pullQuestion({ reportId: reports[3].reportId, moderatorId: await createUser(), target: "retired" });
+
+    for (const { reportId } of reports) expect(await statusOf(reportId)).toBe("applied");
   });
 });
