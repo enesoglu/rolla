@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { auth } from "../../../auth";
 import { gameAnswers, gameSessions, questionReports, users } from "../../../db/schema";
 import { db } from "../../../lib/db";
+import { parseReportNote } from "../../../lib/report-note";
 
 /** Oyuncunun seçebileceği şikâyet türleri. */
 const PLAYER_REPORT_TYPES = [
@@ -19,7 +20,8 @@ type ReportRequestBody = {
   sessionId?: number;
   questionId?: number;
   type?: string;
-  note?: string;
+  /** Optional, any type; validated by parseReportNote. */
+  note?: unknown;
 };
 
 function isPlayerReportType(value: unknown): value is PlayerReportType {
@@ -40,6 +42,12 @@ export async function POST(request: Request) {
       { error: "sessionId, questionId ve geçerli bir type zorunlu" },
       { status: 400 },
     );
+  }
+
+  // The note is optional for every report type. Over the limit it is rejected, not cut down.
+  const parsedNote = parseReportNote(body.note);
+  if (!parsedNote.ok) {
+    return NextResponse.json({ error: parsedNote.error }, { status: 400 });
   }
 
   /**
@@ -70,13 +78,6 @@ export async function POST(request: Request) {
     );
   }
 
-  // Not yalnızca soruyla ilgili türlerde anlamlı; cevap itirazında oyuncunun
-  // yazdığı zaten kayıtlı, ayrıca metin istemiyoruz.
-  const note =
-    body.type === "bad_clue" || body.type === "inappropriate"
-      ? body.note?.trim().slice(0, 500) || null
-      : null;
-
   /**
    * Şikâyet anındaki güven skoru dondurulur: üyenin skoru sonradan değişse
    * bile bu şikâyetin konsensüsteki ağırlığı sabit kalsın.
@@ -95,7 +96,7 @@ export async function POST(request: Request) {
       type: body.type,
       userTypedAnswer: played.submittedAnswer,
       sessionId,
-      note,
+      note: parsedNote.note,
       weightAtReport: reporter?.trustScore ?? 0.5,
     })
     // Aynı üye aynı soruya aynı türden bir kez şikâyet edebilir (unique index).
