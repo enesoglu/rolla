@@ -29,6 +29,7 @@
   "include": [
     "db/**/*.ts",
     "drizzle.config.ts",
+    "vitest.config.ts",
     "lib/**/*.ts",
     "lib/**/*.tsx",
     "app/**/*.ts",
