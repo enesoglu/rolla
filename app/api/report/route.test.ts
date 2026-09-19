@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 vi.mock("../../../auth", () => ({ auth: vi.fn() }));
 
 import { auth } from "../../../auth";
-import { questionReports } from "../../../db/schema";
+import { gameAnswers, questionReports, reportType } from "../../../db/schema";
 import { db } from "../../../lib/db";
 import { NOTE_MAX_LENGTH } from "../../../lib/report-note";
 import {
@@ -85,5 +85,199 @@ describe("POST /api/report — the note", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "note too long" });
     expect(await reportsFor(questionId)).toEqual([]);
+  });
+});
+
+const TYPES = ["alt_answer_valid", "wrong_answer", "bad_clue", "inappropriate"] as const;
+
+describe("POST /api/report — every type takes an optional note", () => {
+  it("has a case for every report type in the schema", () => {
+    expect([...TYPES].sort()).toEqual([...reportType.enumValues].sort());
+  });
+
+  it.each(TYPES)("%s: accepts a report with a note and stores it", async (type) => {
+    const { questionId, sessionId } = await playedQuestion();
+
+    const response = await post({ sessionId, questionId, type, note: "here is why" });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, alreadyReported: false });
+    expect((await reportsFor(questionId))[0]).toMatchObject({ type, note: "here is why" });
+  });
+
+  it.each(TYPES)("%s: accepts a report with no note at all", async (type) => {
+    const { questionId, sessionId } = await playedQuestion();
+
+    const response = await post({ sessionId, questionId, type });
+
+    expect(response.status).toBe(200);
+    expect((await reportsFor(questionId))[0]).toMatchObject({ type, note: null });
+  });
+
+  it.each(TYPES)("%s: stores an empty or whitespace-only note as no note", async (type) => {
+    for (const note of ["", "   ", "\n\t "]) {
+      const { questionId, sessionId } = await playedQuestion();
+
+      const response = await post({ sessionId, questionId, type, note });
+
+      expect(response.status, JSON.stringify(note)).toBe(200);
+      expect((await reportsFor(questionId))[0].note, JSON.stringify(note)).toBeNull();
+    }
+  });
+
+  it.each(TYPES)("%s: accepts a null note", async (type) => {
+    const { questionId, sessionId } = await playedQuestion();
+
+    expect((await post({ sessionId, questionId, type, note: null })).status).toBe(200);
+    expect((await reportsFor(questionId))[0].note).toBeNull();
+  });
+
+  it.each(TYPES)("%s: trims the note it stores", async (type) => {
+    const { questionId, sessionId } = await playedQuestion();
+
+    await post({ sessionId, questionId, type, note: "  spaced out \n" });
+
+    expect((await reportsFor(questionId))[0].note).toBe("spaced out");
+  });
+});
+
+describe("POST /api/report — the length limit", () => {
+  it.each(TYPES)("%s: accepts a note of exactly the limit, whole", async (type) => {
+    const { questionId, sessionId } = await playedQuestion();
+    const note = "n".repeat(NOTE_MAX_LENGTH);
+
+    const response = await post({ sessionId, questionId, type, note });
+
+    expect(response.status).toBe(200);
+    expect((await reportsFor(questionId))[0].note).toBe(note);
+  });
+
+  it.each(TYPES)("%s: rejects a note one character over the limit, and stores nothing", async (type) => {
+    const { questionId, sessionId } = await playedQuestion();
+
+    const response = await post({ sessionId, questionId, type, note: "n".repeat(NOTE_MAX_LENGTH + 1) });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "note too long" });
+    expect(await reportsFor(questionId)).toEqual([]);
+  });
+
+  it("rejects a far too long note instead of cutting it down to the limit", async () => {
+    const { questionId, sessionId } = await playedQuestion();
+
+    const response = await post({
+      sessionId,
+      questionId,
+      type: "bad_clue",
+      note: "n".repeat(NOTE_MAX_LENGTH * 20),
+    });
+
+    expect(response.status).toBe(400);
+    expect(await reportsFor(questionId)).toEqual([]);
+  });
+
+  it("counts characters the way the database does: 500 emoji are accepted and stored whole", async () => {
+    const { questionId, sessionId } = await playedQuestion();
+    const note = "😀".repeat(NOTE_MAX_LENGTH);
+    expect(note.length).toBe(NOTE_MAX_LENGTH * 2);
+
+    const response = await post({ sessionId, questionId, type: "wrong_answer", note });
+
+    expect(response.status).toBe(200);
+    expect((await reportsFor(questionId))[0].note).toBe(note);
+  });
+
+  it("rejects 501 emoji", async () => {
+    const { questionId, sessionId } = await playedQuestion();
+
+    const response = await post({
+      sessionId,
+      questionId,
+      type: "wrong_answer",
+      note: "😀".repeat(NOTE_MAX_LENGTH + 1),
+    });
+
+    expect(response.status).toBe(400);
+    expect(await reportsFor(questionId)).toEqual([]);
+  });
+
+  it("measures the limit after trimming", async () => {
+    const { questionId, sessionId } = await playedQuestion();
+
+    const response = await post({
+      sessionId,
+      questionId,
+      type: "inappropriate",
+      note: `   ${"n".repeat(NOTE_MAX_LENGTH)}   `,
+    });
+
+    expect(response.status).toBe(200);
+    expect((await reportsFor(questionId))[0].note).toBe("n".repeat(NOTE_MAX_LENGTH));
+  });
+});
+
+describe("POST /api/report — a note that is not text", () => {
+  it.each([5, true, {}, ["a"]])("answers 400, not a server error, for %j", async (note) => {
+    const { questionId, sessionId } = await playedQuestion();
+
+    const response = await post({ sessionId, questionId, type: "bad_clue", note });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "note must be a string" });
+    expect(await reportsFor(questionId)).toEqual([]);
+  });
+});
+
+describe("POST /api/report — the rest of the endpoint is unchanged", () => {
+  it("keeps the first report when the same player reports the same type again, note and all", async () => {
+    const { questionId, sessionId } = await playedQuestion();
+
+    await post({ sessionId, questionId, type: "wrong_answer", note: "first note" });
+    const again = await post({ sessionId, questionId, type: "wrong_answer", note: "second note" });
+
+    expect(await again.json()).toEqual({ ok: true, alreadyReported: true });
+    const reports = await reportsFor(questionId);
+    expect(reports).toHaveLength(1);
+    expect(reports[0].note).toBe("first note");
+  });
+
+  it("still answers 401 to a visitor who is not signed in", async () => {
+    authMock.mockResolvedValue(null);
+
+    expect((await post({ sessionId: 1, questionId: 1, type: "bad_clue", note: "x" })).status).toBe(401);
+  });
+
+  it("still answers 403 for a question the player did not play", async () => {
+    const { sessionId } = await playedQuestion();
+    const other = await createQuestion("y");
+
+    const response = await post({ sessionId, questionId: other, type: "bad_clue", note: "x" });
+
+    expect(response.status).toBe(403);
+    expect(await reportsFor(other)).toEqual([]);
+  });
+
+  it("still answers 400 to an unknown report type", async () => {
+    const { questionId, sessionId } = await playedQuestion();
+
+    expect((await post({ sessionId, questionId, type: "nonsense", note: "x" })).status).toBe(400);
+  });
+
+  it("keeps the answer the player typed with the report, apart from the note", async () => {
+    const userId = await createUser();
+    const questionId = await createQuestion("z");
+    const sessionId = await createSession(userId, [{ questionId, letter: "z" }]);
+    await db
+      .update(gameAnswers)
+      .set({ outcome: "wrong", submittedAnswer: "Zeytinyağı" })
+      .where(eq(gameAnswers.sessionId, sessionId));
+    authMock.mockResolvedValue({ user: { id: userId, role: "user" } });
+
+    await post({ sessionId, questionId, type: "alt_answer_valid", note: "it is the same thing" });
+
+    expect((await reportsFor(questionId))[0]).toMatchObject({
+      userTypedAnswer: "Zeytinyağı",
+      note: "it is the same thing",
+    });
   });
 });
