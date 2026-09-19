@@ -156,6 +156,12 @@ describe("QuestionDetailView", () => {
     expect(actions.map((el) => el.props.reportId)).toEqual([2]);
   });
 
+  it("tells the actions how many pending reports pulling the question would close", () => {
+    const actions = findAll(QuestionDetailView({ detail }), (el) => el.type === ReportActions);
+
+    expect(actions.map((el) => el.props.pendingCount)).toEqual([1]);
+  });
+
   it("links back to the queue", () => {
     const back = findAll(QuestionDetailView({ detail }), (el) => el.props.href === "/moderasyon");
 

@@ -16,6 +16,7 @@ const jsonResponse = (body: unknown, status = 200) =>
 describe("resolveUrl", () => {
   it("points at the endpoint of the report and action", () => {
     expect(resolveUrl(42, "reject")).toBe("/api/moderasyon/reports/42/reject");
+    expect(resolveUrl(42, "pull")).toBe("/api/moderasyon/reports/42/pull");
   });
 });
 
@@ -24,6 +25,16 @@ describe("parseResolveResponse", () => {
     expect(parseResolveResponse({ status: "resolved" })).toEqual({ status: "resolved" });
     expect(parseResolveResponse({ status: "already_resolved" })).toEqual({
       status: "already_resolved",
+    });
+  });
+
+  it("keeps the extra fields a pull answers with", () => {
+    expect(
+      parseResolveResponse({ status: "resolved", closedReportIds: [1, 2], revisionId: 9 }),
+    ).toEqual({ status: "resolved", closedReportIds: [1, 2], revisionId: 9 });
+    expect(parseResolveResponse({ status: "already_in_status", currentStatus: "retired" })).toEqual({
+      status: "already_in_status",
+      currentStatus: "retired",
     });
   });
 
@@ -44,6 +55,20 @@ describe("submitResolve", () => {
     expect(fetchImpl).toHaveBeenCalledWith(
       "/api/moderasyon/reports/42/reject",
       expect.objectContaining({ method: "POST", body: "{}" }),
+    );
+  });
+
+  it("sends the pull target in the body", async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({ status: "resolved", closedReportIds: [42], revisionId: 3 }),
+    );
+
+    const result = await submitResolve(42, "pull", { status: "retired" }, { fetchImpl: asFetch(fetchImpl) });
+
+    expect(result).toMatchObject({ ok: true, response: { status: "resolved" } });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/api/moderasyon/reports/42/pull",
+      expect.objectContaining({ body: JSON.stringify({ status: "retired" }) }),
     );
   });
 

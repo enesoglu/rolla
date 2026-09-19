@@ -1,5 +1,6 @@
 /** What the moderator is told after a resolve request. Turkish, because it is UI text. */
-import type { SubmitResolveResult } from "./submit-resolve";
+import type { SubmitResolveResult } from "../../lib/submit-resolve";
+import { QUESTION_STATUS_LABELS } from "./labels";
 
 export type ResolveMessage = {
   /** "done" and "notice" are answers from the server; "error" means the request did not get one. */
@@ -10,10 +11,25 @@ export type ResolveMessage = {
 export function resolveMessage(result: SubmitResolveResult): ResolveMessage {
   if (result.ok) {
     switch (result.response.status) {
-      case "resolved":
-        return { kind: "done", text: "Şikâyet sonuçlandırıldı." };
+      case "resolved": {
+        const closed = result.response.closedReportIds;
+        return {
+          kind: "done",
+          text: closed
+            ? `Soru çekildi. ${closed.length} şikâyet sonuçlandırıldı.`
+            : "Şikâyet sonuçlandırıldı.",
+        };
+      }
       case "already_resolved":
         return { kind: "notice", text: "Bu şikâyet zaten sonuçlandırılmış." };
+      case "already_in_status": {
+        const current = result.response.currentStatus;
+        const name = current ? `“${QUESTION_STATUS_LABELS[current]}”` : "istenen";
+        return {
+          kind: "notice",
+          text: `Soru zaten ${name} durumunda; değişecek bir şey yok. Şikâyet açık kaldı: Reddet ya da başka bir eylemle sonuçlandırabilirsin.`,
+        };
+      }
     }
   }
 

@@ -8,17 +8,24 @@
  * resolved" is a normal answer, not a failure: it is what the second click of a
  * double click gets.
  */
+import type { QuestionStatus } from "./moderation-types";
 import { postJson, type RequestFailure, type RequestOptions } from "./post-json";
 
-export const RESOLVE_STATUSES = ["resolved", "already_resolved"] as const;
+export const RESOLVE_STATUSES = ["resolved", "already_resolved", "already_in_status"] as const;
 
 export type ResolveStatus = (typeof RESOLVE_STATUSES)[number];
 
-export type ResolveResponse = { status: ResolveStatus };
+export type ResolveResponse = {
+  status: ResolveStatus;
+  /** Pulling a question: the reports it closed. */
+  closedReportIds?: number[];
+  /** Pulling a question that was already in the requested status: what it is. */
+  currentStatus?: QuestionStatus;
+};
 
 export type SubmitResolveResult = { ok: true; response: ResolveResponse } | RequestFailure;
 
-export type ResolveAction = "reject";
+export type ResolveAction = "reject" | "pull";
 
 export function resolveUrl(reportId: number, action: ResolveAction): string {
   return `/api/moderasyon/reports/${reportId}/${action}`;

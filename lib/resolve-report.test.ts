@@ -28,6 +28,7 @@ import {
   claimReport,
   creditReporters,
   explainMissedClaim,
+  pullQuestion,
   rejectReport,
 } from "./resolve-report";
 
@@ -430,5 +431,251 @@ describe("rejectReport", () => {
     expect(await rejectReport({ reportId: 2_000_000_000, moderatorId: moderator })).toEqual({
       status: "not_found",
     });
+  });
+});
+
+async function revisionsOf(questionId: number) {
+  return db.select().from(questionRevisions).where(eq(questionRevisions.questionId, questionId));
+}
+
+const questionStatusOf = async (questionId: number) =>
+  (await snapshotQuestion(questionId)).question.status;
+
+describe("pullQuestion", () => {
+  it("moves the question to the requested status and records one status_changed revision", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const { reportId } = await createReport({ questionId: q, type: "bad_clue" });
+
+    const result = await pullQuestion({ reportId, moderatorId: moderator, target: "quarantined" });
+
+    expect(result).toMatchObject({ status: "resolved", closedReportIds: [reportId] });
+    expect(await questionStatusOf(q)).toBe("quarantined");
+    const revisions = await revisionsOf(q);
+    expect(revisions).toHaveLength(1);
+    expect(revisions[0]).toMatchObject({
+      type: "status_changed",
+      before: { status: "draft" },
+      after: { status: "quarantined" },
+      sourceReportIds: [reportId],
+      appliedByUserId: moderator,
+      revertedAt: null,
+    });
+    expect(result.status === "resolved" && result.revisionId).toBe(revisions[0].id);
+  });
+
+  it("can retire the question too", async () => {
+    const q = await createQuestion("z");
+    const { reportId } = await createReport({ questionId: q });
+
+    await pullQuestion({ reportId, moderatorId: await createUser(), target: "retired" });
+
+    expect(await questionStatusOf(q)).toBe("retired");
+    expect((await revisionsOf(q))[0]).toMatchObject({
+      before: { status: "draft" },
+      after: { status: "retired" },
+    });
+  });
+
+  it("closes every pending report of the question with one revision that lists them all", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const first = await createReport({ questionId: q, type: "bad_clue" });
+    const second = await createReport({ questionId: q, type: "wrong_answer" });
+    const third = await createReport({ questionId: q, type: "alt_answer_valid" });
+
+    const result = await pullQuestion({
+      reportId: second.reportId,
+      moderatorId: moderator,
+      target: "quarantined",
+    });
+
+    const all = [first.reportId, second.reportId, third.reportId].sort((a, b) => a - b);
+    expect(result).toMatchObject({ status: "resolved", closedReportIds: all });
+    for (const { reportId } of [first, second, third]) {
+      const row = await rowOf(reportId);
+      expect(row.status).toBe("applied");
+      expect(row.resolvedByUserId).toBe(moderator);
+      expect(row.resolvedAt).not.toBeNull();
+    }
+    const revisions = await revisionsOf(q);
+    expect(revisions).toHaveLength(1);
+    expect(revisions[0].sourceReportIds).toEqual(all);
+  });
+
+  it("credits every closed report's reporter as resolved and accurate", async () => {
+    const q = await createQuestion("z");
+    const a = await createReport({ questionId: q, type: "bad_clue" });
+    const b = await createReport({ questionId: q, type: "wrong_answer" });
+
+    await pullQuestion({ reportId: a.reportId, moderatorId: await createUser(), target: "quarantined" });
+
+    expect(await reporterCounters(a.userId)).toEqual({ resolved: 1, accurate: 1 });
+    expect(await reporterCounters(b.userId)).toEqual({ resolved: 1, accurate: 1 });
+  });
+
+  it("credits a reporter once per report when they filed two on the question", async () => {
+    const q = await createQuestion("z");
+    const first = await createReport({ questionId: q, type: "bad_clue" });
+    await createReport({ questionId: q, userId: first.userId, type: "wrong_answer" });
+
+    await pullQuestion({ reportId: first.reportId, moderatorId: await createUser(), target: "retired" });
+
+    expect(await reporterCounters(first.userId)).toEqual({ resolved: 2, accurate: 2 });
+  });
+
+  it("leaves reports that were already settled, and other questions' reports, alone", async () => {
+    const q = await createQuestion("z");
+    const otherQuestion = await createQuestion("y");
+    const target = await createReport({ questionId: q, type: "bad_clue" });
+    const settled = await createReport({ questionId: q, type: "wrong_answer", status: "rejected" });
+    const elsewhere = await createReport({ questionId: otherQuestion });
+
+    await pullQuestion({ reportId: target.reportId, moderatorId: await createUser(), target: "quarantined" });
+
+    expect(await statusOf(settled.reportId)).toBe("rejected");
+    expect(await reporterCounters(settled.userId)).toEqual({ resolved: 0, accurate: 0 });
+    expect((await revisionsOf(q))[0].sourceReportIds).toEqual([target.reportId]);
+    expect(await statusOf(elsewhere.reportId)).toBe("pending");
+    expect(await questionStatusOf(otherQuestion)).toBe("draft");
+    expect(await revisionsOf(otherQuestion)).toEqual([]);
+  });
+
+  it("resolves nothing when the question is already in the requested status", async () => {
+    const q = await createQuestion("z");
+    await db.update(questions).set({ status: "quarantined" }).where(eq(questions.id, q));
+    const first = await createReport({ questionId: q, type: "bad_clue" });
+    const second = await createReport({ questionId: q, type: "wrong_answer" });
+    const before = await snapshotQuestion(q);
+
+    const result = await pullQuestion({
+      reportId: first.reportId,
+      moderatorId: await createUser(),
+      target: "quarantined",
+    });
+
+    expect(result).toEqual({ status: "already_in_status", currentStatus: "quarantined" });
+    for (const { reportId } of [first, second]) {
+      const row = await rowOf(reportId);
+      expect(row.status).toBe("pending");
+      expect(row.resolvedAt).toBeNull();
+      expect(row.resolvedByUserId).toBeNull();
+    }
+    expect(await reporterCounters(first.userId)).toEqual({ resolved: 0, accurate: 0 });
+    expect(await reporterCounters(second.userId)).toEqual({ resolved: 0, accurate: 0 });
+    expect(await revisionsOf(q)).toEqual([]);
+    expect(await snapshotQuestion(q)).toEqual(before);
+  });
+
+  it("does allow a change between the two pulled statuses, and records where it came from", async () => {
+    const q = await createQuestion("z");
+    await db.update(questions).set({ status: "quarantined" }).where(eq(questions.id, q));
+    const { reportId } = await createReport({ questionId: q });
+
+    const result = await pullQuestion({ reportId, moderatorId: await createUser(), target: "retired" });
+
+    expect(result.status).toBe("resolved");
+    expect((await revisionsOf(q))[0]).toMatchObject({
+      before: { status: "quarantined" },
+      after: { status: "retired" },
+    });
+  });
+
+  it("counts a double submission once: one revision, counters raised once", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const { reportId, userId } = await createReport({ questionId: q });
+
+    const first = await pullQuestion({ reportId, moderatorId: moderator, target: "quarantined" });
+    const second = await pullQuestion({ reportId, moderatorId: moderator, target: "quarantined" });
+
+    expect(first.status).toBe("resolved");
+    expect(second).toEqual({ status: "already_resolved" });
+    expect(await revisionsOf(q)).toHaveLength(1);
+    expect(await reporterCounters(userId)).toEqual({ resolved: 1, accurate: 1 });
+  });
+
+  it("counts simultaneous submissions from the same report once", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const { reportId, userId } = await createReport({ questionId: q });
+
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        pullQuestion({ reportId, moderatorId: moderator, target: "quarantined" }),
+      ),
+    );
+
+    expect(results.filter((r) => r.status === "resolved")).toHaveLength(1);
+    expect(results.filter((r) => r.status === "already_resolved")).toHaveLength(7);
+    expect(await revisionsOf(q)).toHaveLength(1);
+    expect(await reporterCounters(userId)).toEqual({ resolved: 1, accurate: 1 });
+  });
+
+  it("lets moderators pull the same question from different reports at once: one revision, every reporter credited once", async () => {
+    const q = await createQuestion("z");
+    const reports = [
+      await createReport({ questionId: q, type: "bad_clue" }),
+      await createReport({ questionId: q, type: "wrong_answer" }),
+      await createReport({ questionId: q, type: "alt_answer_valid" }),
+    ];
+    const moderators = await Promise.all(Array.from({ length: 9 }, () => createUser()));
+
+    const results = await Promise.all(
+      moderators.map((moderatorId, i) =>
+        pullQuestion({ reportId: reports[i % 3].reportId, moderatorId, target: "quarantined" }),
+      ),
+    );
+
+    expect(results.filter((r) => r.status === "resolved")).toHaveLength(1);
+    expect(results.filter((r) => r.status === "already_resolved")).toHaveLength(8);
+    expect(await revisionsOf(q)).toHaveLength(1);
+    for (const { userId } of reports) {
+      expect(await reporterCounters(userId)).toEqual({ resolved: 1, accurate: 1 });
+    }
+  });
+
+  it("stays consistent when a sibling report is rejected while the question is pulled", async () => {
+    for (let round = 0; round < 5; round++) {
+      const q = await createQuestion("z");
+      const pulled = await createReport({ questionId: q, type: "bad_clue" });
+      const sibling = await createReport({ questionId: q, type: "wrong_answer" });
+      const moderators = [await createUser(), await createUser()];
+
+      const [pull, reject] = await Promise.all([
+        pullQuestion({ reportId: pulled.reportId, moderatorId: moderators[0], target: "quarantined" }),
+        rejectReport({ reportId: sibling.reportId, moderatorId: moderators[1] }),
+      ]);
+
+      // Whichever got there first, the books balance: the sibling was settled exactly once, and
+      // the revision lists exactly the reports that ended up applied.
+      expect(pull.status).toBe("resolved");
+      const siblingRow = await rowOf(sibling.reportId);
+      expect(["applied", "rejected"]).toContain(siblingRow.status);
+      expect(await reporterCounters(sibling.userId)).toEqual({
+        resolved: 1,
+        accurate: siblingRow.status === "applied" ? 1 : 0,
+      });
+      expect(reject.status).toBe(siblingRow.status === "rejected" ? "resolved" : "already_resolved");
+      const applied = [pulled.reportId, ...(siblingRow.status === "applied" ? [sibling.reportId] : [])];
+      expect((await revisionsOf(q))[0].sourceReportIds).toEqual(applied.sort((a, b) => a - b));
+    }
+  });
+
+  it("does not pull the question for a report someone else already settled", async () => {
+    const q = await createQuestion("z");
+    const { reportId } = await createReport({ questionId: q, status: "rejected" });
+
+    const result = await pullQuestion({ reportId, moderatorId: await createUser(), target: "quarantined" });
+
+    expect(result).toEqual({ status: "already_resolved" });
+    expect(await questionStatusOf(q)).toBe("draft");
+    expect(await revisionsOf(q)).toEqual([]);
+  });
+
+  it("answers not_found for a report that does not exist", async () => {
+    expect(
+      await pullQuestion({ reportId: 2_000_000_000, moderatorId: await createUser(), target: "retired" }),
+    ).toEqual({ status: "not_found" });
   });
 });

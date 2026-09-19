@@ -159,7 +159,9 @@ export function QuestionDetailView({ detail }: { detail: QuestionDetail }) {
             {reports.map((report) =>
               renderReportItem(
                 report,
-                report.status === "pending" ? <ReportActions reportId={report.reportId} /> : null,
+                report.status === "pending" ? (
+                  <ReportActions reportId={report.reportId} pendingCount={reportCounts.pending} />
+                ) : null,
               ),
             )}
           </ul>

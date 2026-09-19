@@ -17,6 +17,33 @@ describe("resolveMessage", () => {
     });
   });
 
+  it("says how many reports a pulled question closed", () => {
+    expect(
+      resolveMessage({
+        ok: true,
+        response: { status: "resolved", closedReportIds: [4, 5, 6] },
+      }),
+    ).toEqual({ kind: "done", text: "Soru çekildi. 3 şikâyet sonuçlandırıldı." });
+  });
+
+  it("explains that the question was already in the requested status, and that the report stayed open", () => {
+    const message = resolveMessage({
+      ok: true,
+      response: { status: "already_in_status", currentStatus: "quarantined" },
+    });
+
+    expect(message.kind).toBe("notice");
+    expect(message.text).toContain("“Karantinada”");
+    expect(message.text).toContain("Şikâyet açık kaldı");
+  });
+
+  it("copes with an already-in-status answer that names no status", () => {
+    const message = resolveMessage({ ok: true, response: { status: "already_in_status" } });
+
+    expect(message.kind).toBe("notice");
+    expect(message.text).toContain("Şikâyet açık kaldı");
+  });
+
   it("says the role or session is the problem on 401 and 403", () => {
     for (const status of [401, 403]) {
       const message = resolveMessage({ ok: false, reason: "http", status });

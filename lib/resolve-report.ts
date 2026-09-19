@@ -16,10 +16,10 @@
  */
 import { and, eq, sql } from "drizzle-orm";
 
-import { questionReports, users } from "../db/schema";
+import { questionReports, questionRevisions, questions, users } from "../db/schema";
 import { db } from "./db";
 import type { DbExecutor } from "./db-executor";
-import type { ReportType } from "./moderation-types";
+import type { QuestionStatus, ReportType } from "./moderation-types";
 
 /** The status a resolution moves a report to. */
 export type ResolutionStatus = "applied" | "rejected";
@@ -57,6 +57,45 @@ export async function claimReport(
     });
 
   return claimed ?? null;
+}
+
+/**
+ * Thrown inside a resolution's transaction to abandon everything written so
+ * far and answer with `result` instead. Used when the claim has already
+ * happened but the action turns out to be a no-op or invalid: the report has to
+ * go back to pending, as if nothing had been tried.
+ */
+class Rollback<T> extends Error {
+  constructor(readonly result: T) {
+    super("rollback");
+  }
+}
+
+async function transaction<T>(work: (tx: DbExecutor) => Promise<T>): Promise<T> {
+  try {
+    return await db.transaction((tx) => work(tx));
+  } catch (error) {
+    if (error instanceof Rollback) return error.result as T;
+    throw error;
+  }
+}
+
+/**
+ * Claims every report of a question that is still pending, in one statement,
+ * with the same stamp as `claimReport`. Returns exactly the ones this call
+ * moved.
+ */
+async function claimPendingReportsOfQuestion(
+  executor: DbExecutor,
+  questionId: number,
+  status: ResolutionStatus,
+  resolverId: string,
+): Promise<{ id: number; userId: string }[]> {
+  return executor
+    .update(questionReports)
+    .set({ status, resolvedAt: sql`now()`, resolvedByUserId: resolverId })
+    .where(and(eq(questionReports.questionId, questionId), eq(questionReports.status, "pending")))
+    .returning({ id: questionReports.id, userId: questionReports.userId });
 }
 
 /** Why a claim matched nothing. */
@@ -133,5 +172,92 @@ export async function rejectReport(input: {
 
     await creditReporters(tx, [claimed.userId], false);
     return { status: "resolved" };
+  });
+}
+
+export type PullTarget = Extract<QuestionStatus, "quarantined" | "retired">;
+
+export type PullResult =
+  | { status: "resolved"; closedReportIds: number[]; revisionId: number }
+  | { status: "already_resolved" }
+  | { status: "not_found" }
+  /** The question is already in the requested status; nothing was resolved. */
+  | { status: "already_in_status"; currentStatus: QuestionStatus };
+
+/**
+ * Pulls a question out of play (`quarantined` or `retired`) because of a
+ * report. One revision records the change, and ALL of the question's pending
+ * reports are closed with it as applied, each reporter credited as accurate: a
+ * question that is withdrawn while three reports still sit under it would
+ * leave the queue clogged.
+ *
+ * If the question is already in the requested status there is nothing to
+ * record, so nothing is resolved: the report stays pending and the moderator
+ * decides what else to do with it.
+ *
+ * The question row is locked (FOR NO KEY UPDATE) before any report row is: two
+ * moderators pulling the same question from different reports queue up on that
+ * lock instead of deadlocking on each other's report rows, and the second finds
+ * its report already closed. NO KEY UPDATE does not block the foreign-key checks
+ * of other actions that insert rows pointing at the question.
+ */
+export async function pullQuestion(input: {
+  reportId: number;
+  moderatorId: string;
+  target: PullTarget;
+}): Promise<PullResult> {
+  const { reportId, moderatorId, target } = input;
+
+  return transaction<PullResult>(async (tx) => {
+    // A report's question never changes, so reading it without a lock is safe.
+    const [report] = await tx
+      .select({ questionId: questionReports.questionId })
+      .from(questionReports)
+      .where(eq(questionReports.id, reportId))
+      .limit(1);
+    if (!report) return { status: "not_found" };
+    const { questionId } = report;
+
+    const [question] = await tx
+      .select({ status: questions.status })
+      .from(questions)
+      .where(eq(questions.id, questionId))
+      .for("no key update");
+
+    const claimed = await claimReport(tx, reportId, "applied", moderatorId);
+    if (!claimed) return { status: "already_resolved" };
+
+    if (question.status === target) {
+      throw new Rollback<PullResult>({ status: "already_in_status", currentStatus: question.status });
+    }
+
+    const siblings = await claimPendingReportsOfQuestion(tx, questionId, "applied", moderatorId);
+    const closed = [{ id: claimed.id, userId: claimed.userId }, ...siblings];
+
+    await tx.update(questions).set({ status: target }).where(eq(questions.id, questionId));
+
+    const [revision] = await tx
+      .insert(questionRevisions)
+      .values({
+        questionId,
+        type: "status_changed",
+        before: { status: question.status },
+        after: { status: target },
+        sourceReportIds: closed.map((r) => r.id).sort((a, b) => a - b),
+        appliedByUserId: moderatorId,
+      })
+      .returning({ id: questionRevisions.id });
+
+    await creditReporters(
+      tx,
+      closed.map((r) => r.userId),
+      true,
+    );
+
+    return {
+      status: "resolved",
+      closedReportIds: closed.map((r) => r.id).sort((a, b) => a - b),
+      revisionId: revision.id,
+    };
   });
 }
