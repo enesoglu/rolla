@@ -160,7 +160,12 @@ export function QuestionDetailView({ detail }: { detail: QuestionDetail }) {
               renderReportItem(
                 report,
                 report.status === "pending" ? (
-                  <ReportActions reportId={report.reportId} pendingCount={reportCounts.pending} />
+                  <ReportActions
+                    reportId={report.reportId}
+                    pendingCount={reportCounts.pending}
+                    typedAnswer={report.userTypedAnswer}
+                    rejectedAnswers={topRejected}
+                  />
                 ) : null,
               ),
             )}

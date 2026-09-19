@@ -4,6 +4,7 @@ import "../tests/support/require-local-database";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { normalizeAnswer } from "../db/normalize";
 import {
   acceptedAnswers,
   questionReports,
@@ -13,18 +14,22 @@ import {
   users,
 } from "../db/schema";
 import {
+  addRejectedAnswer,
   cleanupFixtures,
   createQuestion,
   createReport,
   createUser,
+  createWrongAnswer,
   dbNow,
   HOUR_MS,
+  RIGHT,
   setQuestionStats,
   skewAppClock,
   warmPool,
 } from "../tests/support/db-fixtures";
 import { db } from "./db";
 import {
+  addAnswerFromReport,
   claimReport,
   creditReporters,
   explainMissedClaim,
@@ -677,5 +682,371 @@ describe("pullQuestion", () => {
     expect(
       await pullQuestion({ reportId: 2_000_000_000, moderatorId: await createUser(), target: "retired" }),
     ).toEqual({ status: "not_found" });
+  });
+});
+
+async function answersOf(questionId: number) {
+  return db
+    .select()
+    .from(acceptedAnswers)
+    .where(eq(acceptedAnswers.questionId, questionId))
+    .orderBy(acceptedAnswers.id);
+}
+
+describe("addAnswerFromReport — typed answer", () => {
+  it("adds the answer players typed as a moderator answer, linked to its revision", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const { reportId } = await createReport({
+      questionId: q,
+      type: "alt_answer_valid",
+      userTypedAnswer: "  Zeytinyağı ",
+    });
+
+    const result = await addAnswerFromReport({ reportId, moderatorId: moderator, source: { kind: "typed" } });
+
+    expect(result).toMatchObject({ status: "resolved", answerText: "Zeytinyağı" });
+    const [seed, added] = await answersOf(q);
+    expect(seed).toMatchObject({ answerText: RIGHT, origin: "seed", isCanonical: true, revisionId: null });
+    expect(added).toMatchObject({
+      answerText: "Zeytinyağı",
+      normalizedAnswer: normalizeAnswer("Zeytinyağı"),
+      origin: "moderator",
+      isCanonical: false,
+    });
+    const [revision] = await revisionsOf(q);
+    expect(added.revisionId).toBe(revision.id);
+    expect(result.status === "resolved" && [result.answerId, result.revisionId]).toEqual([added.id, revision.id]);
+  });
+
+  it("records an answer_added revision that names the report and the moderator", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const { reportId } = await createReport({ questionId: q, userTypedAnswer: "zeytinyağı" });
+
+    await addAnswerFromReport({ reportId, moderatorId: moderator, source: { kind: "typed" } });
+
+    const revisions = await revisionsOf(q);
+    expect(revisions).toHaveLength(1);
+    expect(revisions[0]).toMatchObject({
+      type: "answer_added",
+      before: null,
+      after: {
+        answerText: "zeytinyağı",
+        normalizedAnswer: "zeytinyagi",
+        origin: "moderator",
+        source: "user_typed_answer",
+      },
+      sourceReportIds: [reportId],
+      appliedByUserId: moderator,
+      revertedAt: null,
+    });
+    expect((revisions[0].after as { answerId: number }).answerId).toBe((await answersOf(q))[1].id);
+  });
+
+  it("resolves the report as applied, stamped, and credits its reporter as accurate", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const { reportId, userId } = await createReport({ questionId: q, userTypedAnswer: "zeytinyağı" });
+
+    await addAnswerFromReport({ reportId, moderatorId: moderator, source: { kind: "typed" } });
+
+    const row = await rowOf(reportId);
+    expect(row.status).toBe("applied");
+    expect(row.resolvedByUserId).toBe(moderator);
+    expect(row.resolvedAt).not.toBeNull();
+    expect(await reporterCounters(userId)).toEqual({ resolved: 1, accurate: 1 });
+  });
+
+  it("leaves the question row and its other reports alone", async () => {
+    const q = await createQuestion("z");
+    const target = await createReport({ questionId: q, userTypedAnswer: "zeytinyağı" });
+    const sibling = await createReport({ questionId: q, type: "bad_clue" });
+    const before = (await snapshotQuestion(q)).question;
+
+    await addAnswerFromReport({ reportId: target.reportId, moderatorId: await createUser(), source: { kind: "typed" } });
+
+    expect((await snapshotQuestion(q)).question).toEqual(before);
+    expect(await statusOf(sibling.reportId)).toBe("pending");
+  });
+
+  it("makes the game accept every spelling of the new answer", async () => {
+    const q = await createQuestion("z");
+    const { reportId } = await createReport({ questionId: q, userTypedAnswer: "Zeytinyağı" });
+
+    await addAnswerFromReport({ reportId, moderatorId: await createUser(), source: { kind: "typed" } });
+
+    const accepted = new Set((await answersOf(q)).map((a) => a.normalizedAnswer));
+    for (const spelling of ["zeytinyagi", "ZEYTİNYAĞI", "zeytin yağı"]) {
+      expect(accepted.has(normalizeAnswer(spelling)), spelling).toBe(true);
+    }
+  });
+
+  it("resolves nothing when the report has no typed answer, or only one that normalizes to nothing", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const before = await snapshotQuestion(q);
+
+    for (const typed of [null, "", "   ", "???"]) {
+      const { reportId, userId } = await createReport({
+        questionId: q,
+        type: typed === null ? "bad_clue" : typed === "" ? "wrong_answer" : typed === "   " ? "inappropriate" : "alt_answer_valid",
+        userTypedAnswer: typed,
+      });
+
+      const result = await addAnswerFromReport({ reportId, moderatorId: moderator, source: { kind: "typed" } });
+
+      expect(result, JSON.stringify(typed)).toEqual({ status: "no_typed_answer" });
+      const row = await rowOf(reportId);
+      expect(row.status).toBe("pending");
+      expect(row.resolvedAt).toBeNull();
+      expect(row.resolvedByUserId).toBeNull();
+      expect(await reporterCounters(userId)).toEqual({ resolved: 0, accurate: 0 });
+    }
+    expect(await snapshotQuestion(q)).toEqual(before);
+  });
+});
+
+describe("addAnswerFromReport — rejected answer", () => {
+  it("adds the spelling players typed most often, not the normalized form", async () => {
+    const q = await createQuestion("z");
+    await addRejectedAnswer(q, "Çekiç", 8);
+    await createWrongAnswer(q, "z", "Çekiç");
+    await createWrongAnswer(q, "z", "Çekiç");
+    await createWrongAnswer(q, "z", "cekic");
+    const { reportId } = await createReport({ questionId: q });
+
+    const result = await addAnswerFromReport({
+      reportId,
+      moderatorId: await createUser(),
+      source: { kind: "rejected", normalizedAnswer: "cekic" },
+    });
+
+    expect(result).toMatchObject({ status: "resolved", answerText: "Çekiç" });
+    const added = (await answersOf(q))[1];
+    expect(added).toMatchObject({ answerText: "Çekiç", normalizedAnswer: "cekic", origin: "moderator" });
+    expect((await revisionsOf(q))[0].after).toMatchObject({ answerText: "Çekiç", source: "rejected_answers" });
+  });
+
+  it("falls back to the normalized text when no raw spelling is left", async () => {
+    const q = await createQuestion("z");
+    await addRejectedAnswer(q, "kurek", 6);
+    const { reportId } = await createReport({ questionId: q });
+
+    const result = await addAnswerFromReport({
+      reportId,
+      moderatorId: await createUser(),
+      source: { kind: "rejected", normalizedAnswer: "kurek" },
+    });
+
+    expect(result).toMatchObject({ status: "resolved", answerText: "kurek" });
+    expect((await answersOf(q))[1]).toMatchObject({ answerText: "kurek", normalizedAnswer: "kurek" });
+  });
+
+  it("resolves the report and credits its reporter, whatever the report said", async () => {
+    const q = await createQuestion("z");
+    await addRejectedAnswer(q, "kurek", 6);
+    const { reportId, userId } = await createReport({ questionId: q, type: "wrong_answer", userTypedAnswer: null });
+
+    await addAnswerFromReport({
+      reportId,
+      moderatorId: await createUser(),
+      source: { kind: "rejected", normalizedAnswer: "kurek" },
+    });
+
+    expect((await rowOf(reportId)).status).toBe("applied");
+    expect(await reporterCounters(userId)).toEqual({ resolved: 1, accurate: 1 });
+  });
+
+  it("resolves nothing for an answer the question's rejected list does not have, including another question's", async () => {
+    const q = await createQuestion("z");
+    const other = await createQuestion("y");
+    await addRejectedAnswer(other, "sonbahar", 9);
+    const { reportId, userId } = await createReport({ questionId: q });
+    const before = await snapshotQuestion(q);
+
+    for (const normalizedAnswer of ["nonsense", "sonbahar", ""]) {
+      const result = await addAnswerFromReport({
+        reportId,
+        moderatorId: await createUser(),
+        source: { kind: "rejected", normalizedAnswer },
+      });
+
+      expect(result, normalizedAnswer).toEqual({ status: "unknown_rejected_answer" });
+    }
+    const row = await rowOf(reportId);
+    expect(row.status).toBe("pending");
+    expect(row.resolvedAt).toBeNull();
+    expect(await reporterCounters(userId)).toEqual({ resolved: 0, accurate: 0 });
+    expect(await snapshotQuestion(q)).toEqual(before);
+  });
+});
+
+describe("addAnswerFromReport — an answer that is already accepted", () => {
+  it("gives no error, resolves nothing and writes no revision", async () => {
+    const q = await createQuestion("z");
+    // "Zeytin" normalizes to the fixture's seed answer.
+    const { reportId, userId } = await createReport({ questionId: q, userTypedAnswer: "Zeytin" });
+    const before = await snapshotQuestion(q);
+
+    const result = await addAnswerFromReport({
+      reportId,
+      moderatorId: await createUser(),
+      source: { kind: "typed" },
+    });
+
+    expect(result).toEqual({ status: "already_accepted" });
+    const row = await rowOf(reportId);
+    expect(row.status).toBe("pending");
+    expect(row.resolvedAt).toBeNull();
+    expect(row.resolvedByUserId).toBeNull();
+    expect(await reporterCounters(userId)).toEqual({ resolved: 0, accurate: 0 });
+    expect(await revisionsOf(q)).toEqual([]);
+    expect(await snapshotQuestion(q)).toEqual(before);
+  });
+
+  it("swallows the unique-index conflict for a rejected answer that became accepted meanwhile", async () => {
+    const q = await createQuestion("z");
+    await addRejectedAnswer(q, "zeytin", 5);
+    const { reportId } = await createReport({ questionId: q });
+
+    const result = await addAnswerFromReport({
+      reportId,
+      moderatorId: await createUser(),
+      source: { kind: "rejected", normalizedAnswer: "zeytin" },
+    });
+
+    expect(result).toEqual({ status: "already_accepted" });
+    expect(await statusOf(reportId)).toBe("pending");
+    expect(await answersOf(q)).toHaveLength(1);
+    expect(await revisionsOf(q)).toEqual([]);
+  });
+
+  it("adds an answer once when two reports ask for it: the second gets already_accepted and stays pending", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const first = await createReport({ questionId: q, userTypedAnswer: "zeytinyağı" });
+    const second = await createReport({ questionId: q, type: "wrong_answer", userTypedAnswer: "Zeytinyağı" });
+
+    const one = await addAnswerFromReport({ reportId: first.reportId, moderatorId: moderator, source: { kind: "typed" } });
+    const two = await addAnswerFromReport({ reportId: second.reportId, moderatorId: moderator, source: { kind: "typed" } });
+
+    expect(one.status).toBe("resolved");
+    expect(two).toEqual({ status: "already_accepted" });
+    expect(await statusOf(second.reportId)).toBe("pending");
+    expect(await answersOf(q)).toHaveLength(2);
+    expect(await revisionsOf(q)).toHaveLength(1);
+    expect(await reporterCounters(first.userId)).toEqual({ resolved: 1, accurate: 1 });
+    expect(await reporterCounters(second.userId)).toEqual({ resolved: 0, accurate: 0 });
+  });
+});
+
+describe("addAnswerFromReport — double submission and races", () => {
+  it("counts a double submission once: one answer, one revision, counters raised once", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const { reportId, userId } = await createReport({ questionId: q, userTypedAnswer: "zeytinyağı" });
+
+    const first = await addAnswerFromReport({ reportId, moderatorId: moderator, source: { kind: "typed" } });
+    const second = await addAnswerFromReport({ reportId, moderatorId: moderator, source: { kind: "typed" } });
+
+    expect(first.status).toBe("resolved");
+    expect(second).toEqual({ status: "already_resolved" });
+    expect(await answersOf(q)).toHaveLength(2);
+    expect(await revisionsOf(q)).toHaveLength(1);
+    expect(await reporterCounters(userId)).toEqual({ resolved: 1, accurate: 1 });
+  });
+
+  it("counts simultaneous submissions once", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const { reportId, userId } = await createReport({ questionId: q, userTypedAnswer: "zeytinyağı" });
+
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        addAnswerFromReport({ reportId, moderatorId: moderator, source: { kind: "typed" } }),
+      ),
+    );
+
+    expect(results.filter((r) => r.status === "resolved")).toHaveLength(1);
+    expect(results.filter((r) => r.status === "already_resolved")).toHaveLength(9);
+    expect(await answersOf(q)).toHaveLength(2);
+    expect(await revisionsOf(q)).toHaveLength(1);
+    expect(await reporterCounters(userId)).toEqual({ resolved: 1, accurate: 1 });
+  });
+
+  it("adds the same answer once when several reports ask for it at the same moment, crediting only the winner", async () => {
+    const q = await createQuestion("z");
+    const reports = [
+      await createReport({ questionId: q, type: "alt_answer_valid", userTypedAnswer: "bahar" }),
+      await createReport({ questionId: q, type: "wrong_answer", userTypedAnswer: "Bahar" }),
+      await createReport({ questionId: q, type: "bad_clue", userTypedAnswer: "BAHAR" }),
+    ];
+    const moderators = await Promise.all(Array.from({ length: 3 }, () => createUser()));
+
+    const results = await Promise.all(
+      reports.map((r, i) =>
+        addAnswerFromReport({ reportId: r.reportId, moderatorId: moderators[i], source: { kind: "typed" } }),
+      ),
+    );
+
+    expect(results.filter((r) => r.status === "resolved")).toHaveLength(1);
+    expect(results.filter((r) => r.status === "already_accepted")).toHaveLength(2);
+    expect(await answersOf(q)).toHaveLength(2);
+    expect(await revisionsOf(q)).toHaveLength(1);
+    const winners = reports.filter((_, i) => results[i].status === "resolved");
+    expect(winners).toHaveLength(1);
+    for (const r of reports) {
+      const won = winners.includes(r);
+      expect(await statusOf(r.reportId)).toBe(won ? "applied" : "pending");
+      expect(await reporterCounters(r.userId)).toEqual(won ? { resolved: 1, accurate: 1 } : { resolved: 0, accurate: 0 });
+    }
+  });
+
+  it("stays consistent when an answer is added while the question is pulled from another report", async () => {
+    for (let round = 0; round < 5; round++) {
+      const q = await createQuestion("z");
+      const adding = await createReport({ questionId: q, type: "alt_answer_valid", userTypedAnswer: "bahar" });
+      const pulling = await createReport({ questionId: q, type: "bad_clue" });
+      const moderators = [await createUser(), await createUser()];
+
+      const [added, pulled] = await Promise.all([
+        addAnswerFromReport({ reportId: adding.reportId, moderatorId: moderators[0], source: { kind: "typed" } }),
+        pullQuestion({ reportId: pulling.reportId, moderatorId: moderators[1], target: "quarantined" }),
+      ]);
+
+      // No deadlock, no error; whichever order they ran in, every report is settled at most once and
+      // the revisions name exactly the reports that ended up applied.
+      expect(pulled.status).toBe("resolved");
+      expect(["resolved", "already_resolved"]).toContain(added.status);
+      const applied: number[] = [];
+      for (const { reportId, userId } of [adding, pulling]) {
+        const status = await statusOf(reportId);
+        expect(["applied", "pending"]).toContain(status);
+        if (status === "applied") applied.push(reportId);
+        expect(await reporterCounters(userId)).toEqual(
+          status === "applied" ? { resolved: 1, accurate: 1 } : { resolved: 0, accurate: 0 },
+        );
+      }
+      const named = (await revisionsOf(q)).flatMap((r) => r.sourceReportIds).sort((a, b) => a - b);
+      expect(named).toEqual(applied.sort((a, b) => a - b));
+    }
+  });
+
+  it("answers not_found for a report that does not exist", async () => {
+    expect(
+      await addAnswerFromReport({ reportId: 2_000_000_000, moderatorId: await createUser(), source: { kind: "typed" } }),
+    ).toEqual({ status: "not_found" });
+  });
+
+  it("does not add an answer for a report someone else already settled", async () => {
+    const q = await createQuestion("z");
+    const { reportId } = await createReport({ questionId: q, status: "rejected", userTypedAnswer: "bahar" });
+
+    const result = await addAnswerFromReport({ reportId, moderatorId: await createUser(), source: { kind: "typed" } });
+
+    expect(result).toEqual({ status: "already_resolved" });
+    expect(await answersOf(q)).toHaveLength(1);
+    expect(await revisionsOf(q)).toEqual([]);
   });
 });

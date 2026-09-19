@@ -12,14 +12,36 @@ export function resolveMessage(result: SubmitResolveResult): ResolveMessage {
   if (result.ok) {
     switch (result.response.status) {
       case "resolved": {
-        const closed = result.response.closedReportIds;
-        return {
-          kind: "done",
-          text: closed
-            ? `Soru çekildi. ${closed.length} şikâyet sonuçlandırıldı.`
-            : "Şikâyet sonuçlandırıldı.",
-        };
+        const { closedReportIds, answerText } = result.response;
+        if (closedReportIds) {
+          return {
+            kind: "done",
+            text: `Soru çekildi. ${closedReportIds.length} şikâyet sonuçlandırıldı.`,
+          };
+        }
+        if (answerText) {
+          return {
+            kind: "done",
+            text: `“${answerText}” kabul edilen cevaplara eklendi ve şikâyet sonuçlandırıldı.`,
+          };
+        }
+        return { kind: "done", text: "Şikâyet sonuçlandırıldı." };
       }
+      case "already_accepted":
+        return {
+          kind: "notice",
+          text: "Bu cevap zaten kabul ediliyor. Şikâyet açık kaldı: Reddet ya da Soruyu çek ile sonuçlandırabilirsin.",
+        };
+      case "no_typed_answer":
+        return {
+          kind: "notice",
+          text: "Bu şikâyette eklenebilecek, oyuncunun yazdığı bir cevap yok. Şikâyet açık kaldı.",
+        };
+      case "unknown_rejected_answer":
+        return {
+          kind: "notice",
+          text: "Bu cevap reddedilen cevaplar listesinde yok. Sayfayı yenileyip tekrar dene. Şikâyet açık kaldı.",
+        };
       case "already_resolved":
         return { kind: "notice", text: "Bu şikâyet zaten sonuçlandırılmış." };
       case "already_in_status": {

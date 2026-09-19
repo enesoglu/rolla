@@ -44,6 +44,32 @@ describe("resolveMessage", () => {
     expect(message.text).toContain("Şikâyet açık kaldı");
   });
 
+  it("names the answer that was added", () => {
+    expect(
+      resolveMessage({ ok: true, response: { status: "resolved", answerText: "Çekiç" } }),
+    ).toEqual({
+      kind: "done",
+      text: "“Çekiç” kabul edilen cevaplara eklendi ve şikâyet sonuçlandırıldı.",
+    });
+  });
+
+  it("says an answer is accepted already, and that the report stayed open", () => {
+    const message = resolveMessage({ ok: true, response: { status: "already_accepted" } });
+
+    expect(message.kind).toBe("notice");
+    expect(message.text).toContain("zaten kabul ediliyor");
+    expect(message.text).toContain("Şikâyet açık kaldı");
+  });
+
+  it("explains a report with no usable typed answer and a rejected answer that is not listed", () => {
+    for (const status of ["no_typed_answer", "unknown_rejected_answer"] as const) {
+      const message = resolveMessage({ ok: true, response: { status } });
+
+      expect(message.kind, status).toBe("notice");
+      expect(message.text, status).toContain("Şikâyet açık kaldı");
+    }
+  });
+
   it("says the role or session is the problem on 401 and 403", () => {
     for (const status of [401, 403]) {
       const message = resolveMessage({ ok: false, reason: "http", status });

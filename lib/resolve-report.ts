@@ -16,10 +16,19 @@
  */
 import { and, eq, sql } from "drizzle-orm";
 
-import { questionReports, questionRevisions, questions, users } from "../db/schema";
+import { normalizeAnswer } from "../db/normalize";
+import {
+  acceptedAnswers,
+  questionReports,
+  questionRevisions,
+  questions,
+  rejectedAnswers,
+  users,
+} from "../db/schema";
 import { db } from "./db";
 import type { DbExecutor } from "./db-executor";
 import type { QuestionStatus, ReportType } from "./moderation-types";
+import { findRawForms } from "./raw-answer-forms";
 
 /** The status a resolution moves a report to. */
 export type ResolutionStatus = "applied" | "rejected";
@@ -259,5 +268,116 @@ export async function pullQuestion(input: {
       closedReportIds: closed.map((r) => r.id).sort((a, b) => a - b),
       revisionId: revision.id,
     };
+  });
+}
+
+/** Where the answer to add comes from. */
+export type AddAnswerSource =
+  /** What the reporting player typed (the report's `user_typed_answer`). */
+  | { kind: "typed" }
+  /** A wrong answer players keep giving, listed in `rejected_answers`. */
+  | { kind: "rejected"; normalizedAnswer: string };
+
+export type AddAnswerResult =
+  | { status: "resolved"; answerId: number; answerText: string; revisionId: number }
+  | { status: "already_resolved" }
+  | { status: "not_found" }
+  /** The answer is accepted already; nothing was resolved or written. */
+  | { status: "already_accepted" }
+  /** The report has no answer that could be added; nothing was resolved. */
+  | { status: "no_typed_answer" }
+  /** The question has no such rejected answer; nothing was resolved. */
+  | { status: "unknown_rejected_answer" };
+
+/**
+ * Adds an accepted answer to the reported question because of a report: the
+ * answer is inserted (origin `moderator`, never canonical), one `answer_added`
+ * revision records it and is linked back from the new row (`revision_id`), the
+ * report becomes applied and its reporter is credited as accurate.
+ *
+ * `answer_text` is what a person reads, so it is the spelling players used, not
+ * the normalized form: the typed answer as it was typed (trimmed), or for a
+ * rejected answer the spelling players typed most often (found in
+ * `game_answers` by normalizing with db/normalize.ts), falling back to the
+ * normalized text when no raw spelling is left. Matching still goes through
+ * `normalized_answer`.
+ *
+ * Nothing is resolved unless something changed. If the answer is already
+ * accepted (`(question_id, normalized_answer)` is unique) there is no revision
+ * to write, so the conflict is swallowed, the report is left pending and the
+ * moderator is told: whether it deserves Reject or Pull is their call. The
+ * claim comes first and is rolled back with everything else in these cases.
+ */
+export async function addAnswerFromReport(input: {
+  reportId: number;
+  moderatorId: string;
+  source: AddAnswerSource;
+}): Promise<AddAnswerResult> {
+  const { reportId, moderatorId, source } = input;
+
+  return transaction<AddAnswerResult>(async (tx) => {
+    const claimed = await claimReport(tx, reportId, "applied", moderatorId);
+    if (!claimed) return explainMissedClaim(tx, reportId);
+
+    let answerText: string;
+    if (source.kind === "typed") {
+      const typed = claimed.userTypedAnswer?.trim() ?? "";
+      if (!normalizeAnswer(typed)) throw new Rollback<AddAnswerResult>({ status: "no_typed_answer" });
+      answerText = typed;
+    } else {
+      const [listed] = await tx
+        .select({ normalizedAnswer: rejectedAnswers.normalizedAnswer })
+        .from(rejectedAnswers)
+        .where(
+          and(
+            eq(rejectedAnswers.questionId, claimed.questionId),
+            eq(rejectedAnswers.normalizedAnswer, source.normalizedAnswer),
+          ),
+        )
+        .limit(1);
+      if (!listed) throw new Rollback<AddAnswerResult>({ status: "unknown_rejected_answer" });
+
+      const rawForms = await findRawForms(claimed.questionId, tx);
+      answerText = rawForms.get(listed.normalizedAnswer) ?? listed.normalizedAnswer;
+    }
+
+    const normalizedAnswer = normalizeAnswer(answerText);
+
+    const [added] = await tx
+      .insert(acceptedAnswers)
+      .values({
+        questionId: claimed.questionId,
+        answerText,
+        normalizedAnswer,
+        isCanonical: false,
+        origin: "moderator",
+      })
+      .onConflictDoNothing({ target: [acceptedAnswers.questionId, acceptedAnswers.normalizedAnswer] })
+      .returning({ id: acceptedAnswers.id });
+    if (!added) throw new Rollback<AddAnswerResult>({ status: "already_accepted" });
+
+    const [revision] = await tx
+      .insert(questionRevisions)
+      .values({
+        questionId: claimed.questionId,
+        type: "answer_added",
+        before: null,
+        after: {
+          answerId: added.id,
+          answerText,
+          normalizedAnswer,
+          origin: "moderator",
+          source: source.kind === "typed" ? "user_typed_answer" : "rejected_answers",
+        },
+        sourceReportIds: [reportId],
+        appliedByUserId: moderatorId,
+      })
+      .returning({ id: questionRevisions.id });
+
+    await tx.update(acceptedAnswers).set({ revisionId: revision.id }).where(eq(acceptedAnswers.id, added.id));
+
+    await creditReporters(tx, [claimed.userId], true);
+
+    return { status: "resolved", answerId: added.id, answerText, revisionId: revision.id };
   });
 }

@@ -6,16 +6,19 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 vi.mock("../auth", () => ({ auth: vi.fn() }));
 
+import { POST as addAnswer } from "../app/api/moderasyon/reports/[id]/add-answer/route";
 import { POST as pull } from "../app/api/moderasyon/reports/[id]/pull/route";
 import { POST as reject } from "../app/api/moderasyon/reports/[id]/reject/route";
 import { auth } from "../auth";
-import { questionReports, questionRevisions, questions, users } from "../db/schema";
+import { acceptedAnswers, questionReports, questionRevisions, questions, users } from "../db/schema";
 import { db } from "../lib/db";
 import {
+  addRejectedAnswer,
   cleanupFixtures,
   createQuestion,
   createReport,
   createUser,
+  createWrongAnswer,
   warmPool,
 } from "./support/db-fixtures";
 
@@ -46,6 +49,12 @@ const ENDPOINTS: Endpoint[] = [
     name: "pull",
     handler: pull,
     body: () => ({ status: "quarantined" }),
+    succeeds: { status: "resolved" },
+  },
+  {
+    name: "add-answer",
+    handler: addAnswer,
+    body: () => ({ source: "typed" }),
     succeeds: { status: "resolved" },
   },
 ];
@@ -88,7 +97,11 @@ async function stateOf(fixture: Fixture) {
     .select({ id: questionRevisions.id })
     .from(questionRevisions)
     .where(eq(questionRevisions.questionId, fixture.questionId));
-  return { report, question, reporter, revisionCount: revisions.length };
+  const answers = await db
+    .select({ id: acceptedAnswers.id })
+    .from(acceptedAnswers)
+    .where(eq(acceptedAnswers.questionId, fixture.questionId));
+  return { report, question, reporter, revisionCount: revisions.length, answerCount: answers.length };
 }
 
 describe.each(ENDPOINTS)("POST /api/moderasyon/reports/[id]/$name", (endpoint) => {
@@ -199,5 +212,94 @@ describe("POST /api/moderasyon/reports/[id]/pull — body", () => {
     expect(await response.json()).toEqual({ status: "already_in_status", currentStatus: "quarantined" });
     const [row] = await db.select().from(questionReports).where(eq(questionReports.id, second.reportId));
     expect(row.status).toBe("pending");
+  });
+});
+
+describe("POST /api/moderasyon/reports/[id]/add-answer — source", () => {
+  const addEndpoint = ENDPOINTS.find((endpoint) => endpoint.name === "add-answer")!;
+
+  it("answers 400 to a moderator whose body names no valid source, and changes nothing", async () => {
+    const fixture = await createFixture();
+    const before = await stateOf(fixture);
+    authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
+
+    for (const body of [
+      {},
+      null,
+      "typed",
+      { source: "nonsense" },
+      { source: "rejected" },
+      { source: "rejected", normalizedAnswer: "" },
+      { source: "rejected", normalizedAnswer: 5 },
+    ]) {
+      const response = await call(addEndpoint, fixture.reportId, body);
+      expect(response.status, JSON.stringify(body)).toBe(400);
+    }
+    expect(await stateOf(fixture)).toEqual(before);
+  });
+
+  it("answers 400 to a body that is not JSON", async () => {
+    const fixture = await createFixture();
+    authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
+    const request = new Request("http://localhost/api/moderasyon/reports/1/add-answer", {
+      method: "POST",
+      body: "not json",
+    });
+
+    const response = await addAnswer(request, { params: Promise.resolve({ id: String(fixture.reportId) }) });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("adds the typed answer, and answers what it added", async () => {
+    const fixture = await createFixture();
+    authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
+
+    const response = await call(addEndpoint, fixture.reportId, { source: "typed" });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: "resolved", answerText: "zeytinyağı" });
+    expect((await stateOf(fixture)).answerCount).toBe(2);
+  });
+
+  it("adds a rejected answer as the spelling players typed", async () => {
+    const fixture = await createFixture();
+    await addRejectedAnswer(fixture.questionId, "Çekiç", 7);
+    await createWrongAnswer(fixture.questionId, "z", "Çekiç");
+    authMock.mockResolvedValue({ user: { id: await createUser(), role: "admin" } });
+
+    const response = await call(addEndpoint, fixture.reportId, { source: "rejected", normalizedAnswer: "cekic" });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: "resolved", answerText: "Çekiç" });
+  });
+
+  it("answers already_accepted with 200, and leaves the report pending, for an answer the question already accepts", async () => {
+    const fixture = await createFixture();
+    const same = await createReport({
+      questionId: fixture.questionId,
+      type: "wrong_answer",
+      userTypedAnswer: "Zeytin",
+    });
+    authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
+
+    const response = await call(addEndpoint, same.reportId, { source: "typed" });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: "already_accepted" });
+    const [row] = await db.select().from(questionReports).where(eq(questionReports.id, same.reportId));
+    expect(row.status).toBe("pending");
+  });
+
+  it("answers unknown_rejected_answer with 200 and changes nothing for a rejected answer the question does not have", async () => {
+    const fixture = await createFixture();
+    const before = await stateOf(fixture);
+    authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
+
+    const response = await call(addEndpoint, fixture.reportId, { source: "rejected", normalizedAnswer: "nothing" });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: "unknown_rejected_answer" });
+    expect(await stateOf(fixture)).toEqual(before);
   });
 });

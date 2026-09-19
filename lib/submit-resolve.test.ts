@@ -17,6 +17,7 @@ describe("resolveUrl", () => {
   it("points at the endpoint of the report and action", () => {
     expect(resolveUrl(42, "reject")).toBe("/api/moderasyon/reports/42/reject");
     expect(resolveUrl(42, "pull")).toBe("/api/moderasyon/reports/42/pull");
+    expect(resolveUrl(42, "add-answer")).toBe("/api/moderasyon/reports/42/add-answer");
   });
 });
 
@@ -35,6 +36,17 @@ describe("parseResolveResponse", () => {
     expect(parseResolveResponse({ status: "already_in_status", currentStatus: "retired" })).toEqual({
       status: "already_in_status",
       currentStatus: "retired",
+    });
+  });
+
+  it("accepts the statuses of adding an answer", () => {
+    for (const status of ["already_accepted", "no_typed_answer", "unknown_rejected_answer"]) {
+      expect(parseResolveResponse({ status }), status).toEqual({ status });
+    }
+    expect(parseResolveResponse({ status: "resolved", answerText: "Çekiç", answerId: 3 })).toEqual({
+      status: "resolved",
+      answerText: "Çekiç",
+      answerId: 3,
     });
   });
 
@@ -69,6 +81,23 @@ describe("submitResolve", () => {
     expect(fetchImpl).toHaveBeenCalledWith(
       "/api/moderasyon/reports/42/pull",
       expect.objectContaining({ body: JSON.stringify({ status: "retired" }) }),
+    );
+  });
+
+  it("sends the answer source in the body", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ status: "already_accepted" }));
+
+    const result = await submitResolve(
+      42,
+      "add-answer",
+      { source: "rejected", normalizedAnswer: "cekic" },
+      { fetchImpl: asFetch(fetchImpl) },
+    );
+
+    expect(result).toEqual({ ok: true, response: { status: "already_accepted" } });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/api/moderasyon/reports/42/add-answer",
+      expect.objectContaining({ body: JSON.stringify({ source: "rejected", normalizedAnswer: "cekic" }) }),
     );
   });
 

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import type { DetailRejectedAnswer } from "../../../../lib/moderation-question";
 import { createSingleFlight } from "../../../../lib/single-flight";
 import { submitResolve, type ResolveAction } from "../../../../lib/submit-resolve";
 import { TOUCH_TARGET_CLASS } from "../../../play/touch-target";
@@ -18,14 +19,21 @@ const BUTTON_CLASS = `${TOUCH_TARGET_CLASS} inline-flex items-center rounded-md 
  * resolve the report once anyway.
  *
  * `pendingCount` is how many pending reports the question has: pulling the
- * question closes all of them, and the moderator is told so up front.
+ * question closes all of them, and the moderator is told so up front. Adding an
+ * answer takes one click: either the answer this report's player typed, or one
+ * of the question's most repeated rejected answers.
  */
 export function ReportActions({
   reportId,
   pendingCount,
+  typedAnswer,
+  rejectedAnswers,
 }: {
   reportId: number;
   pendingCount: number;
+  /** What the reporting player typed; null when the report carries none. */
+  typedAnswer: string | null;
+  rejectedAnswers: DetailRejectedAnswer[];
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -41,8 +49,45 @@ export function ReportActions({
     });
   }
 
+  const hasAnswerSource = typedAnswer !== null || rejectedAnswers.length > 0;
+
   return (
     <div className="flex flex-col gap-sm border-t border-border pt-sm">
+      {hasAnswerSource ? (
+        <div className="flex flex-col gap-xs">
+          <span className="text-xs text-muted">Cevap olarak ekle ve şikâyeti sonuçlandır:</span>
+          <div className="flex flex-wrap gap-sm">
+            {typedAnswer !== null ? (
+              <button
+                type="button"
+                aria-disabled={pending}
+                onClick={() => resolve("add-answer", { source: "typed" })}
+                className={`${BUTTON_CLASS} border-success text-success`}
+              >
+                “{typedAnswer}” (oyuncunun yazdığı)
+              </button>
+            ) : null}
+
+            {rejectedAnswers.map((rejected) => (
+              <button
+                key={rejected.normalizedAnswer}
+                type="button"
+                aria-disabled={pending}
+                onClick={() =>
+                  resolve("add-answer", {
+                    source: "rejected",
+                    normalizedAnswer: rejected.normalizedAnswer,
+                  })
+                }
+                className={`${BUTTON_CLASS} border-success text-success`}
+              >
+                “{rejected.displayText}” ({rejected.count} kez reddedildi)
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap gap-sm">
         <button
           type="button"

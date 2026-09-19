@@ -11,7 +11,14 @@
 import type { QuestionStatus } from "./moderation-types";
 import { postJson, type RequestFailure, type RequestOptions } from "./post-json";
 
-export const RESOLVE_STATUSES = ["resolved", "already_resolved", "already_in_status"] as const;
+export const RESOLVE_STATUSES = [
+  "resolved",
+  "already_resolved",
+  "already_in_status",
+  "already_accepted",
+  "no_typed_answer",
+  "unknown_rejected_answer",
+] as const;
 
 export type ResolveStatus = (typeof RESOLVE_STATUSES)[number];
 
@@ -21,11 +28,13 @@ export type ResolveResponse = {
   closedReportIds?: number[];
   /** Pulling a question that was already in the requested status: what it is. */
   currentStatus?: QuestionStatus;
+  /** Adding an answer: the text that was added. */
+  answerText?: string;
 };
 
 export type SubmitResolveResult = { ok: true; response: ResolveResponse } | RequestFailure;
 
-export type ResolveAction = "reject" | "pull";
+export type ResolveAction = "reject" | "pull" | "add-answer";
 
 export function resolveUrl(reportId: number, action: ResolveAction): string {
   return `/api/moderasyon/reports/${reportId}/${action}`;

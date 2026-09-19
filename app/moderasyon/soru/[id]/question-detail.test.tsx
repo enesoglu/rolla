@@ -162,6 +162,13 @@ describe("QuestionDetailView", () => {
     expect(actions.map((el) => el.props.pendingCount)).toEqual([1]);
   });
 
+  it("gives each pending report's actions its typed answer and the question's rejected answers", () => {
+    const [actions] = findAll(QuestionDetailView({ detail }), (el) => el.type === ReportActions);
+
+    expect(actions.props.typedAnswer).toBe("bahar");
+    expect(actions.props.rejectedAnswers).toEqual(detail.topRejected);
+  });
+
   it("links back to the queue", () => {
     const back = findAll(QuestionDetailView({ detail }), (el) => el.props.href === "/moderasyon");
 
