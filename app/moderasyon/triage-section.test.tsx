@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { TriageThresholds } from "../../lib/moderation-thresholds";
 import type { TriageRow } from "../../lib/moderation-triage";
-import { textOf } from "../../tests/support/element-tree";
+import { findAll, textOf } from "../../tests/support/element-tree";
 import { TriageSection } from "./triage-section";
 
 const thresholds: TriageThresholds = {
@@ -26,6 +26,22 @@ const row: TriageRow = {
 };
 
 describe("TriageSection", () => {
+  it("links each row to its question's detail screen", () => {
+    const tree = TriageSection({
+      rows: [row, { ...row, questionId: 8, clue: "another clue" }],
+      thresholds,
+    });
+
+    const links = findAll(tree, (el) => typeof el.props.href === "string");
+
+    expect(links.map((el) => el.props.href)).toEqual(["/moderasyon/soru/4", "/moderasyon/soru/8"]);
+    for (const link of links) expect(textOf(link)).toBe("Soruyu incele");
+  });
+
+  it("has no links when there are no rows", () => {
+    expect(findAll(TriageSection({ rows: [], thresholds }), (el) => "href" in el.props)).toEqual([]);
+  });
+
   it("shows the letter (Turkish uppercase) and the clue", () => {
     const text = textOf(TriageSection({ rows: [row], thresholds }));
 

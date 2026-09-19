@@ -1,5 +1,8 @@
+import Link from "next/link";
+
 import type { TriageThresholds } from "../../lib/moderation-thresholds";
 import type { TriageRow } from "../../lib/moderation-triage";
+import { TOUCH_TARGET_CLASS } from "../play/touch-target";
 import { formatLetter, formatPercent, TRIAGE_REASON_LABELS } from "./labels";
 
 function renderRow(row: TriageRow) {
@@ -29,6 +32,13 @@ function renderRow(row: TriageRow) {
           </li>
         ))}
       </ul>
+
+      <Link
+        href={`/moderasyon/soru/${row.questionId}`}
+        className={`${TOUCH_TARGET_CLASS} inline-flex items-center text-sm underline`}
+      >
+        Soruyu incele
+      </Link>
     </li>
   );
 }
