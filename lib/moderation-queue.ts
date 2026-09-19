@@ -2,13 +2,19 @@
  * The moderator's queue: pending reports, grouped by question, newest first.
  * Only `pending` reports are read; anything a moderator has resolved drops out.
  */
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { acceptedAnswers, questionReports, questions } from "../db/schema";
 import { db } from "./db";
+import type { ReportType } from "./moderation-types";
 import { groupQueue, type QueueGroup } from "./queue-grouping";
 
-export async function getPendingQueue(): Promise<QueueGroup[]> {
+export type QueueOptions = {
+  /** Only reports of this type; every type when omitted. */
+  type?: ReportType;
+};
+
+export async function getPendingQueue({ type }: QueueOptions = {}): Promise<QueueGroup[]> {
   const rows = await db
     .select({
       reportId: questionReports.id,
@@ -23,7 +29,8 @@ export async function getPendingQueue(): Promise<QueueGroup[]> {
     })
     .from(questionReports)
     .innerJoin(questions, eq(questionReports.questionId, questions.id))
-    .where(eq(questionReports.status, "pending"));
+    // and() drops the undefined operand when no type filter is set.
+    .where(and(eq(questionReports.status, "pending"), type ? eq(questionReports.type, type) : undefined));
 
   if (rows.length === 0) return [];
 

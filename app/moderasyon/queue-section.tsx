@@ -1,4 +1,8 @@
+import Link from "next/link";
+
+import { REPORT_TYPES, type ReportType } from "../../lib/moderation-types";
 import type { QueueGroup, QueueReport } from "../../lib/queue-grouping";
+import { TOUCH_TARGET_CLASS } from "../play/touch-target";
 import { formatDateTime, formatLetter, REPORT_TYPE_LABELS } from "./labels";
 
 function renderReport(report: QueueReport) {
@@ -44,19 +48,63 @@ function renderGroup(group: QueueGroup) {
   );
 }
 
+/** One link per report type plus "all"; the active one is marked. */
+function renderFilter(activeType: ReportType | null) {
+  const items: { type: ReportType | null; label: string; href: string }[] = [
+    { type: null, label: "Tümü", href: "/moderasyon" },
+    ...REPORT_TYPES.map((type) => ({
+      type,
+      label: REPORT_TYPE_LABELS[type],
+      href: `/moderasyon?tur=${type}`,
+    })),
+  ];
+
+  return (
+    <nav aria-label="Şikâyet türüne göre filtrele" className="flex flex-wrap gap-sm">
+      {items.map((item) => {
+        const active = item.type === activeType;
+        return (
+          <Link
+            key={item.type ?? "all"}
+            href={item.href}
+            aria-current={active ? "page" : undefined}
+            className={`${TOUCH_TARGET_CLASS} inline-flex items-center rounded-md border px-md text-sm ${
+              active ? "border-accent bg-accent text-accent-foreground" : "border-border"
+            }`}
+          >
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 /**
- * Pending reports grouped by question. Deliberately hook-free: it can be
- * rendered on the server and walked in tests without a DOM.
+ * Pending reports grouped by question, with the type filter. Deliberately
+ * hook-free: it can be rendered on the server and walked in tests without a
+ * DOM.
  */
-export function QueueSection({ groups }: { groups: QueueGroup[] }) {
+export function QueueSection({
+  groups,
+  activeType = null,
+}: {
+  groups: QueueGroup[];
+  /** The report type the queue is filtered to; null for all. */
+  activeType?: ReportType | null;
+}) {
   return (
     <section aria-labelledby="queue-heading" className="flex flex-col gap-md">
       <h2 id="queue-heading" className="text-xl font-bold">
         Şikâyet kuyruğu
       </h2>
 
+      {renderFilter(activeType)}
+
       {groups.length === 0 ? (
-        <p className="text-sm text-muted">Bekleyen şikâyet yok.</p>
+        <p className="text-sm text-muted">
+          {activeType ? "Bu türde bekleyen şikâyet yok." : "Bekleyen şikâyet yok."}
+        </p>
       ) : (
         groups.map(renderGroup)
       )}

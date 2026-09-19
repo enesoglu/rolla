@@ -24,12 +24,14 @@ import {
   acceptedAnswers,
   gameAnswers,
   gameSessions,
+  questionReports,
   questionStats,
   questions,
   rejectedAnswers,
   users,
 } from "../../db/schema";
 import { db } from "../../lib/db";
+import type { ReportStatus, ReportType } from "../../lib/moderation-types";
 
 export const RIGHT = "zeytin";
 export const WRONG = "zencefil";
@@ -54,6 +56,11 @@ export async function warmPool(): Promise<void> {
  * önce oturum (ve cascade ile cevap satırları) gitmeli.
  */
 export async function cleanupFixtures(): Promise<void> {
+  // Reports point at both the session and the question, and the session link
+  // does not cascade: they have to go before the sessions do.
+  if (created.questionIds.length) {
+    await db.delete(questionReports).where(inArray(questionReports.questionId, created.questionIds));
+  }
   if (created.sessionIds.length) {
     await db.delete(gameSessions).where(inArray(gameSessions.id, created.sessionIds));
   }
@@ -90,6 +97,49 @@ export async function createQuestion(letter = "z"): Promise<number> {
     isCanonical: true,
   });
   return q.id;
+}
+
+export type ReportInput = {
+  questionId: number;
+  /** The reporter; a fresh user when omitted. */
+  userId?: string;
+  type?: ReportType;
+  status?: ReportStatus;
+  note?: string | null;
+  userTypedAnswer?: string | null;
+  weightAtReport?: number;
+  createdAt?: Date;
+};
+
+/**
+ * A report on a fixture question, with the game session it must belong to.
+ * Defaults to a pending `alt_answer_valid` report from a fresh user. The
+ * reports go away with the question; the session and user are tracked too.
+ */
+export async function createReport(
+  input: ReportInput,
+): Promise<{ reportId: number; userId: string; sessionId: number }> {
+  const userId = input.userId ?? (await createUser());
+
+  const [session] = await db.insert(gameSessions).values({ userId }).returning({ id: gameSessions.id });
+  created.sessionIds.push(session.id);
+
+  const [report] = await db
+    .insert(questionReports)
+    .values({
+      questionId: input.questionId,
+      userId,
+      sessionId: session.id,
+      type: input.type ?? "alt_answer_valid",
+      status: input.status ?? "pending",
+      note: input.note ?? null,
+      userTypedAnswer: input.userTypedAnswer ?? null,
+      weightAtReport: input.weightAtReport ?? 0.5,
+      ...(input.createdAt ? { createdAt: input.createdAt } : {}),
+    })
+    .returning({ id: questionReports.id });
+
+  return { reportId: report.id, userId, sessionId: session.id };
 }
 
 export type SessionEntry = { questionId: number; letter: string };

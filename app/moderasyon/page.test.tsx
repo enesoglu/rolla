@@ -24,6 +24,9 @@ const queueMock = vi.mocked(getPendingQueue);
 
 const signedInAs = (role: string) => authMock.mockResolvedValue({ user: { id: "u1", role } });
 
+const render = (query: { tur?: string | string[] } = {}) =>
+  ModerasyonPage({ searchParams: Promise.resolve(query) });
+
 beforeEach(() => {
   authMock.mockReset();
   queueMock.mockClear();
@@ -33,7 +36,7 @@ describe("/moderasyon page", () => {
   it("rejects the user role with the no-access screen and reads no queue data", async () => {
     signedInAs("user");
 
-    const page = await ModerasyonPage();
+    const page = await render();
 
     expect(page.type).toBe(NoAccess);
     expect(textOf(page)).not.toContain("Moderasyon");
@@ -43,14 +46,14 @@ describe("/moderasyon page", () => {
   it("sends a visitor who is not signed in to /giris and reads no queue data", async () => {
     authMock.mockResolvedValue(null);
 
-    await expect(ModerasyonPage()).rejects.toThrow("NEXT_REDIRECT:/giris");
+    await expect(render()).rejects.toThrow("NEXT_REDIRECT:/giris");
     expect(queueMock).not.toHaveBeenCalled();
   });
 
   it("renders the panel and loads the queue for a moderator", async () => {
     signedInAs("moderator");
 
-    const page = await ModerasyonPage();
+    const page = await render();
 
     expect(page.type).not.toBe(NoAccess);
     expect(textOf(page)).toContain("Moderasyon");
@@ -60,10 +63,26 @@ describe("/moderasyon page", () => {
   it("renders the panel and loads the queue for an admin", async () => {
     signedInAs("admin");
 
-    const page = await ModerasyonPage();
+    const page = await render();
 
     expect(page.type).not.toBe(NoAccess);
     expect(textOf(page)).toContain("Moderasyon");
     expect(queueMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("filters the queue by the ?tur= report type", async () => {
+    signedInAs("moderator");
+
+    await render({ tur: "bad_clue" });
+
+    expect(queueMock).toHaveBeenCalledWith({ type: "bad_clue" });
+  });
+
+  it("ignores a ?tur= value that is not a report type", async () => {
+    signedInAs("moderator");
+
+    await render({ tur: "nonsense" });
+
+    expect(queueMock).toHaveBeenCalledWith({ type: undefined });
   });
 });

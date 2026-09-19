@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { REPORT_TYPES } from "../../lib/moderation-types";
 import type { QueueGroup } from "../../lib/queue-grouping";
-import { textOf } from "../../tests/support/element-tree";
+import { findAll, textOf } from "../../tests/support/element-tree";
+import { REPORT_TYPE_LABELS } from "./labels";
 import { QueueSection } from "./queue-section";
 
 const group: QueueGroup = {
@@ -53,6 +55,12 @@ describe("QueueSection", () => {
     expect(textOf(QueueSection({ groups: [] }))).toContain("Bekleyen şikâyet yok.");
   });
 
+  it("says so when the filter leaves nothing to review", () => {
+    expect(textOf(QueueSection({ groups: [], activeType: "bad_clue" }))).toContain(
+      "Bu türde bekleyen şikâyet yok.",
+    );
+  });
+
   it("does not print a placeholder note or typed answer when a report has none", () => {
     const text = textOf(
       QueueSection({
@@ -66,5 +74,33 @@ describe("QueueSection", () => {
     );
 
     expect(text).not.toContain("Oyuncunun yazdığı");
+  });
+});
+
+describe("QueueSection — type filter", () => {
+  const links = (activeType?: (typeof REPORT_TYPES)[number]) =>
+    findAll(QueueSection({ groups: [], activeType }), (el) => typeof el.props.href === "string");
+
+  it("links to 'all' and to every report type", () => {
+    expect(links().map((el) => el.props.href)).toEqual([
+      "/moderasyon",
+      ...REPORT_TYPES.map((type) => `/moderasyon?tur=${type}`),
+    ]);
+    expect(links().map((el) => textOf(el))).toEqual([
+      "Tümü",
+      ...REPORT_TYPES.map((type) => REPORT_TYPE_LABELS[type]),
+    ]);
+  });
+
+  it("marks 'all' as current when no type is selected", () => {
+    const current = links().filter((el) => el.props["aria-current"] === "page");
+
+    expect(current.map((el) => el.props.href)).toEqual(["/moderasyon"]);
+  });
+
+  it("marks only the selected type as current", () => {
+    const current = links("bad_clue").filter((el) => el.props["aria-current"] === "page");
+
+    expect(current.map((el) => el.props.href)).toEqual(["/moderasyon?tur=bad_clue"]);
   });
 });
