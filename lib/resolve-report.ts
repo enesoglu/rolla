@@ -16,7 +16,7 @@
  */
 import { and, eq, sql } from "drizzle-orm";
 
-import { questionReports } from "../db/schema";
+import { questionReports, users } from "../db/schema";
 import type { DbExecutor } from "./db-executor";
 import type { ReportType } from "./moderation-types";
 
@@ -70,4 +70,43 @@ export async function explainMissedClaim(
     .limit(1);
 
   return report ? { status: "already_resolved" } : { status: "not_found" };
+}
+
+/**
+ * Credits the reporters of reports that were just resolved: `reports_resolved`
+ * goes up for each report, and `reports_accurate` too when the outcome vindicates
+ * the report (`accurate`). The trust score itself is not touched: the pilot does
+ * not use it, but these counters must accumulate from day one, because they
+ * cannot be reconstructed afterwards.
+ *
+ * Call it only after a claim returned the report(s): that is what makes a
+ * double click count once. The counters move by SQL increments, never by
+ * read-then-write, so simultaneous resolutions cannot lose an update.
+ *
+ * `reporterIds` has one entry per resolved report (a reporter with two reports
+ * on the same question appears twice and gets credit for both).
+ */
+export async function creditReporters(
+  executor: DbExecutor,
+  reporterIds: readonly string[],
+  accurate: boolean,
+): Promise<void> {
+  const reportsPerReporter = new Map<string, number>();
+  for (const id of reporterIds) {
+    reportsPerReporter.set(id, (reportsPerReporter.get(id) ?? 0) + 1);
+  }
+
+  // Always in the same order: two transactions that credit overlapping
+  // reporters then take the row locks in the same order and cannot deadlock.
+  const ordered = [...reportsPerReporter].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+  for (const [userId, reports] of ordered) {
+    await executor
+      .update(users)
+      .set({
+        reportsResolved: sql`${users.reportsResolved} + ${reports}`,
+        ...(accurate ? { reportsAccurate: sql`${users.reportsAccurate} + ${reports}` } : {}),
+      })
+      .where(eq(users.id, userId));
+  }
 }

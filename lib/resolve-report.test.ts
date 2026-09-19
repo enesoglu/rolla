@@ -4,7 +4,7 @@ import "../tests/support/require-local-database";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { questionReports } from "../db/schema";
+import { questionReports, users } from "../db/schema";
 import {
   cleanupFixtures,
   createQuestion,
@@ -16,7 +16,7 @@ import {
   warmPool,
 } from "../tests/support/db-fixtures";
 import { db } from "./db";
-import { claimReport, explainMissedClaim } from "./resolve-report";
+import { claimReport, creditReporters, explainMissedClaim } from "./resolve-report";
 
 beforeAll(warmPool);
 afterEach(async () => {
@@ -209,5 +209,103 @@ describe("explainMissedClaim", () => {
 
   it("says a report that does not exist is not found", async () => {
     expect(await explainMissedClaim(db, 2_000_000_000)).toEqual({ status: "not_found" });
+  });
+});
+
+describe("creditReporters", () => {
+  async function countersOf(userId: string) {
+    const [row] = await db
+      .select({
+        resolved: users.reportsResolved,
+        accurate: users.reportsAccurate,
+        trustScore: users.trustScore,
+      })
+      .from(users)
+      .where(eq(users.id, userId));
+    return row;
+  }
+
+  const credit = (ids: string[], accurate: boolean) =>
+    db.transaction((tx) => creditReporters(tx, ids, accurate));
+
+  it("counts an accurate report as resolved and accurate", async () => {
+    const user = await createUser();
+
+    await credit([user], true);
+
+    expect(await countersOf(user)).toMatchObject({ resolved: 1, accurate: 1 });
+  });
+
+  it("counts an inaccurate report as resolved only", async () => {
+    const user = await createUser();
+
+    await credit([user], false);
+
+    expect(await countersOf(user)).toMatchObject({ resolved: 1, accurate: 0 });
+  });
+
+  it("adds to what is already there instead of overwriting it", async () => {
+    const user = await createUser();
+    await db.update(users).set({ reportsResolved: 7, reportsAccurate: 3 }).where(eq(users.id, user));
+
+    await credit([user], true);
+    await credit([user], false);
+
+    expect(await countersOf(user)).toMatchObject({ resolved: 9, accurate: 4 });
+  });
+
+  it("credits a reporter once per report when they appear more than once", async () => {
+    const user = await createUser();
+
+    await credit([user, user, user], true);
+
+    expect(await countersOf(user)).toMatchObject({ resolved: 3, accurate: 3 });
+  });
+
+  it("credits every reporter in the list and nobody else", async () => {
+    const [a, b, bystander] = [await createUser(), await createUser(), await createUser()];
+
+    await credit([a, b, a], true);
+
+    expect(await countersOf(a)).toMatchObject({ resolved: 2, accurate: 2 });
+    expect(await countersOf(b)).toMatchObject({ resolved: 1, accurate: 1 });
+    expect(await countersOf(bystander)).toMatchObject({ resolved: 0, accurate: 0 });
+  });
+
+  it("does nothing for an empty list", async () => {
+    const user = await createUser();
+
+    await credit([], true);
+
+    expect(await countersOf(user)).toMatchObject({ resolved: 0, accurate: 0 });
+  });
+
+  it("does not touch the trust score: only the counters accumulate", async () => {
+    const user = await createUser();
+
+    await credit([user], true);
+
+    expect((await countersOf(user)).trustScore).toBe(0.5);
+  });
+
+  it("loses no update when many resolutions credit the same reporter at once", async () => {
+    const user = await createUser();
+
+    await Promise.all(Array.from({ length: 10 }, () => credit([user], true)));
+
+    expect(await countersOf(user)).toMatchObject({ resolved: 10, accurate: 10 });
+  });
+
+  it("is undone with its transaction", async () => {
+    const user = await createUser();
+
+    await expect(
+      db.transaction(async (tx) => {
+        await creditReporters(tx, [user], true);
+        throw new Error("later failure");
+      }),
+    ).rejects.toThrow("later failure");
+
+    expect(await countersOf(user)).toMatchObject({ resolved: 0, accurate: 0 });
   });
 });
