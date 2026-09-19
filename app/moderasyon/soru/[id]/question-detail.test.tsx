@@ -38,6 +38,30 @@ const detail: QuestionDetail = {
     },
   ],
   reportCounts: { pending: 1, applied: 1, rejected: 0, reverted: 0 },
+  revisions: [
+    {
+      id: 20,
+      type: "status_changed",
+      before: { status: "active" },
+      after: { status: "quarantined" },
+      reason: null,
+      sourceReportIds: [1, 2],
+      appliedBy: "Deniz",
+      createdAt: new Date(Date.UTC(2026, 8, 19, 13, 0)),
+      revertedAt: null,
+    },
+    {
+      id: 10,
+      type: "answer_added",
+      before: null,
+      after: { answerText: "bahar" },
+      reason: "typed by three players",
+      sourceReportIds: [2],
+      appliedBy: null,
+      createdAt: new Date(Date.UTC(2026, 8, 18, 13, 0)),
+      revertedAt: new Date(Date.UTC(2026, 8, 19, 8, 0)),
+    },
+  ],
 };
 
 const empty: QuestionDetail = {
@@ -47,6 +71,7 @@ const empty: QuestionDetail = {
   topRejected: [],
   reports: [],
   reportCounts: { pending: 0, applied: 0, rejected: 0, reverted: 0 },
+  revisions: [],
 };
 
 describe("QuestionDetailView", () => {
@@ -105,6 +130,24 @@ describe("QuestionDetailView", () => {
     expect(text).toContain("Sonuçlandı:");
   });
 
+  it("lists the change history in the order it was given, with who and which reports", () => {
+    const text = textOf(QuestionDetailView({ detail }));
+
+    expect(text).toContain("Durum değişti");
+    expect(text).toContain("Yayında → Karantinada");
+    expect(text).toContain("Deniz");
+    expect(text).toContain("Şikâyet: #1, #2");
+    expect(text.indexOf("Durum değişti")).toBeLessThan(text.indexOf("Cevap eklendi"));
+  });
+
+  it("marks an automatic revision and a reverted one", () => {
+    const text = textOf(QuestionDetailView({ detail }));
+
+    expect(text).toContain("Otomatik");
+    expect(text).toContain("Cevap eklendi · geri alındı");
+    expect(text).toContain("typed by three players");
+  });
+
   it("links back to the queue", () => {
     const back = findAll(QuestionDetailView({ detail }), (el) => el.props.href === "/moderasyon");
 
@@ -117,5 +160,6 @@ describe("QuestionDetailView", () => {
     expect(text).toContain("Kabul edilen cevap yok.");
     expect(text).toContain("Reddedilen cevap kaydı yok.");
     expect(text).toContain("Bu soruya şikâyet yok.");
+    expect(text).toContain("Bu soruda henüz değişiklik yok.");
   });
 });

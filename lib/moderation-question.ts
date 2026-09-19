@@ -1,7 +1,8 @@
 /**
  * Everything the moderator needs to judge one question, in one read: the
  * clue, every accepted answer, the telemetry counters, the wrong answers
- * players repeat most, and every report ever filed against it.
+ * players repeat most, every report ever filed against it and its change
+ * ledger.
  *
  * All queries are scoped to the one question id; nothing here aggregates
  * across questions.
@@ -11,9 +12,11 @@ import { asc, desc, eq } from "drizzle-orm";
 import {
   acceptedAnswers,
   questionReports,
+  questionRevisions,
   questionStats,
   questions,
   rejectedAnswers,
+  users,
 } from "../db/schema";
 import { db } from "./db";
 import {
@@ -22,6 +25,7 @@ import {
   type QuestionStatus,
   type ReportStatus,
   type ReportType,
+  type RevisionType,
 } from "./moderation-types";
 import { findRawForms } from "./raw-answer-forms";
 
@@ -61,6 +65,20 @@ export type DetailReport = {
   resolvedAt: Date | null;
 };
 
+export type DetailRevision = {
+  id: number;
+  type: RevisionType;
+  before: unknown;
+  after: unknown;
+  reason: string | null;
+  /** The reports that triggered it. */
+  sourceReportIds: number[];
+  /** Who applied it; null when it was applied automatically. */
+  appliedBy: string | null;
+  createdAt: Date;
+  revertedAt: Date | null;
+};
+
 export type QuestionDetail = {
   question: {
     id: number;
@@ -78,6 +96,8 @@ export type QuestionDetail = {
   /** Every status, newest first. */
   reports: DetailReport[];
   reportCounts: Record<ReportStatus, number>;
+  /** The change ledger of this question, newest first. */
+  revisions: DetailRevision[];
 };
 
 const NO_STATS: DetailStats = { shown: 0, correct: 0, wrong: 0, passed: 0, instantPass: 0 };
@@ -108,7 +128,7 @@ export async function getQuestionDetail(questionId: number): Promise<QuestionDet
 
   if (!question) return null;
 
-  const [answers, [stats], rejected, reports, rawForms] = await Promise.all([
+  const [answers, [stats], rejected, reports, revisions, rawForms] = await Promise.all([
     db
       .select({
         id: acceptedAnswers.id,
@@ -154,6 +174,25 @@ export async function getQuestionDetail(questionId: number): Promise<QuestionDet
       .where(eq(questionReports.questionId, questionId))
       .orderBy(desc(questionReports.createdAt), desc(questionReports.id)),
 
+    db
+      .select({
+        id: questionRevisions.id,
+        type: questionRevisions.type,
+        before: questionRevisions.before,
+        after: questionRevisions.after,
+        reason: questionRevisions.reason,
+        sourceReportIds: questionRevisions.sourceReportIds,
+        appliedByName: users.name,
+        appliedByEmail: users.email,
+        appliedByUserId: questionRevisions.appliedByUserId,
+        createdAt: questionRevisions.createdAt,
+        revertedAt: questionRevisions.revertedAt,
+      })
+      .from(questionRevisions)
+      .leftJoin(users, eq(users.id, questionRevisions.appliedByUserId))
+      .where(eq(questionRevisions.questionId, questionId))
+      .orderBy(desc(questionRevisions.createdAt), desc(questionRevisions.id)),
+
     findRawForms(questionId),
   ]);
 
@@ -168,5 +207,9 @@ export async function getQuestionDetail(questionId: number): Promise<QuestionDet
     })),
     reports,
     reportCounts: countReportsByStatus(reports),
+    revisions: revisions.map(({ appliedByName, appliedByEmail, appliedByUserId, ...revision }) => ({
+      ...revision,
+      appliedBy: appliedByUserId === null ? null : (appliedByName ?? appliedByEmail ?? appliedByUserId),
+    })),
   };
 }

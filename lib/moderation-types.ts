@@ -3,12 +3,14 @@ import {
   reportType,
   type answerOrigin,
   type questionStatus,
+  type revisionType,
 } from "../db/schema";
 
 export type ReportType = (typeof reportType.enumValues)[number];
 export type ReportStatus = (typeof reportStatus.enumValues)[number];
 export type QuestionStatus = (typeof questionStatus.enumValues)[number];
 export type AnswerOrigin = (typeof answerOrigin.enumValues)[number];
+export type RevisionType = (typeof revisionType.enumValues)[number];
 
 export const REPORT_TYPES: readonly ReportType[] = reportType.enumValues;
 export const REPORT_STATUSES: readonly ReportStatus[] = reportStatus.enumValues;

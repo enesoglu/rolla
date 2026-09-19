@@ -4,6 +4,7 @@ import type {
   QuestionStatus,
   ReportStatus,
   ReportType,
+  RevisionType,
 } from "../../lib/moderation-types";
 
 export const REPORT_TYPE_LABELS: Record<ReportType, string> = {
@@ -31,6 +32,14 @@ export const ANSWER_ORIGIN_LABELS: Record<AnswerOrigin, string> = {
   seed: "ilk üretim",
   moderator: "moderatör",
   consensus: "konsensüs",
+};
+
+export const REVISION_TYPE_LABELS: Record<RevisionType, string> = {
+  answer_added: "Cevap eklendi",
+  answer_removed: "Cevap silindi",
+  clue_edited: "İpucu düzenlendi",
+  difficulty_changed: "Zorluk değişti",
+  status_changed: "Durum değişti",
 };
 
 /** "i" → "İ": plain toUpperCase() would give a dotless "I". */

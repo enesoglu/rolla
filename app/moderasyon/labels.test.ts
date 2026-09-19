@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { answerOrigin, questionStatus, reportStatus, reportType } from "../../db/schema";
+import { answerOrigin, questionStatus, reportStatus, reportType, revisionType } from "../../db/schema";
 import {
   ANSWER_ORIGIN_LABELS,
   formatDateTime,
@@ -8,6 +8,7 @@ import {
   QUESTION_STATUS_LABELS,
   REPORT_STATUS_LABELS,
   REPORT_TYPE_LABELS,
+  REVISION_TYPE_LABELS,
 } from "./labels";
 
 describe("formatLetter", () => {
@@ -31,6 +32,7 @@ describe("status and origin labels", () => {
     expect(keys(REPORT_STATUS_LABELS)).toEqual([...reportStatus.enumValues].sort());
     expect(keys(QUESTION_STATUS_LABELS)).toEqual([...questionStatus.enumValues].sort());
     expect(keys(ANSWER_ORIGIN_LABELS)).toEqual([...answerOrigin.enumValues].sort());
+    expect(keys(REVISION_TYPE_LABELS)).toEqual([...revisionType.enumValues].sort());
   });
 });
 

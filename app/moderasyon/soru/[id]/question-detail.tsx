@@ -1,15 +1,23 @@
 import Link from "next/link";
 
-import type { DetailAnswer, DetailRejectedAnswer, QuestionDetail } from "../../../../lib/moderation-question";
+import type {
+  DetailAnswer,
+  DetailRejectedAnswer,
+  DetailRevision,
+  QuestionDetail,
+} from "../../../../lib/moderation-question";
 import { REPORT_STATUSES } from "../../../../lib/moderation-types";
 import { TOUCH_TARGET_CLASS } from "../../../play/touch-target";
 import {
   ANSWER_ORIGIN_LABELS,
+  formatDateTime,
   formatLetter,
   QUESTION_STATUS_LABELS,
   REPORT_STATUS_LABELS,
+  REVISION_TYPE_LABELS,
 } from "../../labels";
 import { renderReportItem } from "../../report-item";
+import { describeRevision } from "../../revision-summary";
 
 function renderAnswer(answer: DetailAnswer) {
   return (
@@ -41,12 +49,34 @@ function renderRejected(rejected: DetailRejectedAnswer) {
   );
 }
 
+function renderRevision(revision: DetailRevision) {
+  return (
+    <li
+      key={revision.id}
+      className="flex flex-col gap-xs rounded-sm border border-border bg-background p-sm text-sm"
+    >
+      <span className="font-bold">
+        {REVISION_TYPE_LABELS[revision.type]}
+        {revision.revertedAt ? " · geri alındı" : ""}
+      </span>
+      <span>{describeRevision(revision.type, revision.before, revision.after)}</span>
+      {revision.reason ? <span className="whitespace-pre-wrap">{revision.reason}</span> : null}
+      <span className="text-muted">
+        {revision.appliedBy ?? "Otomatik"} · {formatDateTime(revision.createdAt)}
+        {revision.sourceReportIds.length > 0
+          ? ` · Şikâyet: ${revision.sourceReportIds.map((id) => `#${id}`).join(", ")}`
+          : ""}
+      </span>
+    </li>
+  );
+}
+
 /**
  * The single screen for judging one question. Hook-free on purpose: it can be
  * rendered on the server and walked in tests without a DOM.
  */
 export function QuestionDetailView({ detail }: { detail: QuestionDetail }) {
-  const { question, answers, stats, topRejected, reports, reportCounts } = detail;
+  const { question, answers, stats, topRejected, reports, reportCounts, revisions } = detail;
 
   const statRows: [string, number][] = [
     ["Gösterilme", stats.shown],
@@ -125,6 +155,17 @@ export function QuestionDetailView({ detail }: { detail: QuestionDetail }) {
           <p className="text-sm text-muted">Bu soruya şikâyet yok.</p>
         ) : (
           <ul className="flex flex-col gap-xs">{reports.map(renderReportItem)}</ul>
+        )}
+      </section>
+
+      <section aria-labelledby="revisions-heading" className="flex flex-col gap-sm">
+        <h2 id="revisions-heading" className="text-xl font-bold">
+          Değişiklik geçmişi
+        </h2>
+        {revisions.length === 0 ? (
+          <p className="text-sm text-muted">Bu soruda henüz değişiklik yok.</p>
+        ) : (
+          <ul className="flex flex-col gap-xs">{revisions.map(renderRevision)}</ul>
         )}
       </section>
     </div>
