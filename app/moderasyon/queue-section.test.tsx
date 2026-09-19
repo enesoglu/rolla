@@ -51,6 +51,14 @@ describe("QueueSection", () => {
     expect(text).toContain("0.75");
   });
 
+  it("links each question to its detail screen", () => {
+    const tree = QueueSection({ groups: [group] });
+
+    const detailLinks = findAll(tree, (el) => el.props.href === "/moderasyon/soru/5");
+    expect(detailLinks).toHaveLength(1);
+    expect(textOf(detailLinks[0])).toBe("Soruyu incele");
+  });
+
   it("says so when there is nothing to review", () => {
     expect(textOf(QueueSection({ groups: [] }))).toContain("Bekleyen şikâyet yok.");
   });

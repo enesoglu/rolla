@@ -144,6 +144,23 @@ export async function createReport(
 
 export type SessionEntry = { questionId: number; letter: string };
 
+/**
+ * One player's wrong answer to a question, as the game leaves it: a finished
+ * `game_answers` row with the raw text the player typed.
+ */
+export async function createWrongAnswer(
+  questionId: number,
+  letter: string,
+  submittedAnswer: string,
+): Promise<void> {
+  const userId = await createUser();
+  const sessionId = await createSession(userId, [{ questionId, letter }]);
+  await db
+    .update(gameAnswers)
+    .set({ outcome: "wrong", submittedAnswer })
+    .where(eq(gameAnswers.sessionId, sessionId));
+}
+
 /** Oyun başında olduğu gibi: her soru için önceden yazılmış `unanswered` satırı. */
 export async function createSession(userId: string, entries: SessionEntry[]): Promise<number> {
   const [s] = await db.insert(gameSessions).values({ userId }).returning({ id: gameSessions.id });

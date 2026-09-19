@@ -1,9 +1,30 @@
-import { reportType, type reportStatus } from "../db/schema";
+import {
+  reportStatus,
+  reportType,
+  type answerOrigin,
+  type questionStatus,
+} from "../db/schema";
 
 export type ReportType = (typeof reportType.enumValues)[number];
 export type ReportStatus = (typeof reportStatus.enumValues)[number];
+export type QuestionStatus = (typeof questionStatus.enumValues)[number];
+export type AnswerOrigin = (typeof answerOrigin.enumValues)[number];
 
 export const REPORT_TYPES: readonly ReportType[] = reportType.enumValues;
+export const REPORT_STATUSES: readonly ReportStatus[] = reportStatus.enumValues;
+
+/** Largest value of a Postgres `integer` key; a bigger id would make the query fail. */
+const MAX_ROW_ID = 2_147_483_647;
+
+/**
+ * A row id taken from a URL segment: digits only, at least 1, and within the
+ * integer range of the column. Anything else is not an id.
+ */
+export function parseRowId(value: string): number | null {
+  if (!/^[1-9]\d*$/.test(value)) return null;
+  const id = Number(value);
+  return id <= MAX_ROW_ID ? id : null;
+}
 
 /**
  * The `?tur=` filter of the queue. Anything that is not exactly one known

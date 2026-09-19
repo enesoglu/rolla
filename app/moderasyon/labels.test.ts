@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { reportType } from "../../db/schema";
-import { formatDateTime, formatLetter, REPORT_TYPE_LABELS } from "./labels";
+import { answerOrigin, questionStatus, reportStatus, reportType } from "../../db/schema";
+import {
+  ANSWER_ORIGIN_LABELS,
+  formatDateTime,
+  formatLetter,
+  QUESTION_STATUS_LABELS,
+  REPORT_STATUS_LABELS,
+  REPORT_TYPE_LABELS,
+} from "./labels";
 
 describe("formatLetter", () => {
   it("uppercases with Turkish rules: i becomes İ, not I", () => {
@@ -14,6 +21,16 @@ describe("formatLetter", () => {
 describe("REPORT_TYPE_LABELS", () => {
   it("has a label for every report type in the schema", () => {
     expect(Object.keys(REPORT_TYPE_LABELS).sort()).toEqual([...reportType.enumValues].sort());
+  });
+});
+
+describe("status and origin labels", () => {
+  it("have a label for every value in the schema", () => {
+    const keys = (labels: object) => Object.keys(labels).sort();
+
+    expect(keys(REPORT_STATUS_LABELS)).toEqual([...reportStatus.enumValues].sort());
+    expect(keys(QUESTION_STATUS_LABELS)).toEqual([...questionStatus.enumValues].sort());
+    expect(keys(ANSWER_ORIGIN_LABELS)).toEqual([...answerOrigin.enumValues].sort());
   });
 });
 
