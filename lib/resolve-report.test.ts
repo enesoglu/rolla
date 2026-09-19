@@ -28,6 +28,7 @@ import {
   warmPool,
 } from "../tests/support/db-fixtures";
 import { db } from "./db";
+import { PULL_VINDICATES } from "./report-credit";
 import {
   addAnswerFromReport,
   claimReport,
@@ -244,8 +245,9 @@ describe("creditReporters", () => {
     return row;
   }
 
+  /** One credit per id, all with the same outcome. */
   const credit = (ids: string[], accurate: boolean) =>
-    db.transaction((tx) => creditReporters(tx, ids, accurate));
+    db.transaction((tx) => creditReporters(tx, ids.map((userId) => ({ userId, accurate }))));
 
   it("counts an accurate report as resolved and accurate", async () => {
     const user = await createUser();
@@ -291,6 +293,51 @@ describe("creditReporters", () => {
     expect(await countersOf(bystander)).toMatchObject({ resolved: 0, accurate: 0 });
   });
 
+  it("credits each report by its own outcome, in one call: one accurate and one not for the same reporter", async () => {
+    const user = await createUser();
+    const other = await createUser();
+
+    await db.transaction((tx) =>
+      creditReporters(tx, [
+        { userId: user, accurate: true },
+        { userId: user, accurate: false },
+        { userId: other, accurate: false },
+      ]),
+    );
+
+    expect(await countersOf(user)).toMatchObject({ resolved: 2, accurate: 1 });
+    expect(await countersOf(other)).toMatchObject({ resolved: 1, accurate: 0 });
+  });
+
+  it("does not deadlock when transactions credit the same reporters with different outcomes in different orders", async () => {
+    const [a, b, c] = [await createUser(), await createUser(), await createUser()];
+
+    await Promise.all(
+      Array.from({ length: 12 }, (_, i) =>
+        db.transaction((tx) =>
+          creditReporters(
+            tx,
+            i % 2
+              ? [
+                  { userId: c, accurate: true },
+                  { userId: a, accurate: false },
+                  { userId: b, accurate: true },
+                ]
+              : [
+                  { userId: a, accurate: true },
+                  { userId: b, accurate: false },
+                  { userId: c, accurate: false },
+                ],
+          ),
+        ),
+      ),
+    );
+
+    expect(await countersOf(a)).toMatchObject({ resolved: 12, accurate: 6 });
+    expect(await countersOf(b)).toMatchObject({ resolved: 12, accurate: 6 });
+    expect(await countersOf(c)).toMatchObject({ resolved: 12, accurate: 6 });
+  });
+
   it("does nothing for an empty list", async () => {
     const user = await createUser();
 
@@ -320,7 +367,7 @@ describe("creditReporters", () => {
 
     await expect(
       db.transaction(async (tx) => {
-        await creditReporters(tx, [user], true);
+        await creditReporters(tx, [{ userId: user, accurate: true }]);
         throw new Error("later failure");
       }),
     ).rejects.toThrow("later failure");
@@ -508,7 +555,7 @@ describe("pullQuestion", () => {
     expect(revisions[0].sourceReportIds).toEqual(all);
   });
 
-  it("credits every closed report's reporter as resolved and accurate", async () => {
+  it("credits the report the pull started from by its type, and counts the others it closed as resolved only", async () => {
     const q = await createQuestion("z");
     const a = await createReport({ questionId: q, type: "bad_clue" });
     const b = await createReport({ questionId: q, type: "wrong_answer" });
@@ -516,7 +563,7 @@ describe("pullQuestion", () => {
     await pullQuestion({ reportId: a.reportId, moderatorId: await createUser(), target: "quarantined" });
 
     expect(await reporterCounters(a.userId)).toEqual({ resolved: 1, accurate: 1 });
-    expect(await reporterCounters(b.userId)).toEqual({ resolved: 1, accurate: 1 });
+    expect(await reporterCounters(b.userId)).toEqual({ resolved: 1, accurate: 0 });
   });
 
   it("credits a reporter once per report when they filed two on the question", async () => {
@@ -526,7 +573,8 @@ describe("pullQuestion", () => {
 
     await pullQuestion({ reportId: first.reportId, moderatorId: await createUser(), target: "retired" });
 
-    expect(await reporterCounters(first.userId)).toEqual({ resolved: 2, accurate: 2 });
+    // Both reports resolved; only the one the pull started from is borne out.
+    expect(await reporterCounters(first.userId)).toEqual({ resolved: 2, accurate: 1 });
   });
 
   it("leaves reports that were already settled, and other questions' reports, alone", async () => {
@@ -589,7 +637,7 @@ describe("pullQuestion", () => {
   it("counts a double submission once: one revision, counters raised once", async () => {
     const q = await createQuestion("z");
     const moderator = await createUser();
-    const { reportId, userId } = await createReport({ questionId: q });
+    const { reportId, userId } = await createReport({ questionId: q, type: "bad_clue" });
 
     const first = await pullQuestion({ reportId, moderatorId: moderator, target: "quarantined" });
     const second = await pullQuestion({ reportId, moderatorId: moderator, target: "quarantined" });
@@ -603,7 +651,7 @@ describe("pullQuestion", () => {
   it("counts simultaneous submissions from the same report once", async () => {
     const q = await createQuestion("z");
     const moderator = await createUser();
-    const { reportId, userId } = await createReport({ questionId: q });
+    const { reportId, userId } = await createReport({ questionId: q, type: "bad_clue" });
 
     const results = await Promise.all(
       Array.from({ length: 8 }, () =>
@@ -635,8 +683,16 @@ describe("pullQuestion", () => {
     expect(results.filter((r) => r.status === "resolved")).toHaveLength(1);
     expect(results.filter((r) => r.status === "already_resolved")).toHaveLength(8);
     expect(await revisionsOf(q)).toHaveLength(1);
-    for (const { userId } of reports) {
-      expect(await reporterCounters(userId)).toEqual({ resolved: 1, accurate: 1 });
+    // Every reporter is resolved exactly once. Only the report the winning pull started from is
+    // credited as accurate (and only if pulling bears out its type), so who wins decides which.
+    const winner = reports[results.findIndex((r) => r.status === "resolved") % 3];
+    for (const report of reports) {
+      const types = ["bad_clue", "wrong_answer", "alt_answer_valid"] as const;
+      const type = types[reports.indexOf(report)];
+      expect(await reporterCounters(report.userId)).toEqual({
+        resolved: 1,
+        accurate: report === winner && PULL_VINDICATES[type] ? 1 : 0,
+      });
     }
   });
 
@@ -657,10 +713,9 @@ describe("pullQuestion", () => {
       expect(pull.status).toBe("resolved");
       const siblingRow = await rowOf(sibling.reportId);
       expect(["applied", "rejected"]).toContain(siblingRow.status);
-      expect(await reporterCounters(sibling.userId)).toEqual({
-        resolved: 1,
-        accurate: siblingRow.status === "applied" ? 1 : 0,
-      });
+      // Closed by the pull or rejected, the sibling is resolved once and is not the report the pull
+      // started from, so it is not credited as accurate either way.
+      expect(await reporterCounters(sibling.userId)).toEqual({ resolved: 1, accurate: 0 });
       expect(reject.status).toBe(siblingRow.status === "rejected" ? "resolved" : "already_resolved");
       const applied = [pulled.reportId, ...(siblingRow.status === "applied" ? [sibling.reportId] : [])];
       expect((await revisionsOf(q))[0].sourceReportIds).toEqual(applied.sort((a, b) => a - b));
@@ -1024,8 +1079,14 @@ describe("addAnswerFromReport — double submission and races", () => {
         const status = await statusOf(reportId);
         expect(["applied", "pending"]).toContain(status);
         if (status === "applied") applied.push(reportId);
+
+        // The added answer bears out its own report; a pull that closed it as a sibling does not.
+        const boreOut =
+          reportId === pulling.reportId || added.status === "resolved";
         expect(await reporterCounters(userId)).toEqual(
-          status === "applied" ? { resolved: 1, accurate: 1 } : { resolved: 0, accurate: 0 },
+          status === "pending"
+            ? { resolved: 0, accurate: 0 }
+            : { resolved: 1, accurate: boreOut ? 1 : 0 },
         );
       }
       const named = (await revisionsOf(q)).flatMap((r) => r.sourceReportIds).sort((a, b) => a - b);
@@ -1229,5 +1290,86 @@ describe("pullQuestion — the confirmed number of reports", () => {
         expect(await statusOf(reports[1].reportId)).toBe("pending");
       }
     }
+  });
+});
+
+describe("pullQuestion — the report it starts from is credited by its type", () => {
+  const VINDICATED = ["bad_clue", "wrong_answer", "inappropriate"] as const;
+
+  it.each(VINDICATED)("%s: applied, resolved and accurate", async (type) => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const { reportId, userId } = await createReport({ questionId: q, type });
+
+    const result = await pullQuestion({ reportId, moderatorId: moderator, target: "quarantined" });
+
+    expect(result.status).toBe("resolved");
+    const row = await rowOf(reportId);
+    expect(row.status).toBe("applied");
+    expect(row.resolvedByUserId).toBe(moderator);
+    expect(row.resolvedAt).not.toBeNull();
+    expect(await reporterCounters(userId)).toEqual({ resolved: 1, accurate: 1 });
+  });
+
+  it("alt_answer_valid: still applied and resolved, but not accurate — pulling the question does not bear out 'my answer was valid too'", async () => {
+    const q = await createQuestion("z");
+    const moderator = await createUser();
+    const { reportId, userId } = await createReport({ questionId: q, type: "alt_answer_valid" });
+
+    const result = await pullQuestion({ reportId, moderatorId: moderator, target: "quarantined" });
+
+    expect(result.status).toBe("resolved");
+    const row = await rowOf(reportId);
+    expect(row.status).toBe("applied");
+    expect(row.resolvedByUserId).toBe(moderator);
+    expect(row.resolvedAt).not.toBeNull();
+    expect(await reporterCounters(userId)).toEqual({ resolved: 1, accurate: 0 });
+  });
+
+  it("does not depend on which report the moderator clicked, only on that report's type", async () => {
+    const q = await createQuestion("z");
+    const alt = await createReport({ questionId: q, type: "alt_answer_valid" });
+    const clue = await createReport({ questionId: q, type: "bad_clue" });
+
+    // Started from the alt_answer_valid report: it is not credited, even though it was the trigger.
+    await pullQuestion({ reportId: alt.reportId, moderatorId: await createUser(), target: "quarantined" });
+
+    expect(await reporterCounters(alt.userId)).toEqual({ resolved: 1, accurate: 0 });
+    // (The report it closed alongside is checked in the next commit.)
+    expect((await reporterCounters(clue.userId)).resolved).toBe(1);
+  });
+
+  it("counts the trigger's reporter once for the trigger, however many other reports they filed", async () => {
+    const q = await createQuestion("z");
+    const trigger = await createReport({ questionId: q, type: "wrong_answer" });
+    await createReport({ questionId: q, userId: trigger.userId, type: "alt_answer_valid" });
+
+    await pullQuestion({ reportId: trigger.reportId, moderatorId: await createUser(), target: "retired" });
+
+    // Two reports resolved; the one that started the pull is borne out; the other is not the trigger.
+    expect(await reporterCounters(trigger.userId)).toEqual({ resolved: 2, accurate: 1 });
+  });
+
+  it("does not credit anything to the reporter of a pull that resolves nothing", async () => {
+    const q = await createQuestion("z");
+    await db.update(questions).set({ status: "retired" }).where(eq(questions.id, q));
+    const { reportId, userId } = await createReport({ questionId: q, type: "bad_clue" });
+
+    const result = await pullQuestion({ reportId, moderatorId: await createUser(), target: "retired" });
+
+    expect(result.status).toBe("already_in_status");
+    expect(await reporterCounters(userId)).toEqual({ resolved: 0, accurate: 0 });
+  });
+
+  it("does not change what Reject and Add answer credit", async () => {
+    const q = await createQuestion("z");
+    const rejected = await createReport({ questionId: q, type: "bad_clue" });
+    const added = await createReport({ questionId: q, type: "alt_answer_valid", userTypedAnswer: "bahar" });
+
+    await rejectReport({ reportId: rejected.reportId, moderatorId: await createUser() });
+    await addAnswerFromReport({ reportId: added.reportId, moderatorId: await createUser(), source: { kind: "typed" } });
+
+    expect(await reporterCounters(rejected.userId)).toEqual({ resolved: 1, accurate: 0 });
+    expect(await reporterCounters(added.userId)).toEqual({ resolved: 1, accurate: 1 });
   });
 });

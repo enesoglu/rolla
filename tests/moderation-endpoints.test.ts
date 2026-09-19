@@ -64,7 +64,10 @@ const ENDPOINTS: Endpoint[] = [
     handler: pull,
     body: () => ({ status: "quarantined" }),
     succeeds: { status: "resolved" },
-    accurate: 1,
+    // The fixture's report is alt_answer_valid, which pulling a question does not bear out
+    // (lib/report-credit.ts): resolved, but not accurate. The credit rule is tested by type in
+    // lib/resolve-report.test.ts.
+    accurate: 0,
     revisions: 1,
   },
   {

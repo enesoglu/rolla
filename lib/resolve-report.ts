@@ -29,6 +29,7 @@ import { db } from "./db";
 import type { DbExecutor } from "./db-executor";
 import type { QuestionStatus, ReportType } from "./moderation-types";
 import { findRawForms } from "./raw-answer-forms";
+import { PULL_VINDICATES } from "./report-credit";
 
 /** The status a resolution moves a report to. */
 export type ResolutionStatus = "applied" | "rejected";
@@ -123,38 +124,46 @@ export async function explainMissedClaim(
 
 /**
  * Credits the reporters of reports that were just resolved: `reports_resolved`
- * goes up for each report, and `reports_accurate` too when the outcome vindicates
- * the report (`accurate`). The trust score itself is not touched: the pilot does
- * not use it, but these counters must accumulate from day one, because they
- * cannot be reconstructed afterwards.
+ * goes up for each report, and `reports_accurate` too for the ones the outcome
+ * bore out (`accurate`; see lib/report-credit.ts for what that means). The trust
+ * score itself is not touched: the pilot does not use it, but these counters
+ * must accumulate from day one, because they cannot be reconstructed afterwards.
  *
  * Call it only after a claim returned the report(s): that is what makes a
  * double click count once. The counters move by SQL increments, never by
  * read-then-write, so simultaneous resolutions cannot lose an update.
  *
- * `reporterIds` has one entry per resolved report (a reporter with two reports
- * on the same question appears twice and gets credit for both).
+ * `credits` has one entry per resolved report, each saying whether THAT report
+ * was borne out. It takes them all in one call, and updates the reporters in one
+ * fixed order: two transactions that credit overlapping reporters then take the
+ * row locks in the same order and cannot deadlock. (Two calls, one for the
+ * accurate reports and one for the rest, would each be ordered but not together.)
+ * A reporter with several reports on the question gets credit for each.
  */
+export type ReportCredit = { userId: string; accurate: boolean };
+
 export async function creditReporters(
   executor: DbExecutor,
-  reporterIds: readonly string[],
-  accurate: boolean,
+  credits: readonly ReportCredit[],
 ): Promise<void> {
-  const reportsPerReporter = new Map<string, number>();
-  for (const id of reporterIds) {
-    reportsPerReporter.set(id, (reportsPerReporter.get(id) ?? 0) + 1);
+  const perReporter = new Map<string, { resolved: number; accurate: number }>();
+  for (const { userId, accurate } of credits) {
+    const total = perReporter.get(userId) ?? { resolved: 0, accurate: 0 };
+    total.resolved += 1;
+    if (accurate) total.accurate += 1;
+    perReporter.set(userId, total);
   }
 
-  // Always in the same order: two transactions that credit overlapping
-  // reporters then take the row locks in the same order and cannot deadlock.
-  const ordered = [...reportsPerReporter].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const ordered = [...perReporter].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 
-  for (const [userId, reports] of ordered) {
+  for (const [userId, total] of ordered) {
     await executor
       .update(users)
       .set({
-        reportsResolved: sql`${users.reportsResolved} + ${reports}`,
-        ...(accurate ? { reportsAccurate: sql`${users.reportsAccurate} + ${reports}` } : {}),
+        reportsResolved: sql`${users.reportsResolved} + ${total.resolved}`,
+        ...(total.accurate > 0
+          ? { reportsAccurate: sql`${users.reportsAccurate} + ${total.accurate}` }
+          : {}),
       })
       .where(eq(users.id, userId));
   }
@@ -179,7 +188,7 @@ export async function rejectReport(input: {
     const claimed = await claimReport(tx, input.reportId, "rejected", input.moderatorId);
     if (!claimed) return explainMissedClaim(tx, input.reportId);
 
-    await creditReporters(tx, [claimed.userId], false);
+    await creditReporters(tx, [{ userId: claimed.userId, accurate: false }]);
     return { status: "resolved" };
   });
 }
@@ -201,9 +210,11 @@ export type PullResult =
 /**
  * Pulls a question out of play (`quarantined` or `retired`) because of a
  * report. One revision records the change, and ALL of the question's pending
- * reports are closed with it as applied, each reporter credited as accurate: a
- * question that is withdrawn while three reports still sit under it would
- * leave the queue clogged.
+ * reports are closed with it as applied: a question that is withdrawn while
+ * three reports still sit under it would leave the queue clogged. Every closed
+ * report counts as resolved for its reporter; whether it also counts as
+ * accurate is decided by its type (lib/report-credit.ts), not by which report
+ * the pull started from.
  *
  * If the question is already in the requested status there is nothing to
  * record, so nothing is resolved: the report stays pending and the moderator
@@ -274,11 +285,12 @@ export async function pullQuestion(input: {
       })
       .returning({ id: questionRevisions.id });
 
-    await creditReporters(
-      tx,
-      closed.map((r) => r.userId),
-      true,
-    );
+    // The report the pull started from is credited by its own type. The others it
+    // closed count as resolved only, for now.
+    await creditReporters(tx, [
+      { userId: claimed.userId, accurate: PULL_VINDICATES[claimed.type] },
+      ...siblings.map((s) => ({ userId: s.userId, accurate: false })),
+    ]);
 
     return {
       status: "resolved",
@@ -393,7 +405,7 @@ export async function addAnswerFromReport(input: {
 
     await tx.update(acceptedAnswers).set({ revisionId: revision.id }).where(eq(acceptedAnswers.id, added.id));
 
-    await creditReporters(tx, [claimed.userId], true);
+    await creditReporters(tx, [{ userId: claimed.userId, accurate: true }]);
 
     return { status: "resolved", answerId: added.id, answerText, revisionId: revision.id };
   });
