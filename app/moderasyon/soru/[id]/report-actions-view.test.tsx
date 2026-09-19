@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createResolveFlow, type ResolveFlowState } from "../../../../lib/resolve-flow";
 import type { SubmitResolveResult } from "../../../../lib/submit-resolve";
 import { buttonLabelled, byTag, findAll, findOne, handler, textOf } from "../../../../tests/support/element-tree";
-import { pullConfirmation } from "../../confirmations";
+import { addAnswerConfirmation, pullConfirmation } from "../../confirmations";
 import { ReportActionsView, type ReportActionsViewProps } from "./report-actions-view";
 
 const IDLE: ResolveFlowState = { busy: false, confirming: null, lastResult: null };
@@ -53,6 +53,61 @@ describe("ReportActionsView — the pull buttons ask first", () => {
 
       expect(flow.ask).toHaveBeenCalledWith(expect.objectContaining({ closeCount: pendingCount }));
     }
+  });
+});
+
+describe("ReportActionsView — adding an answer asks first", () => {
+  it("asks to confirm the typed answer when its button is clicked, and does not run anything", () => {
+    const { flow, tree } = setup({ typedAnswer: "bahar" });
+
+    click(tree, "“bahar” (oyuncunun yazdığı)");
+
+    expect(flow.ask).toHaveBeenCalledWith({
+      kind: "add-answer",
+      source: { source: "typed" },
+      text: "bahar",
+    });
+    expect(flow.run).not.toHaveBeenCalled();
+  });
+
+  it("asks to confirm a rejected answer when its button is clicked, with the spelling it will store", () => {
+    const { flow, tree } = setup({
+      typedAnswer: null,
+      rejectedAnswers: [{ normalizedAnswer: "cekic", displayText: "Çekiç", count: 8 }],
+    });
+
+    click(tree, "“Çekiç” (8 kez reddedildi)");
+
+    expect(flow.ask).toHaveBeenCalledWith({
+      kind: "add-answer",
+      source: { source: "rejected", normalizedAnswer: "cekic" },
+      text: "Çekiç",
+    });
+    expect(flow.run).not.toHaveBeenCalled();
+  });
+
+  it("shows the typed answer as the server will store it: trimmed, nothing else changed", () => {
+    const { flow, tree } = setup({ typedAnswer: "  Zeytin  Yağı " });
+
+    click(tree, "“  Zeytin  Yağı ” (oyuncunun yazdığı)");
+
+    expect(flow.ask).toHaveBeenCalledWith(expect.objectContaining({ text: "Zeytin  Yağı" }));
+  });
+
+  it("asks about one answer at a time: each button carries its own", () => {
+    const { flow, tree } = setup({
+      typedAnswer: "bahar",
+      rejectedAnswers: [
+        { normalizedAnswer: "yaz", displayText: "Yaz", count: 12 },
+        { normalizedAnswer: "kis", displayText: "kis", count: 6 },
+      ],
+    });
+
+    click(tree, "“kis” (6 kez reddedildi)");
+    click(tree, "“Yaz” (12 kez reddedildi)");
+
+    expect(flow.ask).toHaveBeenNthCalledWith(1, expect.objectContaining({ text: "kis" }));
+    expect(flow.ask).toHaveBeenNthCalledWith(2, expect.objectContaining({ text: "Yaz" }));
   });
 });
 
@@ -112,6 +167,55 @@ describe("ReportActionsView — the confirmation panel", () => {
     const { tree } = setup({ state: { busy: true, confirming, lastResult: null } });
 
     expect(findOne(tree, buttonLabelled("Onayla")).props["aria-disabled"]).toBe(true);
+  });
+});
+
+describe("ReportActionsView — the add-answer confirmation panel", () => {
+  const confirming = {
+    kind: "add-answer",
+    source: { source: "rejected", normalizedAnswer: "cekic" },
+    text: "Çekiç",
+  } as const;
+
+  const panelOf = (tree: ReturnType<typeof ReportActionsView>) =>
+    findAll(tree, (el) => el.props["aria-label"] === "Onay")[0];
+
+  it("shows exactly the text that will be written, on its own", () => {
+    const { tree } = setup({ state: { ...IDLE, confirming } });
+
+    const [exact] = findAll(panelOf(tree), byTag("code"));
+
+    expect(textOf(exact)).toBe("Çekiç");
+    expect(textOf(panelOf(tree))).toContain(addAnswerConfirmation());
+  });
+
+  it("keeps the whitespace of the text: nothing is collapsed or trimmed for show", () => {
+    const { tree } = setup({
+      state: { ...IDLE, confirming: { ...confirming, text: "Zeytin  Yağı" } },
+    });
+
+    const [exact] = findAll(panelOf(tree), byTag("code"));
+
+    expect(textOf(exact)).toBe("Zeytin  Yağı");
+    expect(String(exact.props.className)).toContain("whitespace-pre-wrap");
+  });
+
+  it("does not talk about pulling a question or closing reports", () => {
+    const { tree } = setup({ state: { ...IDLE, confirming } });
+
+    expect(textOf(panelOf(tree))).not.toContain("kapanacak");
+    expect(textOf(panelOf(tree))).not.toContain("durumuna");
+  });
+
+  it("confirms through Onayla and cancels through Vazgeç, like a pull", () => {
+    const { flow, tree } = setup({ state: { ...IDLE, confirming } });
+
+    click(tree, "Onayla");
+    click(tree, "Vazgeç");
+
+    expect(flow.confirm).toHaveBeenCalledTimes(1);
+    expect(flow.cancel).toHaveBeenCalledTimes(1);
+    expect(flow.run).not.toHaveBeenCalled();
   });
 });
 
@@ -203,6 +307,35 @@ describe("ReportActionsView with the real flow — nothing is sent until Onayla 
     click(render(), "Onayla");
 
     expect(findAll(render(), buttonLabelled("Onayla"))).toEqual([]);
+  });
+
+  it("clicking an answer button sends nothing and shows the text; Onayla then sends the source once", async () => {
+    const submit = vi.fn(async () => PULLED);
+    let state: ResolveFlowState = IDLE;
+    const flow = createResolveFlow({ submit }, (next) => {
+      state = next;
+    });
+    const render = () =>
+      ReportActionsView({
+        state,
+        flow,
+        question: { letter: "i", clue: "Soğuk mevsim" },
+        pendingCount: 2,
+        typedAnswer: null,
+        rejectedAnswers: [{ normalizedAnswer: "cekic", displayText: "Çekiç", count: 8 }],
+      });
+
+    click(render(), "“Çekiç” (8 kez reddedildi)");
+    expect(submit).not.toHaveBeenCalled();
+    expect(textOf(findAll(render(), byTag("code"))[0])).toBe("Çekiç");
+
+    const panel = render();
+    click(panel, "Onayla");
+    click(panel, "Onayla");
+    await Promise.resolve();
+
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledWith("add-answer", { source: "rejected", normalizedAnswer: "cekic" });
   });
 
   it("clicking Vazgeç sends nothing, ever, and the panel goes away", async () => {

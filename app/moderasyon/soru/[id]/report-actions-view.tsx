@@ -1,7 +1,7 @@
 import type { DetailRejectedAnswer } from "../../../../lib/moderation-question";
 import type { ResolveFlow, ResolveFlowState } from "../../../../lib/resolve-flow";
 import { TOUCH_TARGET_CLASS } from "../../../play/touch-target";
-import { pullConfirmation } from "../../confirmations";
+import { addAnswerConfirmation, pullConfirmation } from "../../confirmations";
 import { resolveMessage } from "../../resolve-messages";
 
 const BUTTON_CLASS = `${TOUCH_TARGET_CLASS} inline-flex items-center rounded-md border px-md text-sm aria-disabled:opacity-50`;
@@ -49,7 +49,14 @@ export function ReportActionsView({
               <button
                 type="button"
                 aria-disabled={state.busy}
-                onClick={() => flow.run("add-answer", { source: "typed" })}
+                onClick={() =>
+                  flow.ask({
+                    kind: "add-answer",
+                    source: { source: "typed" },
+                    // The server stores the trimmed text; this is what it will store.
+                    text: typedAnswer.trim(),
+                  })
+                }
                 className={`${BUTTON_CLASS} border-success text-success`}
               >
                 “{typedAnswer}” (oyuncunun yazdığı)
@@ -62,9 +69,10 @@ export function ReportActionsView({
                 type="button"
                 aria-disabled={state.busy}
                 onClick={() =>
-                  flow.run("add-answer", {
-                    source: "rejected",
-                    normalizedAnswer: rejected.normalizedAnswer,
+                  flow.ask({
+                    kind: "add-answer",
+                    source: { source: "rejected", normalizedAnswer: rejected.normalizedAnswer },
+                    text: rejected.displayText,
                   })
                 }
                 className={`${BUTTON_CLASS} border-success text-success`}
@@ -115,14 +123,24 @@ export function ReportActionsView({
           aria-label="Onay"
           className="flex flex-col gap-sm rounded-md border border-danger bg-background p-sm text-sm"
         >
-          <p>
-            {pullConfirmation({
-              letter: question.letter,
-              clue: question.clue,
-              target: confirming.target,
-              closeCount: confirming.closeCount,
-            })}
-          </p>
+          {confirming.kind === "pull" ? (
+            <p>
+              {pullConfirmation({
+                letter: question.letter,
+                clue: question.clue,
+                target: confirming.target,
+                closeCount: confirming.closeCount,
+              })}
+            </p>
+          ) : (
+            <>
+              <p>{addAnswerConfirmation()}</p>
+              {/* Whitespace is kept as it will be stored: nothing is collapsed or trimmed for show. */}
+              <code className="whitespace-pre-wrap break-words rounded-sm border border-border bg-surface p-sm text-base">
+                {confirming.text}
+              </code>
+            </>
+          )}
           <div className="flex flex-wrap gap-sm">
             <button
               type="button"

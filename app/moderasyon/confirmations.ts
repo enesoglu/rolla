@@ -24,3 +24,15 @@ export function pullConfirmation(input: {
     `çekilecek ve ${closeCount} bekleyen şikâyet kapanacak. Bu işlem şimdilik geri alınamaz.`
   );
 }
+
+/**
+ * Adding an answer. The text that will be stored is shown next to this sentence,
+ * on its own, exactly as it will be written (see the panel): it will appear in
+ * the list of accepted answers afterwards, so the moderator reads it first.
+ */
+export function addAnswerConfirmation(): string {
+  return (
+    "Kabul edilen cevaplar listesine tam olarak şu metin yazılacak ve bu şikâyet sonuçlanacak. " +
+    "Bu işlem şimdilik geri alınamaz."
+  );
+}

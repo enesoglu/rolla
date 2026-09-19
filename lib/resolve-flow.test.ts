@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createResolveFlow, type Confirmation, type ResolveFlowState } from "./resolve-flow";
+import {
+  createResolveFlow,
+  type AddAnswerBody,
+  type Confirmation,
+  type ResolveFlowState,
+} from "./resolve-flow";
 import type { SubmitResolveResult } from "./submit-resolve";
 
 const PULLED: SubmitResolveResult = {
@@ -8,10 +13,18 @@ const PULLED: SubmitResolveResult = {
   response: { status: "resolved", closedReportIds: [1, 2, 3] },
 };
 
-const pull = (closeCount = 3, target: Confirmation["target"] = "quarantined"): Confirmation => ({
+type PullConfirmation = Extract<Confirmation, { kind: "pull" }>;
+
+const pull = (closeCount = 3, target: PullConfirmation["target"] = "quarantined"): Confirmation => ({
   kind: "pull",
   target,
   closeCount,
+});
+
+const addAnswer = (source: AddAnswerBody = { source: "typed" }, text = "Çekiç"): Confirmation => ({
+  kind: "add-answer",
+  source,
+  text,
 });
 
 function deferred<T>() {
@@ -156,6 +169,70 @@ describe("createResolveFlow — confirming", () => {
     await sending;
 
     expect(states.at(-1)).toMatchObject({ busy: false, confirming: null, lastResult: PULLED });
+  });
+});
+
+describe("createResolveFlow — confirming an added answer", () => {
+  it("sends nothing when asked, and remembers the text that was shown", () => {
+    const { flow, submit } = setup();
+
+    flow.ask(addAnswer({ source: "typed" }, "  exactly this  "));
+
+    expect(submit).not.toHaveBeenCalled();
+    expect(flow.state.confirming).toEqual(addAnswer({ source: "typed" }, "  exactly this  "));
+  });
+
+  it("sends the typed source once confirmed, and only the source", async () => {
+    const { flow, submit } = setup();
+    flow.ask(addAnswer({ source: "typed" }, "Çekiç"));
+
+    await flow.confirm();
+
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledWith("add-answer", { source: "typed" });
+  });
+
+  it("sends the rejected source once confirmed, and only the source", async () => {
+    const { flow, submit } = setup();
+    flow.ask(addAnswer({ source: "rejected", normalizedAnswer: "cekic" }, "Çekiç"));
+
+    await flow.confirm();
+
+    expect(submit).toHaveBeenCalledWith("add-answer", { source: "rejected", normalizedAnswer: "cekic" });
+  });
+
+  it("does not send the count check with an added answer: only a pull carries one", async () => {
+    const { flow, submit } = setup();
+    flow.ask(addAnswer());
+
+    await flow.confirm();
+
+    expect(JSON.stringify(submit.mock.calls[0][1])).not.toContain("expectedCloseCount");
+  });
+
+  it("sends once when Confirm is clicked twice", async () => {
+    const gate = deferred<SubmitResolveResult>();
+    const { flow, submit } = setup(() => gate.promise);
+    flow.ask(addAnswer());
+
+    const first = flow.confirm();
+    const second = flow.confirm();
+    gate.resolve(PULLED);
+    await Promise.all([first, second]);
+
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a pull and an added answer replace each other while they wait, sending nothing", () => {
+    const { flow, submit } = setup();
+
+    flow.ask(pull());
+    flow.ask(addAnswer());
+    expect(flow.state.confirming?.kind).toBe("add-answer");
+    flow.ask(pull());
+    expect(flow.state.confirming?.kind).toBe("pull");
+
+    expect(submit).not.toHaveBeenCalled();
   });
 });
 

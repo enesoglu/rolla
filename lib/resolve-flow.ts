@@ -20,16 +20,30 @@ import type { PullTarget } from "./resolve-report";
 import { createSingleFlight } from "./single-flight";
 import type { ResolveAction, SubmitResolveResult } from "./submit-resolve";
 
+/** Where the answer to add comes from: the body of the add-answer request. */
+export type AddAnswerBody = { source: "typed" } | { source: "rejected"; normalizedAnswer: string };
+
 /** What the moderator is being asked to confirm. */
-export type Confirmation = {
-  kind: "pull";
-  target: PullTarget;
-  /**
-   * How many pending reports the moderator was told would close. It is sent
-   * with the request, so the server can refuse when the number has changed.
-   */
-  closeCount: number;
-};
+export type Confirmation =
+  | {
+      kind: "pull";
+      target: PullTarget;
+      /**
+       * How many pending reports the moderator was told would close. It is sent
+       * with the request, so the server can refuse when the number has changed.
+       */
+      closeCount: number;
+    }
+  | {
+      kind: "add-answer";
+      source: AddAnswerBody;
+      /**
+       * The text the moderator was shown: what will be written to the accepted
+       * answers. Only for showing: the request carries the source, and the server
+       * derives the stored text from it.
+       */
+      text: string;
+    };
 
 export type ResolveFlowState = {
   /** A request is in flight. */
@@ -56,10 +70,15 @@ export type ResolveFlow = {
 
 /** The request that confirming a confirmation sends. */
 function requestFor(confirmation: Confirmation): { action: ResolveAction; body: unknown } {
-  return {
-    action: "pull",
-    body: { status: confirmation.target, expectedCloseCount: confirmation.closeCount },
-  };
+  switch (confirmation.kind) {
+    case "pull":
+      return {
+        action: "pull",
+        body: { status: confirmation.target, expectedCloseCount: confirmation.closeCount },
+      };
+    case "add-answer":
+      return { action: "add-answer", body: confirmation.source };
+  }
 }
 
 export function createResolveFlow(
