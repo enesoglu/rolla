@@ -18,6 +18,7 @@ import { isMuted, playCorrect, playPass, playWrong, primeAudioContext, setMuted 
 import { submitAnswer, type AnswerOutcome } from "../../lib/submit-answer";
 import { submitFinish, type FinishResult } from "../../lib/submit-finish";
 import { GameScreen } from "./game-screen";
+import { ReportControls } from "./report-controls";
 
 type GameQuestion = { questionId: number; letter: string; clue: string };
 type QuestionInfo = { questionId: number; clue: string };
@@ -244,119 +245,4 @@ function outcomeLabelClass(outcome: AnswerKeyItem["outcome"]): string {
     case "unanswered":
       return `${base} text-muted`;
   }
-}
-
-type ReportType = "alt_answer_valid" | "bad_clue" | "wrong_answer" | "inappropriate";
-
-const REPORT_LABELS: Record<ReportType, string> = {
-  alt_answer_valid: "Yazdığım da doğruydu",
-  wrong_answer: "Kabul edilen cevap yanlış",
-  bad_clue: "Soru bozuk veya anlaşılmıyor",
-  inappropriate: "Uygunsuz içerik",
-};
-
-/** bad_clue ve inappropriate dışında not istemiyoruz; diğerinde yazacak bir şey yok. */
-const TYPES_WITH_NOTE: ReportType[] = ["bad_clue", "inappropriate"];
-
-function ReportControls({
-  sessionId,
-  item,
-}: {
-  sessionId: number;
-  item: AnswerKeyItem;
-}) {
-  const [open, setOpen] = useState(false);
-  const [type, setType] = useState<ReportType | null>(null);
-  const [note, setNote] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "done" | "error">("idle");
-
-  /**
-   * "Yazdığım da doğruydu" ancak gerçekten bir şey yazıp yanlış sayıldıysa
-   * anlamlı. Pas geçilen veya boş bırakılan soruda itiraz edecek cevap yok.
-   */
-  const canClaimAnswer = item.outcome === "wrong" && Boolean(item.submittedAnswer);
-  const options = (Object.keys(REPORT_LABELS) as ReportType[]).filter(
-    (t) => t !== "alt_answer_valid" || canClaimAnswer,
-  );
-
-  async function send() {
-    if (!type) return;
-    setState("sending");
-    const res = await fetch("/api/report", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        sessionId,
-        questionId: item.questionId,
-        type,
-        note: TYPES_WITH_NOTE.includes(type) ? note : undefined,
-      }),
-    });
-    setState(res.ok ? "done" : "error");
-  }
-
-  if (state === "done") {
-    return <p className="text-muted text-sm">Bildirildi, teşekkürler.</p>;
-  }
-
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="text-muted text-sm underline"
-      >
-        Bir sorun mu var?
-      </button>
-    );
-  }
-
-  return (
-    <div className="mt-sm flex flex-col gap-xs">
-      {options.map((t) => (
-        <label key={t} className="flex items-center gap-xs text-sm">
-          <input
-            type="radio"
-            name={`report-${item.questionId}`}
-            checked={type === t}
-            onChange={() => setType(t)}
-          />
-          {REPORT_LABELS[t]}
-        </label>
-      ))}
-
-      {type && TYPES_WITH_NOTE.includes(type) ? (
-        <textarea
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          maxLength={500}
-          rows={2}
-          placeholder="Kısaca ne sorunlu? (isteğe bağlı)"
-          className="rounded-md border border-border p-xs text-sm"
-        />
-      ) : null}
-
-      <div className="flex gap-xs">
-        <button
-          type="button"
-          disabled={!type || state === "sending"}
-          onClick={send}
-          className="rounded-md bg-accent px-sm py-xs text-sm text-accent-foreground disabled:opacity-40"
-        >
-          Gönder
-        </button>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="text-muted px-sm py-xs text-sm underline"
-        >
-          Vazgeç
-        </button>
-      </div>
-
-      {state === "error" ? (
-        <p className="text-danger text-sm">Gönderilemedi, tekrar dener misin?</p>
-      ) : null}
-    </div>
-  );
 }
