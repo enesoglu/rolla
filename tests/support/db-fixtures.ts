@@ -144,6 +144,31 @@ export async function createReport(
 
 export type SessionEntry = { questionId: number; letter: string };
 
+/** Writes the play counters of a fixture question (a row it did not have yet). */
+export async function setQuestionStats(
+  questionId: number,
+  stats: Partial<{
+    shown: number;
+    correct: number;
+    wrong: number;
+    passed: number;
+    instantPass: number;
+  }>,
+): Promise<void> {
+  await db.insert(questionStats).values({ questionId, ...stats });
+}
+
+/** A `rejected_answers` row for a fixture question; `answer` is normalized the way the game does. */
+export async function addRejectedAnswer(
+  questionId: number,
+  answer: string,
+  count: number,
+): Promise<void> {
+  await db
+    .insert(rejectedAnswers)
+    .values({ questionId, normalizedAnswer: normalizeAnswer(answer), count });
+}
+
 /**
  * One player's wrong answer to a question, as the game leaves it: a finished
  * `game_answers` row with the raw text the player typed.

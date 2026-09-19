@@ -7,15 +7,22 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { acceptedAnswers, questionRevisions, users } from "../db/schema";
 import { normalizeAnswer } from "../db/normalize";
 import {
+  addRejectedAnswer,
   cleanupFixtures,
   createQuestion,
   createReport,
   createUser,
+  createWrongAnswer,
   RIGHT,
+  setQuestionStats,
   warmPool,
 } from "../tests/support/db-fixtures";
 import { db } from "./db";
-import { countReportsByStatus, getQuestionDetail } from "./moderation-question";
+import {
+  countReportsByStatus,
+  DETAIL_TOP_REJECTED_LIMIT,
+  getQuestionDetail,
+} from "./moderation-question";
 
 beforeAll(warmPool);
 afterEach(cleanupFixtures);
@@ -169,5 +176,106 @@ describe("getQuestionDetail", () => {
     const detail = await getQuestionDetail(q);
 
     expect(detail?.revisions[0].appliedBy).toBe(`${moderator}@localhost`);
+  });
+});
+
+describe("getQuestionDetail — the totals belong to the one question asked for", () => {
+  /** Two questions with different data everywhere, so any leakage between them shows. */
+  async function twoQuestions() {
+    const mine = await createQuestion("z");
+    const other = await createQuestion("y");
+
+    await setQuestionStats(mine, { shown: 40, correct: 25, wrong: 9, passed: 6, instantPass: 3 });
+    await setQuestionStats(other, { shown: 7, correct: 1, wrong: 2, passed: 4, instantPass: 1 });
+
+    await addRejectedAnswer(mine, "yaz", 12);
+    await addRejectedAnswer(mine, "kis", 5);
+    await addRejectedAnswer(other, "sonbahar", 99);
+
+    await createReport({ questionId: mine, type: "bad_clue", status: "pending" });
+    await createReport({ questionId: mine, type: "wrong_answer", status: "pending" });
+    await createReport({ questionId: mine, type: "alt_answer_valid", status: "applied" });
+    await createReport({ questionId: mine, type: "inappropriate", status: "rejected" });
+    await createReport({ questionId: other, type: "bad_clue", status: "pending" });
+    await createReport({ questionId: other, type: "wrong_answer", status: "reverted" });
+
+    await db.insert(questionRevisions).values({ questionId: other, type: "status_changed", after: { status: "retired" } });
+
+    return { mine, other };
+  }
+
+  it("returns this question's play counters exactly", async () => {
+    const { mine, other } = await twoQuestions();
+
+    expect((await getQuestionDetail(mine))?.stats).toEqual({
+      shown: 40,
+      correct: 25,
+      wrong: 9,
+      passed: 6,
+      instantPass: 3,
+    });
+    expect((await getQuestionDetail(other))?.stats).toEqual({
+      shown: 7,
+      correct: 1,
+      wrong: 2,
+      passed: 4,
+      instantPass: 1,
+    });
+  });
+
+  it("returns only this question's rejected answers, most repeated first, with their counts", async () => {
+    const { mine } = await twoQuestions();
+
+    const detail = await getQuestionDetail(mine);
+
+    expect(detail?.topRejected.map((r) => [r.normalizedAnswer, r.count])).toEqual([
+      ["yaz", 12],
+      ["kis", 5],
+    ]);
+  });
+
+  it("returns only this question's reports and counts them by status", async () => {
+    const { mine } = await twoQuestions();
+
+    const detail = await getQuestionDetail(mine);
+
+    expect(detail?.reports).toHaveLength(4);
+    expect(detail?.reportCounts).toEqual({ pending: 2, applied: 1, rejected: 1, reverted: 0 });
+  });
+
+  it("returns no revisions of another question", async () => {
+    const { mine, other } = await twoQuestions();
+
+    expect((await getQuestionDetail(mine))?.revisions).toEqual([]);
+    expect((await getQuestionDetail(other))?.revisions).toHaveLength(1);
+  });
+
+  it("lists at most the configured number of rejected answers, keeping the most repeated", async () => {
+    const q = await createQuestion("z");
+    const total = DETAIL_TOP_REJECTED_LIMIT + 2;
+    for (let i = 1; i <= total; i++) {
+      await addRejectedAnswer(q, `wrong${String.fromCharCode(96 + i)}`, i);
+    }
+
+    const detail = await getQuestionDetail(q);
+
+    expect(detail?.topRejected).toHaveLength(DETAIL_TOP_REJECTED_LIMIT);
+    expect(detail?.topRejected.map((r) => r.count)).toEqual(
+      Array.from({ length: DETAIL_TOP_REJECTED_LIMIT }, (_, i) => total - i),
+    );
+  });
+
+  it("shows a rejected answer the way players typed it, and as stored when no raw form is known", async () => {
+    const q = await createQuestion("z");
+    await addRejectedAnswer(q, "Çekiç", 8);
+    await createWrongAnswer(q, "z", "Çekiç");
+    await addRejectedAnswer(q, "kurek", 3);
+
+    const detail = await getQuestionDetail(q);
+
+    expect(detail?.topRejected).toEqual([
+      { normalizedAnswer: "cekic", displayText: "Çekiç", count: 8 },
+      { normalizedAnswer: "kurek", displayText: "kurek", count: 3 },
+    ]);
   });
 });
