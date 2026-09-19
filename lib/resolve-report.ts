@@ -9,8 +9,12 @@
  * The `WHERE status = 'pending'` in the UPDATE is what decides. The second
  * request waits for the first one's row lock, re-checks the condition and
  * matches nothing. Same principle as lib/record-answer.ts.
+ *
+ * The claim also records when and by whom: `resolved_at` is the database's
+ * `now()`, like every other timestamp the game writes, so it never depends on
+ * the app server's clock.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { questionReports } from "../db/schema";
 import type { DbExecutor } from "./db-executor";
@@ -29,17 +33,19 @@ export type ClaimedReport = {
 };
 
 /**
- * Moves one report from `pending` to `status`. Returns the report when this
- * call did it, null when it did not (already resolved, or no such report).
+ * Moves one report from `pending` to `status` and stamps who resolved it and
+ * when. Returns the report when this call did it, null when it did not (already
+ * resolved, or no such report) — and then leaves the row exactly as it was.
  */
 export async function claimReport(
   executor: DbExecutor,
   reportId: number,
   status: ResolutionStatus,
+  resolverId: string,
 ): Promise<ClaimedReport | null> {
   const [claimed] = await executor
     .update(questionReports)
-    .set({ status })
+    .set({ status, resolvedAt: sql`now()`, resolvedByUserId: resolverId })
     .where(and(eq(questionReports.id, reportId), eq(questionReports.status, "pending")))
     .returning({
       id: questionReports.id,
