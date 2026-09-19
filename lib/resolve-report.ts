@@ -191,7 +191,12 @@ export type PullResult =
   | { status: "already_resolved" }
   | { status: "not_found" }
   /** The question is already in the requested status; nothing was resolved. */
-  | { status: "already_in_status"; currentStatus: QuestionStatus };
+  | { status: "already_in_status"; currentStatus: QuestionStatus }
+  /**
+   * The number of pending reports the moderator confirmed is not the number that
+   * would close; nothing was resolved. `closeCount` is the real number.
+   */
+  | { status: "close_count_changed"; closeCount: number };
 
 /**
  * Pulls a question out of play (`quarantined` or `retired`) because of a
@@ -209,13 +214,21 @@ export type PullResult =
  * lock instead of deadlocking on each other's report rows, and the second finds
  * its report already closed. NO KEY UPDATE does not block the foreign-key checks
  * of other actions that insert rows pointing at the question.
+ *
+ * `expectedCloseCount` is how many pending reports the moderator was told would
+ * close when they confirmed. That number is what the decision rests on ("3 close"
+ * and "1 closes" are different decisions), and the page they confirmed on can be
+ * out of date: a report may have arrived or been resolved since. If it is given
+ * and is not the number that would really close, nothing is resolved and the
+ * real number comes back, so they can decide again. Left out, no check is made.
  */
 export async function pullQuestion(input: {
   reportId: number;
   moderatorId: string;
   target: PullTarget;
+  expectedCloseCount?: number;
 }): Promise<PullResult> {
-  const { reportId, moderatorId, target } = input;
+  const { reportId, moderatorId, target, expectedCloseCount } = input;
 
   return transaction<PullResult>(async (tx) => {
     // A report's question never changes, so reading it without a lock is safe.
@@ -242,6 +255,10 @@ export async function pullQuestion(input: {
 
     const siblings = await claimPendingReportsOfQuestion(tx, questionId, "applied", moderatorId);
     const closed = [{ id: claimed.id, userId: claimed.userId }, ...siblings];
+
+    if (expectedCloseCount !== undefined && closed.length !== expectedCloseCount) {
+      throw new Rollback<PullResult>({ status: "close_count_changed", closeCount: closed.length });
+    }
 
     await tx.update(questions).set({ status: target }).where(eq(questions.id, questionId));
 

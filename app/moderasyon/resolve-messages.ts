@@ -27,6 +27,15 @@ export function resolveMessage(result: SubmitResolveResult): ResolveMessage {
         }
         return { kind: "done", text: "Şikâyet sonuçlandırıldı." };
       }
+      case "close_count_changed": {
+        const { closeCount } = result.response;
+        return {
+          kind: "notice",
+          text: `Bu arada bekleyen şikâyet sayısı değişti${
+            closeCount !== undefined ? ` (şimdi ${closeCount})` : ""
+          }. Hiçbir şikâyet sonuçlanmadı; sayfa yenilendi, sayıyı kontrol edip tekrar dene.`,
+        };
+      }
       case "already_accepted":
         return {
           kind: "notice",

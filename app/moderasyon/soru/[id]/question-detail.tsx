@@ -162,6 +162,7 @@ export function QuestionDetailView({ detail }: { detail: QuestionDetail }) {
                 report.status === "pending" ? (
                   <ReportActions
                     reportId={report.reportId}
+                    question={{ letter: question.letter, clue: question.clue }}
                     pendingCount={reportCounts.pending}
                     typedAnswer={report.userTypedAnswer}
                     rejectedAnswers={topRejected}

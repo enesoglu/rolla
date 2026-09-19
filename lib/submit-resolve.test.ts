@@ -50,6 +50,13 @@ describe("parseResolveResponse", () => {
     });
   });
 
+  it("accepts close_count_changed and keeps the real count", () => {
+    expect(parseResolveResponse({ status: "close_count_changed", closeCount: 4 })).toEqual({
+      status: "close_count_changed",
+      closeCount: 4,
+    });
+  });
+
   it("rejects anything without a known status", () => {
     for (const bad of [null, undefined, "resolved", 7, {}, { status: "nope" }, { status: 1 }]) {
       expect(parseResolveResponse(bad), JSON.stringify(bad)).toBeNull();

@@ -433,3 +433,64 @@ describe("rejecting through the endpoint", () => {
     expect(after.reporter).toEqual({ resolved: 1, accurate: 0 });
   });
 });
+
+describe("POST /api/moderasyon/reports/[id]/pull — the confirmed count", () => {
+  const pullEndpoint = ENDPOINTS.find((endpoint) => endpoint.name === "pull")!;
+
+  it("answers 400 to an expectedCloseCount that is not a positive integer, and changes nothing", async () => {
+    const fixture = await createFixture();
+    const before = await stateOf(fixture);
+    authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
+
+    for (const expectedCloseCount of [0, -1, 1.5, "1", null, true, [1], {}]) {
+      const response = await call(pullEndpoint, fixture.reportId, {
+        status: "quarantined",
+        expectedCloseCount,
+      });
+      expect(response.status, JSON.stringify(expectedCloseCount)).toBe(400);
+    }
+    expect(await stateOf(fixture)).toEqual(before);
+  });
+
+  it("pulls when the count it is sent is the count that closes", async () => {
+    const fixture = await createFixture();
+    authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
+
+    const response = await call(pullEndpoint, fixture.reportId, {
+      status: "quarantined",
+      expectedCloseCount: 1,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "resolved",
+      closedReportIds: [fixture.reportId],
+    });
+  });
+
+  it("answers close_count_changed with 200, and resolves nothing, when the count is not the one that would close", async () => {
+    const fixture = await createFixture();
+    await createReport({ questionId: fixture.questionId, type: "bad_clue" });
+    const before = await stateOf(fixture);
+    authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
+
+    const response = await call(pullEndpoint, fixture.reportId, {
+      status: "quarantined",
+      expectedCloseCount: 1,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: "close_count_changed", closeCount: 2 });
+    expect(await stateOf(fixture)).toEqual(before);
+  });
+
+  it("still pulls when no count is sent", async () => {
+    const fixture = await createFixture();
+    authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
+
+    const response = await call(pullEndpoint, fixture.reportId, { status: "retired" });
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).status).toBe("resolved");
+  });
+});

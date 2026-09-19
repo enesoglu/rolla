@@ -44,6 +44,24 @@ describe("resolveMessage", () => {
     expect(message.text).toContain("Şikâyet açık kaldı");
   });
 
+  it("says the number of pending reports changed, gives the new number, and that nothing was resolved", () => {
+    const message = resolveMessage({
+      ok: true,
+      response: { status: "close_count_changed", closeCount: 4 },
+    });
+
+    expect(message.kind).toBe("notice");
+    expect(message.text).toContain("(şimdi 4)");
+    expect(message.text).toContain("Hiçbir şikâyet sonuçlanmadı");
+  });
+
+  it("copes with a changed-count answer that names no count", () => {
+    const message = resolveMessage({ ok: true, response: { status: "close_count_changed" } });
+
+    expect(message.kind).toBe("notice");
+    expect(message.text).not.toContain("şimdi");
+  });
+
   it("names the answer that was added", () => {
     expect(
       resolveMessage({ ok: true, response: { status: "resolved", answerText: "Çekiç" } }),

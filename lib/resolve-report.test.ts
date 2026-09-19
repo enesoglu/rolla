@@ -1050,3 +1050,184 @@ describe("addAnswerFromReport — double submission and races", () => {
     expect(await revisionsOf(q)).toEqual([]);
   });
 });
+
+describe("pullQuestion — the confirmed number of reports", () => {
+  /** A question with `n` pending reports of different types, from different reporters. */
+  async function questionWithPending(n: number) {
+    const q = await createQuestion("z");
+    const types = ["bad_clue", "wrong_answer", "inappropriate", "alt_answer_valid"] as const;
+    const reports = [];
+    for (let i = 0; i < n; i++) {
+      reports.push(await createReport({ questionId: q, type: types[i % types.length] }));
+    }
+    return { q, reports };
+  }
+
+  async function assertNothingResolved(q: number, reports: { reportId: number; userId: string }[]) {
+    for (const { reportId, userId } of reports) {
+      const row = await rowOf(reportId);
+      expect(row.status).toBe("pending");
+      expect(row.resolvedAt).toBeNull();
+      expect(row.resolvedByUserId).toBeNull();
+      expect(await reporterCounters(userId)).toEqual({ resolved: 0, accurate: 0 });
+    }
+    expect(await questionStatusOf(q)).toBe("draft");
+    expect(await revisionsOf(q)).toEqual([]);
+  }
+
+  it("pulls when the number confirmed is the number that closes, and closes exactly that many", async () => {
+    const { q, reports } = await questionWithPending(3);
+
+    const result = await pullQuestion({
+      reportId: reports[1].reportId,
+      moderatorId: await createUser(),
+      target: "quarantined",
+      expectedCloseCount: 3,
+    });
+
+    expect(result.status).toBe("resolved");
+    expect(result.status === "resolved" && result.closedReportIds).toHaveLength(3);
+    expect(await questionStatusOf(q)).toBe("quarantined");
+  });
+
+  it("pulls a question with a single pending report when 1 was confirmed", async () => {
+    const { reports } = await questionWithPending(1);
+
+    const result = await pullQuestion({
+      reportId: reports[0].reportId,
+      moderatorId: await createUser(),
+      target: "retired",
+      expectedCloseCount: 1,
+    });
+
+    expect(result.status === "resolved" && result.closedReportIds).toEqual([reports[0].reportId]);
+  });
+
+  it("resolves nothing when more reports are pending than were confirmed, and says how many there are", async () => {
+    // The moderator was told 2; a third report arrived after the page was loaded.
+    const { q, reports } = await questionWithPending(3);
+
+    const result = await pullQuestion({
+      reportId: reports[0].reportId,
+      moderatorId: await createUser(),
+      target: "quarantined",
+      expectedCloseCount: 2,
+    });
+
+    expect(result).toEqual({ status: "close_count_changed", closeCount: 3 });
+    await assertNothingResolved(q, reports);
+  });
+
+  it("resolves nothing when fewer reports are pending than were confirmed, and says how many there are", async () => {
+    // The moderator was told 3; another moderator resolved one since.
+    const { q, reports } = await questionWithPending(3);
+    await db.update(questionReports).set({ status: "rejected" }).where(eq(questionReports.id, reports[2].reportId));
+
+    const result = await pullQuestion({
+      reportId: reports[0].reportId,
+      moderatorId: await createUser(),
+      target: "quarantined",
+      expectedCloseCount: 3,
+    });
+
+    expect(result).toEqual({ status: "close_count_changed", closeCount: 2 });
+    expect(await statusOf(reports[0].reportId)).toBe("pending");
+    expect(await statusOf(reports[1].reportId)).toBe("pending");
+    expect(await statusOf(reports[2].reportId)).toBe("rejected");
+    expect(await questionStatusOf(q)).toBe("draft");
+    expect(await revisionsOf(q)).toEqual([]);
+  });
+
+  it("succeeds when asked again with the number it reported", async () => {
+    const { q, reports } = await questionWithPending(3);
+    const moderator = await createUser();
+    const first = await pullQuestion({
+      reportId: reports[0].reportId,
+      moderatorId: moderator,
+      target: "quarantined",
+      expectedCloseCount: 2,
+    });
+    expect(first.status).toBe("close_count_changed");
+
+    const second = await pullQuestion({
+      reportId: reports[0].reportId,
+      moderatorId: moderator,
+      target: "quarantined",
+      expectedCloseCount: first.status === "close_count_changed" ? first.closeCount : 0,
+    });
+
+    expect(second.status).toBe("resolved");
+    expect(await revisionsOf(q)).toHaveLength(1);
+  });
+
+  it("makes no check when no number is given", async () => {
+    const { q, reports } = await questionWithPending(3);
+
+    const result = await pullQuestion({
+      reportId: reports[0].reportId,
+      moderatorId: await createUser(),
+      target: "quarantined",
+    });
+
+    expect(result.status === "resolved" && result.closedReportIds).toHaveLength(3);
+    expect(await questionStatusOf(q)).toBe("quarantined");
+  });
+
+  it("still says the question is already in that status, whatever number was confirmed", async () => {
+    const { q, reports } = await questionWithPending(2);
+    await db.update(questions).set({ status: "quarantined" }).where(eq(questions.id, q));
+
+    const result = await pullQuestion({
+      reportId: reports[0].reportId,
+      moderatorId: await createUser(),
+      target: "quarantined",
+      expectedCloseCount: 99,
+    });
+
+    expect(result).toEqual({ status: "already_in_status", currentStatus: "quarantined" });
+  });
+
+  it("still says the report was already resolved, whatever number was confirmed", async () => {
+    const q = await createQuestion("z");
+    const { reportId } = await createReport({ questionId: q, status: "rejected" });
+
+    const result = await pullQuestion({
+      reportId,
+      moderatorId: await createUser(),
+      target: "quarantined",
+      expectedCloseCount: 99,
+    });
+
+    expect(result).toEqual({ status: "already_resolved" });
+  });
+
+  it("closes exactly the confirmed number, or nothing, when a sibling is rejected at the same moment", async () => {
+    for (let round = 0; round < 5; round++) {
+      const { q, reports } = await questionWithPending(3);
+      const moderators = [await createUser(), await createUser()];
+
+      const [pull] = await Promise.all([
+        pullQuestion({
+          reportId: reports[0].reportId,
+          moderatorId: moderators[0],
+          target: "quarantined",
+          expectedCloseCount: 3,
+        }),
+        rejectReport({ reportId: reports[2].reportId, moderatorId: moderators[1] }),
+      ]);
+
+      if (pull.status === "resolved") {
+        // The pull got there first: what it closed is what it was told.
+        expect(pull.closedReportIds).toHaveLength(3);
+        expect(await questionStatusOf(q)).toBe("quarantined");
+      } else {
+        // The rejection got there first: the pull saw 2, not 3, and closed nothing.
+        expect(pull).toEqual({ status: "close_count_changed", closeCount: 2 });
+        expect(await questionStatusOf(q)).toBe("draft");
+        expect(await revisionsOf(q)).toEqual([]);
+        expect(await statusOf(reports[0].reportId)).toBe("pending");
+        expect(await statusOf(reports[1].reportId)).toBe("pending");
+      }
+    }
+  });
+});

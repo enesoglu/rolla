@@ -18,6 +18,7 @@ export const RESOLVE_STATUSES = [
   "already_accepted",
   "no_typed_answer",
   "unknown_rejected_answer",
+  "close_count_changed",
 ] as const;
 
 export type ResolveStatus = (typeof RESOLVE_STATUSES)[number];
@@ -30,6 +31,8 @@ export type ResolveResponse = {
   currentStatus?: QuestionStatus;
   /** Adding an answer: the text that was added. */
   answerText?: string;
+  /** Pulling a question whose pending count changed since it was confirmed: the real count. */
+  closeCount?: number;
 };
 
 export type SubmitResolveResult = { ok: true; response: ResolveResponse } | RequestFailure;

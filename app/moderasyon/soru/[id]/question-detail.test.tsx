@@ -169,6 +169,12 @@ describe("QuestionDetailView", () => {
     expect(actions.props.rejectedAnswers).toEqual(detail.topRejected);
   });
 
+  it("names the question for the confirmation the actions ask", () => {
+    const [actions] = findAll(QuestionDetailView({ detail }), (el) => el.type === ReportActions);
+
+    expect(actions.props.question).toEqual({ letter: "i", clue: "Soğuk mevsim" });
+  });
+
   it("links back to the queue", () => {
     const back = findAll(QuestionDetailView({ detail }), (el) => el.props.href === "/moderasyon");
 
