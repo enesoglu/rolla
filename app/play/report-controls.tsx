@@ -14,6 +14,20 @@ export const REPORT_LABELS: Record<ReportType, string> = {
 };
 
 /**
+ * What the note field asks for, per type. Each says the note is optional, and
+ * the one for "Yazdığım da doğruydu" says the answer itself is already saved:
+ * that answer is kept with the report (`user_typed_answer`), so the note is the
+ * place for WHY it should count, not for typing it again.
+ */
+export const NOTE_PLACEHOLDERS: Record<ReportType, string> = {
+  alt_answer_valid:
+    "Neden kabul edilmeliydi? (isteğe bağlı — yazdığın cevabı zaten kaydettik, tekrar yazma)",
+  wrong_answer: "Kabul edilen cevap neden yanlış? (isteğe bağlı)",
+  bad_clue: "Kısaca ne sorunlu? (isteğe bağlı)",
+  inappropriate: "Kısaca ne sorunlu? (isteğe bağlı)",
+};
+
+/**
  * "Yazdığım da doğruydu" ancak gerçekten bir şey yazıp yanlış sayıldıysa
  * anlamlı. Pas geçilen veya boş bırakılan soruda itiraz edecek cevap yok.
  */
@@ -87,8 +101,8 @@ export function ReportForm({
           onChange={(e) => onNoteChange(e.target.value)}
           maxLength={NOTE_MAX_LENGTH}
           rows={2}
-          aria-label="Not (isteğe bağlı)"
-          placeholder="Not ekle (isteğe bağlı)"
+          aria-label={NOTE_PLACEHOLDERS[type]}
+          placeholder={NOTE_PLACEHOLDERS[type]}
           className="rounded-md border border-border p-xs text-sm"
         />
       ) : null}

@@ -5,6 +5,7 @@ import { NOTE_MAX_LENGTH } from "../../lib/report-note";
 import { buttonLabelled, byTag, findAll, findOne, handler } from "../../tests/support/element-tree";
 import {
   buildReportRequest,
+  NOTE_PLACEHOLDERS,
   REPORT_LABELS,
   ReportForm,
   reportOptions,
@@ -109,6 +110,43 @@ describe("ReportForm — the note field", () => {
     const [note] = findAll(form({ type: "wrong_answer", note: "typed so far" }).tree, byTag("textarea"));
 
     expect(note.props.value).toBe("typed so far");
+  });
+});
+
+describe("NOTE_PLACEHOLDERS", () => {
+  it("has a placeholder for every report type", () => {
+    expect(Object.keys(NOTE_PLACEHOLDERS).sort()).toEqual([...ALL_TYPES].sort());
+  });
+
+  it.each(ALL_TYPES)("says the note is optional for %s", (type) => {
+    expect(NOTE_PLACEHOLDERS[type]).toContain("isteğe bağlı");
+  });
+
+  it("tells a player defending their own answer that it is already saved, not to type it again", () => {
+    const text = NOTE_PLACEHOLDERS.alt_answer_valid;
+
+    expect(text).toContain("zaten kaydettik");
+    expect(text).toContain("tekrar yazma");
+    expect(text).toContain("Neden kabul edilmeliydi?");
+  });
+
+  it("asks the question that fits each type", () => {
+    expect(NOTE_PLACEHOLDERS.wrong_answer).toContain("neden yanlış");
+    expect(NOTE_PLACEHOLDERS.bad_clue).toContain("ne sorunlu");
+    expect(NOTE_PLACEHOLDERS.inappropriate).toContain("ne sorunlu");
+  });
+
+  it.each(ALL_TYPES)("is what the note field shows and announces for %s", (type) => {
+    const [note] = findAll(form({ type }).tree, byTag("textarea"));
+
+    expect(note.props.placeholder).toBe(NOTE_PLACEHOLDERS[type]);
+    expect(note.props["aria-label"]).toBe(NOTE_PLACEHOLDERS[type]);
+  });
+
+  it("keeps the alt_answer_valid guidance out of the other types", () => {
+    for (const type of ALL_TYPES.filter((t) => t !== "alt_answer_valid")) {
+      expect(NOTE_PLACEHOLDERS[type], type).not.toContain("zaten kaydettik");
+    }
   });
 });
 
