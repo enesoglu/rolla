@@ -1,6 +1,9 @@
 // Imports the route handlers, which reach the database: the guard must come first
 // (see tests/db-test-guard.test.ts).
 import "./support/require-local-database";
+import { readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+
 import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -41,21 +44,36 @@ type Endpoint = {
   body: (fixture: Fixture) => unknown;
   /** What a successful call answers. */
   succeeds: { status: string };
+  /** How much the reporter's accurate counter goes up for a resolved report. */
+  accurate: 0 | 1;
+  /** How many revisions a resolved report writes. */
+  revisions: 0 | 1;
 };
 
 const ENDPOINTS: Endpoint[] = [
-  { name: "reject", handler: reject, body: () => ({}), succeeds: { status: "resolved" } },
+  {
+    name: "reject",
+    handler: reject,
+    body: () => ({}),
+    succeeds: { status: "resolved" },
+    accurate: 0,
+    revisions: 0,
+  },
   {
     name: "pull",
     handler: pull,
     body: () => ({ status: "quarantined" }),
     succeeds: { status: "resolved" },
+    accurate: 1,
+    revisions: 1,
   },
   {
     name: "add-answer",
     handler: addAnswer,
     body: () => ({ source: "typed" }),
     succeeds: { status: "resolved" },
+    accurate: 1,
+    revisions: 1,
   },
 ];
 
@@ -301,5 +319,117 @@ describe("POST /api/moderasyon/reports/[id]/add-answer — source", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: "unknown_rejected_answer" });
     expect(await stateOf(fixture)).toEqual(before);
+  });
+});
+
+describe("the matrix covers every endpoint that exists", () => {
+  it("has one entry for each route folder under app/api/moderasyon/reports/[id]", () => {
+    const folders = readdirSync("app/api/moderasyon/reports/[id]").filter((entry) =>
+      statSync(join("app/api/moderasyon/reports/[id]", entry)).isDirectory(),
+    );
+
+    expect(ENDPOINTS.map((endpoint) => endpoint.name).sort()).toEqual(folders.sort());
+  });
+});
+
+describe("double submission through the endpoints", () => {
+  const asModerator = async () =>
+    authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
+
+  it.each(ENDPOINTS)("$name: sending the same request twice counts once", async (endpoint) => {
+    const fixture = await createFixture();
+    await asModerator();
+
+    const first = await call(endpoint, fixture.reportId, endpoint.body(fixture));
+    const second = await call(endpoint, fixture.reportId, endpoint.body(fixture));
+
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ status: "resolved" });
+    expect(second.status).toBe(200);
+    expect(await second.json()).toEqual({ status: "already_resolved" });
+    const after = await stateOf(fixture);
+    expect(after.reporter).toEqual({ resolved: 1, accurate: endpoint.accurate });
+    expect(after.revisionCount).toBe(endpoint.revisions);
+  });
+
+  it.each(ENDPOINTS)("$name: ten simultaneous requests count once", async (endpoint) => {
+    const fixture = await createFixture();
+    await asModerator();
+
+    const responses = await Promise.all(
+      Array.from({ length: 10 }, () => call(endpoint, fixture.reportId, endpoint.body(fixture))),
+    );
+
+    const bodies = await Promise.all(responses.map((response) => response.json()));
+    expect(responses.map((response) => response.status)).toEqual(Array(10).fill(200));
+    expect(bodies.filter((body) => body.status === "resolved")).toHaveLength(1);
+    expect(bodies.filter((body) => body.status === "already_resolved")).toHaveLength(9);
+    const after = await stateOf(fixture);
+    expect(after.reporter).toEqual({ resolved: 1, accurate: endpoint.accurate });
+    expect(after.revisionCount).toBe(endpoint.revisions);
+  });
+});
+
+describe("re-adding an answer through the endpoint", () => {
+  const addEndpoint = ENDPOINTS.find((endpoint) => endpoint.name === "add-answer")!;
+
+  it("gives no error and writes no second revision when the answer is already accepted", async () => {
+    const fixture = await createFixture();
+    authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
+    await call(addEndpoint, fixture.reportId, { source: "typed" });
+    const again = await createReport({
+      questionId: fixture.questionId,
+      type: "wrong_answer",
+      userTypedAnswer: "ZEYTİNYAĞI",
+    });
+    const before = await stateOf(fixture);
+
+    const response = await call(addEndpoint, again.reportId, { source: "typed" });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: "already_accepted" });
+    const after = await stateOf(fixture);
+    expect(after.revisionCount).toBe(1);
+    expect(after).toEqual(before);
+    const [row] = await db.select().from(questionReports).where(eq(questionReports.id, again.reportId));
+    expect(row.status).toBe("pending");
+  });
+
+  it("does the same for a rejected answer that has been accepted since", async () => {
+    const fixture = await createFixture();
+    authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
+    await addRejectedAnswer(fixture.questionId, "zeytinyağı", 6);
+    await call(addEndpoint, fixture.reportId, { source: "typed" });
+    const again = await createReport({ questionId: fixture.questionId, type: "bad_clue" });
+    const before = await stateOf(fixture);
+
+    const response = await call(addEndpoint, again.reportId, {
+      source: "rejected",
+      normalizedAnswer: "zeytinyagi",
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: "already_accepted" });
+    expect(await stateOf(fixture)).toEqual(before);
+  });
+});
+
+describe("rejecting through the endpoint", () => {
+  const rejectEndpoint = ENDPOINTS.find((endpoint) => endpoint.name === "reject")!;
+
+  it("does not change the question, its answers or its revisions", async () => {
+    const fixture = await createFixture();
+    authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
+    const before = await stateOf(fixture);
+
+    const response = await call(rejectEndpoint, fixture.reportId, {});
+
+    expect(response.status).toBe(200);
+    const after = await stateOf(fixture);
+    expect(after.question).toEqual(before.question);
+    expect(after.answerCount).toBe(before.answerCount);
+    expect(after.revisionCount).toBe(0);
+    expect(after.report.status).toBe("rejected");
+    expect(after.reporter).toEqual({ resolved: 1, accurate: 0 });
   });
 });
