@@ -72,7 +72,7 @@ export function Plate({ letter, state, onSelect, className, style, plateKey }: P
       className={classes}
     >
       {renderStateMark(state)}
-      <span className="relative z-10">{displayLetter}</span>
+      <span className="plate-letter relative z-10">{displayLetter}</span>
     </button>
   );
 }
@@ -112,7 +112,7 @@ export function StaticPlate({
     return (
       <span key={plateKey} aria-hidden="true" data-state={state} className={classes}>
         {renderStateMark(state)}
-        <span className="relative z-10">{displayLetter}</span>
+        <span className="plate-letter relative z-10">{displayLetter}</span>
       </span>
     );
   }
@@ -120,7 +120,7 @@ export function StaticPlate({
   return (
     <span key={plateKey} data-state={state} className={classes}>
       {renderStateMark(state)}
-      <span className="relative z-10">{displayLetter}</span>
+      <span className="plate-letter relative z-10">{displayLetter}</span>
       <span className="sr-only">{`, ${srOutcome}`}</span>
     </span>
   );

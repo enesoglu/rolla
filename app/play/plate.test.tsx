@@ -263,8 +263,11 @@ describe("globals.css — renk token'ları, 4.5:1 kontrast ve hareket kuralları
     // İşaret yalnız renkten okunmasın: çizgi zemininden ayrışsın.
     expect(alpha, "çizgi opaklığı tanımlı").toBeGreaterThan(0);
     expect(contrastRatio(effective, red), `${effective} vs ${red}`).toBeGreaterThanOrEqual(3);
-    // Harf tam opak ve çizgiden belirgin kalır.
     expect(contrastRatio(enamel, red)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(enamel, effective)).toBeGreaterThanOrEqual(1);
+    // Harf ile çizgi aynı renkte: kesişimde harfi ayıran, çevresindeki kırmızı
+    // boşluktur. Kural CSS'te, sınıfı harfin kendisinde olmalı.
+    expect(css).toMatch(/\.plate--wrong > \.plate-letter \{[^}]*paint-order: stroke fill;[^}]*-webkit-text-stroke: 4px var\(--color-red\);/);
+    const letter = findOne(wrong, (el) => el.type === "span");
+    expect(letter.props.className).toContain("plate-letter");
   });
 });

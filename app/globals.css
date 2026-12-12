@@ -203,6 +203,13 @@ body {
   --plate-rim: rgba(251, 252, 250, 0.45);
 }
 
+/* Harfin çevresinde plaka kırmızısından ince bir boşluk: çapraz çizgi harfe
+   değmez, ikisi aynı renkte olduğu hâlde harf kesişimde de seçilir. */
+.plate--wrong > .plate-letter {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 4px var(--color-red);
+}
+
 .plate--passed {
   background-color: var(--color-yellow);
   color: var(--color-ink);

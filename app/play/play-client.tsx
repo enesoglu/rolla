@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { FinishState } from "../../lib/finish-flow";
 import { GAME_DURATION_MS, remainingSeconds } from "../../lib/countdown";
@@ -81,12 +81,22 @@ export default function PlayClient() {
     }),
   );
 
-  useEffect(() => {
+  // Layout effect: temizliği sayfa kalkarken hemen çalışır. Normal effect'in
+  // temizliği sonraya kalabilir, o arada gelen cevap ses çalabilirdi.
+  useLayoutEffect(() => {
     mountedRef.current = true;
-    void wiring.starter.start();
     return () => {
       mountedRef.current = false;
     };
+  }, []);
+
+  // Canlı bölge önce boş mount olur, metni sonra gelir: ekran okuyucu içi dolu
+  // gelen bölgeyi sayfanın ilk açılışında atlayabilir.
+  const [liveRegionReady, setLiveRegionReady] = useState(false);
+
+  useEffect(() => {
+    setLiveRegionReady(true);
+    void wiring.starter.start();
   }, [wiring]);
 
   useEffect(() => {
@@ -160,7 +170,7 @@ export default function PlayClient() {
                 clue: currentClue,
                 answerText,
                 onAnswerChange: setAnswerText,
-                onResolve: wiring.resolveCurrent,
+                onResolve: wiring.answerHandler(ring),
                 inputRef,
                 flight: wiring.answerFlight,
                 pending,
@@ -187,7 +197,7 @@ export default function PlayClient() {
         yükleme başlayınca metni "Harfler diziliyor" olur. Yükleme ekranındaki
         görünen metin duyuruyu taşımaz — duyuru iki kez okunmasın.
       */}
-      <PlayLiveRegion loading={phase === "loading"} />
+      <PlayLiveRegion loading={liveRegionReady && phase === "loading"} />
       {screen}
     </>
   );

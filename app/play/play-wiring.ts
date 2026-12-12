@@ -165,11 +165,19 @@ export type PlayWiring = {
    */
   readonly startRateLimitSeconds: number | null;
   /**
-   * Cevabı işler. `true`: cevabın ait olduğu oyun hâlâ sürüyor (odak geri
+   * Formun cevap işleyicisi; PlayClient AnswerForm'a bunu verir. `shownRing`,
+   * ekranda çizili halkadır. Her cevap ve her yeni oyun yeni bir halka nesnesi
+   * yazar ve bu fabrika onu ekrandan bir an önce görür: ekran henüz yetişmemişse
+   * (aynı harf kalsa da, yeni oyun aynı harfle açılsa da) eski metin yeni soruya
+   * gitmesin diye istek atılmaz.
+   */
+  answerHandler(shownRing: RingState): (answer: string) => Promise<boolean>;
+  /**
+   * Cevabı işler. Dönen `true`: cevabın ait olduğu oyun hâlâ sürüyor (odak geri
    * verilebilir). `false`: oyun bitti/yeniden başladı — geç gelen cevap hiçbir
    * şeyi değiştirmez, AnswerForm odağı geri VERMEZ.
    */
-  resolveCurrent(answer: string): Promise<boolean>;
+  resolveCurrent(answer: string, shownRing: RingState): Promise<boolean>;
   finishGame(trigger?: FinishTrigger): Promise<void>;
   handleSelectLetter(letter: string): void;
   /** Sayaç tıkı: saati ilerletir, süre dolduysa otomatik bitirir. */
@@ -231,9 +239,11 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
    * Oyunun bitiş anı: oyuncu (veya saat) oyunu bitirdiği anda yakalanır,
    * bitirme isteğinin yanıtı beklendiği için DEĞİL. Elle tekrar denemeler ilk
    * anı korur; başarısız bitirmeden sonra başka bir harf cevaplanınca silinir
-   * ki sonraki bitiş kendi anını yakalasın.
+   * ki sonraki bitiş kendi anını yakalasın. Bitirme uçarken dönen cevap onu
+   * silmez: o istek başarısız olursa tekrar deneme yine ilk anı kullanır.
    */
   let endedAt: number | null = null;
+  let finishInFlight = false;
 
   let finishFlow: FinishFlow = createFinishFlow(deps.setFinishState);
 
@@ -290,20 +300,31 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
   }
 
   function finishGame(trigger: FinishTrigger = "manual") {
-    if (endedAt === null) endedAt = now();
-    return finishFlow.run(trigger, sessionId, {
-      submit: deps.submitFinish,
-      onFinished: (data) => {
-        deps.setElapsedSeconds(resolveElapsedSeconds(startedAt, endedAt ?? now()));
-        deps.setFinishResult(data);
-        setPhaseTracked("finished");
-      },
-    });
+    // Uçan istek kendi anını taşır: arada dönen bir cevap `endedAt`i silse de
+    // gösterilen süre değişmez.
+    const finishedAt = endedAt ?? now();
+    endedAt = finishedAt;
+    finishInFlight = true;
+    return finishFlow
+      .run(trigger, sessionId, {
+        submit: deps.submitFinish,
+        onFinished: (data) => {
+          deps.setElapsedSeconds(resolveElapsedSeconds(startedAt, finishedAt));
+          deps.setFinishResult(data);
+          setPhaseTracked("finished");
+        },
+      })
+      .finally(() => {
+        finishInFlight = false;
+      });
   }
 
-  async function resolveCurrent(answer: string) {
+  async function resolveCurrent(answer: string, shownRing: RingState) {
     const token = gameToken;
+    // Oyun bitti ama form henüz ekrandan kalkmadı: cevap gönderilmez.
+    if (token === null) return false;
     const isGameLive = () => isMounted() && gameToken === token;
+    if (shownRing !== ring) return isGameLive();
 
     await resolveAnswer(
       {
@@ -317,10 +338,10 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
         {
           submit: deps.submitAnswer,
           playOutcome: deps.playOutcomeSound,
-          // Cevap oyunu sürdürür: arada kalmış bir bitiş anı silinir ki
-          // sonradan gelen bitiş kendi anını yakalasın.
+          // Başarısız bitirmeden sonra oyun sürer: kalan bitiş anı silinir ki
+          // sonraki bitiş kendi anını yakalasın.
           setRing: (next) => {
-            endedAt = null;
+            if (!finishInFlight) endedAt = null;
             setRingW(next);
           },
           setSelectedLetter: setSelectedLetterW,
@@ -413,6 +434,7 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
       return startRateLimitSeconds;
     },
     resolveCurrent,
+    answerHandler: (shownRing) => (answer) => resolveCurrent(answer, shownRing),
     finishGame,
     handleSelectLetter,
     handleTick,

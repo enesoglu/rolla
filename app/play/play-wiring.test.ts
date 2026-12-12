@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import type { FinishActions, FinishState } from "../../lib/finish-flow";
@@ -8,6 +10,8 @@ import type { AnswerKeyItem } from "../../lib/session";
 import type { SubmitAnswerRequest, SubmitResult } from "../../lib/submit-answer";
 import type { FinishResult, SubmitFinishResult } from "../../lib/submit-finish";
 import { type PlayPhase, type QuestionInfo, type StartedGame } from "./game-start";
+import { findOne, handler } from "../../tests/support/element-tree";
+import { AnswerForm } from "./answer-form";
 import {
   createPlayWiring,
   finishFailureMessage,
@@ -254,7 +258,7 @@ describe("createPlayWiring — üretim akışı: uçarken kalan cevap", () => {
     expect(h.state.phase).toBe("playing");
     expect(h.state.selectedLetter).toBe("a");
 
-    const lateAnswer = h.wiring.resolveCurrent("elma");
+    const lateAnswer = h.wiring.resolveCurrent("elma", h.state.ring);
     expect(submitAnswer).toHaveBeenCalledTimes(1);
 
     clock = 10_000 + GAME_DURATION_MS;
@@ -288,7 +292,7 @@ describe("createPlayWiring — üretim akışı: uçarken kalan cevap", () => {
     const h = createWiringHarness({ submitAnswer, now: () => 10_000 });
 
     await h.wiring.starter.start();
-    const lateAnswer = h.wiring.resolveCurrent("elma");
+    const lateAnswer = h.wiring.resolveCurrent("elma", h.state.ring);
 
     // Oyuncu oyunu elle bitirdi, sonuçlar görünüyor
     await h.wiring.finishGame("manual");
@@ -309,7 +313,7 @@ describe("createPlayWiring — üretim akışı: uçarken kalan cevap", () => {
     const h = createWiringHarness({ submitAnswer });
 
     await h.wiring.starter.start();
-    const lateAnswer = h.wiring.resolveCurrent("elma");
+    const lateAnswer = h.wiring.resolveCurrent("elma", h.state.ring);
 
     h.setMounted(false);
     releaseAnswer({ ok: true, outcome: "correct" });
@@ -325,10 +329,116 @@ describe("createPlayWiring — üretim akışı: uçarken kalan cevap", () => {
 
     await h.wiring.starter.start();
 
-    await expect(h.wiring.resolveCurrent("elma")).resolves.toBe(true);
+    await expect(h.wiring.resolveCurrent("elma", h.state.ring)).resolves.toBe(true);
     expect(h.playOutcomeSound).toHaveBeenCalledWith("correct");
     expect(h.state.answerText).toBe("");
     expect(h.state.selectedLetter).toBe("b");
+  });
+});
+
+describe("createPlayWiring — ekran henüz yetişmemişken gelen cevap", () => {
+  it("PlayClient forma bu fabrikanın işleyicisini, ekrandaki halkayla verir", () => {
+    const source = readFileSync(join(__dirname, "play-client.tsx"), "utf8");
+    expect(source).toContain("onResolve: wiring.answerHandler(ring),");
+    expect(source).not.toMatch(/resolveCurrent\(/);
+  });
+
+  it("son kalan soru pas geçilince harf aynı kalsa da ikinci Enter istek atmaz", async () => {
+    const submitAnswer = vi.fn(async (): Promise<SubmitResult> => ({ ok: true, outcome: "passed" }));
+    const h = createWiringHarness({ submitAnswer });
+    await h.wiring.starter.start();
+    // Yalnız "a" kalmış: pas geçince halka "a"ya döner.
+    for (const letter of Object.keys(h.state.ring)) {
+      if (letter !== "a") h.state.ring[letter] = "correct";
+    }
+    const shownRing = h.state.ring;
+
+    await h.wiring.resolveCurrent("", shownRing);
+    expect(h.state.selectedLetter).toBe("a");
+    await expect(h.wiring.resolveCurrent("eski metin", shownRing)).resolves.toBe(true);
+
+    expect(submitAnswer).toHaveBeenCalledTimes(1);
+  });
+
+  it("eski oyunun işleyicisi, yeni oyun aynı harfle açılınca istek atmaz", async () => {
+    const submitAnswer = vi.fn(async (): Promise<SubmitResult> => ({ ok: true, outcome: "correct" }));
+    const games = [GAME_ONE, { ...GAME_ONE, sessionId: 30 }];
+    const h = createWiringHarness({ fetchGame: async () => ({ ok: true, game: games.shift()! }), submitAnswer });
+    await h.wiring.starter.start();
+    const oldHandler = h.wiring.answerHandler(h.state.ring);
+    await h.wiring.finishGame("manual");
+    await h.wiring.starter.start();
+    expect(h.state.selectedLetter).toBe("a");
+
+    await expect(oldHandler("elma")).resolves.toBe(true);
+    expect(submitAnswer).not.toHaveBeenCalled();
+  });
+
+  it("harf ilerledi ama form eskisini gösteriyorsa ikinci Enter istek atmaz", async () => {
+    const submitAnswer = vi.fn(async (): Promise<SubmitResult> => ({ ok: true, outcome: "wrong" }));
+    const h = createWiringHarness({ submitAnswer });
+    await h.wiring.starter.start();
+
+    const shownRing = h.state.ring;
+    await h.wiring.resolveCurrent("elma", shownRing);
+    expect(h.state.selectedLetter).toBe("b");
+    await expect(h.wiring.resolveCurrent("elma", shownRing)).resolves.toBe(true);
+
+    expect(submitAnswer).toHaveBeenCalledTimes(1);
+    expect(h.state.selectedLetter).toBe("b");
+  });
+
+  it("oyun bitti ama form hâlâ ekrandaysa cevap gönderilmez", async () => {
+    const submitAnswer = vi.fn(async (): Promise<SubmitResult> => ({ ok: true, outcome: "correct" }));
+    const h = createWiringHarness({ submitAnswer });
+    await h.wiring.starter.start();
+    await h.wiring.finishGame("manual");
+
+    await expect(h.wiring.resolveCurrent("elma", h.state.ring)).resolves.toBe(false);
+
+    expect(submitAnswer).not.toHaveBeenCalled();
+    expect(h.playOutcomeSound).not.toHaveBeenCalled();
+  });
+
+  it("form üzerinden: süre dolup yeni oyun açılınca geç cevap yeni kutuya odak vermez", async () => {
+    let releaseAnswer!: (result: SubmitResult) => void;
+    const submitAnswer = () => new Promise<SubmitResult>((resolve) => (releaseAnswer = resolve));
+    const games = [GAME_ONE, GAME_TWO];
+    let clock = 10_000;
+    const h = createWiringHarness({
+      fetchGame: async () => ({ ok: true, game: games.shift()! }),
+      submitAnswer,
+      now: () => clock,
+    });
+    await h.wiring.starter.start();
+
+    // PlayClient'ın forma verdiği işleyici: `wiring.answerHandler(ring)`.
+    const focus = vi.fn();
+    const inputRef = { current: { focus } as unknown as HTMLInputElement };
+    const form = AnswerForm({
+      clue: "İlk harf ipucu",
+      answerText: "elma",
+      onAnswerChange: vi.fn(),
+      onResolve: h.wiring.answerHandler(h.state.ring),
+      inputRef,
+      flight: h.wiring.answerFlight,
+      pending: false,
+      error: null,
+    });
+    const submitted = handler(findOne(form, (el) => el.type === "form"), "onSubmit")({ preventDefault: vi.fn() });
+
+    clock += GAME_DURATION_MS;
+    await h.wiring.handleTick();
+    await h.wiring.starter.start();
+    // Yeni oyunun kutusu aynı ref'e oturur.
+    const newFocus = vi.fn();
+    inputRef.current = { focus: newFocus } as unknown as HTMLInputElement;
+    releaseAnswer({ ok: true, outcome: "correct" });
+    await submitted;
+
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(newFocus).not.toHaveBeenCalled();
+    expect(h.state.selectedLetter).toBe("ç");
   });
 });
 
@@ -380,12 +490,53 @@ describe("createPlayWiring — bitiş anı ve gösterilen süre", () => {
 
     // Oyuncu başka bir harfe cevap yazar: oyun sürüyor, bitiş anı silinir
     clock = 150_000;
-    await h.wiring.resolveCurrent("yanlış cevap");
+    await h.wiring.resolveCurrent("yanlış cevap", h.state.ring);
     expect(h.state.selectedLetter).toBe("b");
 
     clock = 190_000;
     await h.wiring.finishGame("manual");
     expect(h.state.elapsedSeconds).toBe(180);
+  });
+
+  it("bitirme uçarken dönen cevap gösterilen süreyi değiştirmez", async () => {
+    let clock = 10_000;
+    let releaseFinish!: (result: SubmitFinishResult) => void;
+    const submitFinish = () => new Promise<SubmitFinishResult>((resolve) => (releaseFinish = resolve));
+    const h = createWiringHarness({ submitFinish, now: () => clock });
+    await h.wiring.starter.start();
+
+    clock = 130_000;
+    const finishing = h.wiring.finishGame("manual");
+    await h.wiring.resolveCurrent("elma", h.state.ring);
+    clock = 139_000;
+    releaseFinish({ ok: true, result: SAMPLE_FINISH });
+    await finishing;
+
+    expect(h.state.elapsedSeconds).toBe(120);
+  });
+
+  it("bitirme uçarken dönen cevap, o bitirme başarısız olursa tekrar denemenin anını da silmez", async () => {
+    let clock = 10_000;
+    let releaseFinish!: (result: SubmitFinishResult) => void;
+    const submitFinish = vi.fn(
+      () => new Promise<SubmitFinishResult>((resolve) => (releaseFinish = resolve)),
+    );
+    const h = createWiringHarness({ submitFinish, now: () => clock });
+    await h.wiring.starter.start();
+
+    clock = 130_000;
+    const first = h.wiring.finishGame("manual");
+    await h.wiring.resolveCurrent("elma", h.state.ring);
+    releaseFinish({ ok: false, reason: "http", status: 500 });
+    await first;
+    expect(h.state.finishState.failed).toBe(true);
+
+    clock = 170_000;
+    const retry = h.wiring.finishGame("manual");
+    releaseFinish({ ok: true, result: SAMPLE_FINISH });
+    await retry;
+
+    expect(h.state.elapsedSeconds).toBe(120);
   });
 
   it("saat doldurunca otomatik bitirme aynı anı kullanır", async () => {
