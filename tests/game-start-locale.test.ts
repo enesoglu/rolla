@@ -5,11 +5,18 @@ import { eq, inArray } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../auth", () => ({ auth: vi.fn() }));
+// Gerçek seçim çalışır; yalnız boş havuz denemesi tek seferlik sonuç verir.
+vi.mock("../lib/questions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/questions")>();
+  return { ...actual, pickOneQuestionPerLetter: vi.fn(actual.pickOneQuestionPerLetter) };
+});
 
 import { POST as startGame } from "../app/api/game/route";
 import { auth } from "../auth";
 import { gameAnswers, gameSessions, questions } from "../db/schema";
 import { db } from "../lib/db";
+import { finishGame } from "../lib/finish-game";
+import { pickOneQuestionPerLetter } from "../lib/questions";
 import { cleanupFixtures, createQuestion, createUser, trackSession, warmPool } from "./support/db-fixtures";
 
 const authMock = vi.mocked(auth) as unknown as ReturnType<typeof vi.fn>;
@@ -78,6 +85,7 @@ describe("POST /api/game — dil seçimi", () => {
     const game = await callStartGame();
 
     expect(game.status).toBe(200);
+    expect(game.body.questions.map((q) => q.letter)).toContain("a");
     const locales = await localesOfQuestionIds(game.body.questions.map((q) => q.questionId));
     expect(locales.every((locale) => locale === "tr")).toBe(true);
 
@@ -162,6 +170,31 @@ describe("POST /api/game — dil seçimi", () => {
 
     const sessions = await db.select().from(gameSessions).where(eq(gameSessions.userId, userId));
     expect(sessions).toHaveLength(0);
+  });
+
+  it("havuz boşsa 503 döner ve oturum açmaz", async () => {
+    const userId = await createUser();
+    authMock.mockResolvedValue({ user: { id: userId } });
+    vi.mocked(pickOneQuestionPerLetter).mockReturnValueOnce([]);
+
+    const game = await callStartGame({ locale: "en" });
+
+    expect(game.status).toBe(503);
+    expect(await db.select().from(gameSessions).where(eq(gameSessions.userId, userId))).toHaveLength(0);
+  });
+
+  it("biten İngilizce oyunun cevap anahtarı İngilizce alfabe sırasında", async () => {
+    const userId = await createUser();
+    authMock.mockResolvedValue({ user: { id: userId } });
+    await seedBothPools();
+
+    const game = await callStartGame({ locale: "en" });
+    const finished = await finishGame({ userId, sessionId: game.body.sessionId });
+
+    // Türkçe alfabede 'w' yoktur (indeks -1): yanlış alfabeyle başa geçerdi.
+    const letters = finished.status === "ok" ? finished.result.answerKey.map((k) => k.letter) : [];
+    expect(letters.indexOf("a")).toBe(0);
+    expect(letters.indexOf("w")).toBeGreaterThan(0);
   });
 
   it("bozuk JSON gövde 400 döner", async () => {

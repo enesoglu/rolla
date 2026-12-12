@@ -143,6 +143,13 @@ describe("db/seed --locale en", () => {
     expect(await seededRows()).toHaveLength(0);
   });
 
+  it("--locale en dosyasız çağrılırsa çıkar: Türkçe pilot dosyasına düşmez", async () => {
+    const result = tryRunSeed(["--locale", "en"]);
+
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain("dosya yolu gerekli");
+  });
+
   it("bilinmeyen bayrak anında çıkar ve hiçbir şey yazmaz", async () => {
     const result = tryRunSeed([enFile, "draft", "--harf"]);
 

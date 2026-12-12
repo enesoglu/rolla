@@ -22,6 +22,9 @@ export const ENGLISH_ALPHABET = [
 /** Harf sırası karşılaştırmalarının parametresi; iki halka da aynı arayüzü kullanır. */
 export type Alphabet = readonly string[];
 
+/** Bir dilin halkası. Anahtarlar db/schema.ts'teki locale enum'uyla aynıdır. */
+export const ALPHABETS = { tr: TURKISH_ALPHABET, en: ENGLISH_ALPHABET } as const;
+
 export function alphabetIndex(letter: string, alphabet: Alphabet = TURKISH_ALPHABET): number {
   return alphabet.indexOf(letter);
 }

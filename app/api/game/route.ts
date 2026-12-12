@@ -53,6 +53,10 @@ export async function POST(request: Request) {
     .where(and(eq(questions.status, "active"), eq(questions.locale, gameLocale)));
 
   const selected = pickOneQuestionPerLetter(activeQuestions);
+  // Boş havuz (ör. henüz yüklenmemiş İngilizce) oynanamaz bir oturum üretmesin.
+  if (selected.length === 0) {
+    return NextResponse.json({ error: "Bu dilde oynanacak soru yok" }, { status: 503 });
+  }
   const sessionId = await createGameSession(userId, selected, gameLocale);
 
   return NextResponse.json({

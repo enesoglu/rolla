@@ -77,6 +77,13 @@ function parseArgs(argv: string[]): { locale: keyof typeof SOURCE_ID_FIELD; posi
 }
 
 const { locale, positional } = parseArgs(process.argv.slice(2));
+// Varsayılan dosya Türkçe pilottur: İngilizce çağrı onu açıp her satırı atlar
+// ve 0 soruyla "başarılı" biterdi.
+if (locale === "en" && !positional[0]) {
+  console.error("--locale en için dosya yolu gerekli: npm run db:seed -- data/x.jsonl --locale en");
+  process.exit(1);
+}
+
 const filePath = positional[0] ?? "data/c_pilot_clues.jsonl";
 const status = (positional[1] ?? "active") as "active" | "draft";
 

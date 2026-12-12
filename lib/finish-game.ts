@@ -9,6 +9,7 @@
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { acceptedAnswers, gameAnswers, gameSessions, questions } from "../db/schema";
+import { ALPHABETS } from "./alphabet";
 import { db } from "./db";
 import {
   buildAnswerKey,
@@ -36,7 +37,7 @@ export async function finishGame(input: {
   const { sessionId } = input;
 
   const [session] = await db
-    .select({ userId: gameSessions.userId })
+    .select({ userId: gameSessions.userId, locale: gameSessions.locale })
     .from(gameSessions)
     .where(eq(gameSessions.id, sessionId))
     .limit(1);
@@ -93,7 +94,7 @@ export async function finishGame(input: {
         .where(inArray(acceptedAnswers.questionId, questionIds))
     : [];
 
-  const answerKey = buildAnswerKey(rows, answers);
+  const answerKey = buildAnswerKey(rows, answers, ALPHABETS[session.locale]);
 
   return {
     status: "ok",

@@ -1,4 +1,4 @@
-import { compareByAlphabet } from "./alphabet";
+import { compareByAlphabet, TURKISH_ALPHABET, type Alphabet } from "./alphabet";
 import type { GameAnswerOutcome } from "./answer";
 
 export type SessionSummary = {
@@ -46,11 +46,12 @@ export type AnswerKeyItem = {
 
 /**
  * Sonuç ekranının cevap anahtarı: her harf için oyuncunun yazdığı ham
- * cevap, sonucu ve kanonik doğru cevap. Türkçe alfabe sırasında döner.
+ * cevap, sonucu ve kanonik doğru cevap. Oturumun dilinin alfabe sırasında döner.
  */
 export function buildAnswerKey(
   rows: AnswerRow[],
   accepted: AcceptedAnswerRow[],
+  alphabet: Alphabet = TURKISH_ALPHABET,
 ): AnswerKeyItem[] {
   const acceptedByQuestion = new Map<number, AcceptedAnswerRow[]>();
   for (const a of accepted) {
@@ -61,7 +62,7 @@ export function buildAnswerKey(
 
   return rows
     .slice()
-    .sort((a, b) => compareByAlphabet(a.letter, b.letter))
+    .sort((a, b) => compareByAlphabet(a.letter, b.letter, alphabet))
     .map((r) => {
       const list = acceptedByQuestion.get(r.questionId) ?? [];
       const canonical = list.find((a) => a.isCanonical) ?? list[0];
