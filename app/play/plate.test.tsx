@@ -7,6 +7,7 @@ import {
   EmptyPlate,
   Plate,
   ringStatusToPlateState,
+  StaticPlate,
   type PlateState,
 } from "./plate";
 
@@ -102,6 +103,43 @@ describe("Plate — altı durum, işaretler ve Türkçe ekran okuyucu etiketleri
     expect(empty.props["aria-hidden"]).toBe("true");
     expect(empty.props.onClick).toBeUndefined();
     expect(textOf(empty)).toBe("");
+  });
+});
+
+describe("StaticPlate", () => {
+  it("Türkçe büyük harf kullanır ve durum işaretlerini (tick, diagonal, hollow-dot) çizer", () => {
+    const correct = StaticPlate({ letter: "i", state: "correct", srOutcome: "doğru" });
+    const wrong = StaticPlate({ letter: "ş", state: "wrong", srOutcome: "yanlış" });
+    const passed = StaticPlate({ letter: "ğ", state: "passed", srOutcome: "pas geçildi" });
+    const idle = StaticPlate({ letter: "ı", state: "idle", srOutcome: "yetişmedi" });
+
+    expect(textOf(correct)).toBe("İ, doğru");
+    expect(findOne(correct, (el) => el.props["data-mark"] !== undefined).props["data-mark"]).toBe(
+      "tick",
+    );
+    expect(correct.props["aria-hidden"]).toBeUndefined();
+
+    expect(textOf(wrong)).toBe("Ş, yanlış");
+    expect(findOne(wrong, (el) => el.props["data-mark"] !== undefined).props["data-mark"]).toBe(
+      "diagonal",
+    );
+
+    expect(textOf(passed)).toBe("Ğ, pas geçildi");
+    expect(findOne(passed, (el) => el.props["data-mark"] !== undefined).props["data-mark"]).toBe(
+      "hollow-dot",
+    );
+
+    expect(textOf(idle)).toBe("I, yetişmedi");
+    expect(findAll(idle, (el) => el.props["data-mark"] !== undefined)).toEqual([]);
+  });
+
+  it("srOutcome verilmediğinde plaka ekran okuyucudan gizli ve buton değildir", () => {
+    const decorative = StaticPlate({ letter: "r", state: "current" });
+
+    expect(decorative.type).toBe("span");
+    expect(decorative.props["aria-hidden"]).toBe("true");
+    expect(decorative.props.onClick).toBeUndefined();
+    expect(findOne(decorative, (el) => el.props["data-mark"] === "current")).toBeTruthy();
   });
 });
 

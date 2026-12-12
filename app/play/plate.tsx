@@ -77,6 +77,55 @@ export function Plate({ letter, state, onSelect, className, style, plateKey }: P
   );
 }
 
+export type StaticPlateState = "idle" | "current" | "correct" | "wrong" | "passed";
+
+export type StaticPlateProps = {
+  letter: string;
+  state: StaticPlateState;
+  /**
+   * Ekran okuyucu için sonuç sözcüğü (ör. "doğru", "yanlış").
+   * Verilmediğinde plaka salt dekoratiftir ve ekran okuyucudan gizlenir.
+   */
+  srOutcome?: string;
+  className?: string;
+  plateKey?: string;
+};
+
+/**
+ * Buton olmayan emaye harf plakası (wordmark ve sonuç satırları için): Plate
+ * ile aynı durum işaretlerini çizer, farkı tıklanabilir olmamasıdır.
+ * Hook içermez; düz fonksiyon olarak çağrılabilir.
+ */
+export function StaticPlate({
+  letter,
+  state,
+  srOutcome,
+  className,
+  plateKey,
+}: StaticPlateProps) {
+  const displayLetter = letter.toLocaleUpperCase("tr-TR");
+  const classes = ["plate", `plate--${state}`, "h-11 w-11 shrink-0", className ?? ""]
+    .filter(Boolean)
+    .join(" ");
+
+  if (!srOutcome) {
+    return (
+      <span key={plateKey} aria-hidden="true" data-state={state} className={classes}>
+        {renderStateMark(state)}
+        <span className="relative z-10">{displayLetter}</span>
+      </span>
+    );
+  }
+
+  return (
+    <span key={plateKey} data-state={state} className={classes}>
+      {renderStateMark(state)}
+      <span className="relative z-10">{displayLetter}</span>
+      <span className="sr-only">{`, ${srOutcome}`}</span>
+    </span>
+  );
+}
+
 function renderStateMark(state: PlateState) {
   switch (state) {
     case "correct":
