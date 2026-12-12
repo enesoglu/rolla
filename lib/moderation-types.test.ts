@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseReportType, parseRowId, REPORT_TYPES } from "./moderation-types";
+import { MAX_ROW_ID, parseReportType, parseRowId, REPORT_TYPES } from "./moderation-types";
 
 describe("parseReportType", () => {
   it("accepts every report type in the schema", () => {
@@ -40,5 +40,13 @@ describe("parseRowId", () => {
   it("rejects an id beyond the integer range of the column", () => {
     expect(parseRowId("2147483648")).toBeNull();
     expect(parseRowId("99999999999999999999")).toBeNull();
+  });
+});
+
+describe("MAX_ROW_ID", () => {
+  it("is the top of a Postgres integer, the one bound both id gates sit on", () => {
+    expect(MAX_ROW_ID).toBe(2_147_483_647);
+    expect(parseRowId(String(MAX_ROW_ID))).toBe(MAX_ROW_ID);
+    expect(parseRowId(String(MAX_ROW_ID + 1))).toBeNull();
   });
 });

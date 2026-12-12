@@ -15,8 +15,13 @@ export type RevisionType = (typeof revisionType.enumValues)[number];
 export const REPORT_TYPES: readonly ReportType[] = reportType.enumValues;
 export const REPORT_STATUSES: readonly ReportStatus[] = reportStatus.enumValues;
 
-/** Largest value of a Postgres `integer` key; a bigger id would make the query fail. */
-const MAX_ROW_ID = 2_147_483_647;
+/**
+ * Largest value of a Postgres `integer` key; a bigger id would make the query
+ * fail. Both id kinds sit on this one bound: the URL segment of the
+ * moderation routes (`parseRowId` below) and the JSON body ids
+ * (`parseBodyId` in lib/read-json-body.ts) — one number, one source.
+ */
+export const MAX_ROW_ID = 2_147_483_647;
 
 /**
  * A row id taken from a URL segment: digits only, at least 1, and within the
