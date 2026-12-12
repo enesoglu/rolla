@@ -1,21 +1,33 @@
 @import "tailwindcss";
 
 /*
- * Renk ve boşluk değerleri burada CSS değişkeni olarak tanımlanır ki
- * tema (logo, palet) sonradan bu dosyaya dokunarak üstüne giydirilebilsin.
- * Değerler kasıtlı olarak sade — görsel cila bu aşamanın işi değil.
+ * Emaye sokak ve kapı numarası tabelalarından esinlenen renk ve tipografi
+ * token'ları. Mevcut semantik isimler (background, surface, accent, success,
+ * danger, muted...) diğer sayfalar kullandığı için yeni palete bağlanarak
+ * korunur; her iki temada da metin kontrastı en az 4.5:1'dir.
  */
 :root {
-  --color-background: #ffffff;
-  --color-foreground: #111111;
-  --color-surface: #f4f4f5;
-  --color-border: #d4d4d8;
+  --color-wall: #dce5e6;
+  --color-enamel: #fbfcfa;
+  --color-panel: #fbfcfa;
+  --color-ink: #13204d;
+  --color-cobalt: #1d3fa6;
+  --color-green: #17714a;
+  --color-red: #bf2430;
+  --color-yellow: #f4b81c;
 
-  --color-accent: #2563eb;
-  --color-accent-foreground: #ffffff;
-  --color-success: #16a34a;
-  --color-danger: #dc2626;
-  --color-muted: #71717a;
+  --color-background: var(--color-wall);
+  --color-foreground: var(--color-ink);
+  --color-surface: var(--color-panel);
+  --color-border: var(--color-ink);
+
+  --color-accent: var(--color-cobalt);
+  --color-accent-foreground: var(--color-enamel);
+  --color-success: var(--color-green);
+  --color-danger: var(--color-red);
+  --color-warning: #805900;
+  --color-muted: #3d4c73;
+  --color-focus: var(--color-cobalt);
 
   --spacing-xs: 0.25rem;
   --spacing-sm: 0.5rem;
@@ -24,6 +36,7 @@
   --spacing-xl: 2.5rem;
 
   --radius-sm: 0.25rem;
+  --radius-plate: 0.375rem;
   --radius-md: 0.5rem;
 
   /*
@@ -42,7 +55,34 @@
   --container-text: 42rem;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-wall: #101a3a;
+    --color-panel: #1a2750;
+    /* Emaye plakalar koyu temada da kendi renklerini korur. */
+
+    --color-foreground: var(--color-enamel);
+    --color-border: #6e82bd;
+    --color-accent: #7aa2ff;
+    --color-accent-foreground: #101a3a;
+    --color-success: #4fd195;
+    --color-danger: #ff7a85;
+    --color-warning: var(--color-yellow);
+    --color-muted: #b3c0e6;
+    --color-focus: var(--color-yellow);
+  }
+}
+
 @theme inline {
+  --color-wall: var(--color-wall);
+  --color-enamel: var(--color-enamel);
+  --color-panel: var(--color-panel);
+  --color-ink: var(--color-ink);
+  --color-cobalt: var(--color-cobalt);
+  --color-green: var(--color-green);
+  --color-red: var(--color-red);
+  --color-yellow: var(--color-yellow);
+
   --color-background: var(--color-background);
   --color-foreground: var(--color-foreground);
   --color-surface: var(--color-surface);
@@ -51,7 +91,11 @@
   --color-accent-foreground: var(--color-accent-foreground);
   --color-success: var(--color-success);
   --color-danger: var(--color-danger);
+  --color-warning: var(--color-warning);
   --color-muted: var(--color-muted);
+
+  --font-sans: var(--font-sofia-sans), system-ui, sans-serif;
+  --font-display: var(--font-sofia-condensed), system-ui, sans-serif;
 
   --spacing-xs: var(--spacing-xs);
   --spacing-sm: var(--spacing-sm);
@@ -60,6 +104,7 @@
   --spacing-xl: var(--spacing-xl);
 
   --radius-sm: var(--radius-sm);
+  --radius-plate: var(--radius-plate);
   --radius-md: var(--radius-md);
 
   --container-field: var(--container-field);
@@ -69,4 +114,256 @@
 body {
   background: var(--color-background);
   color: var(--color-foreground);
+  font-family: var(--font-sans);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+/* Klavye odağı her interaktif öğede net görünür. */
+:where(button, input, textarea, select, a, summary, [tabindex]):focus-visible {
+  outline: 2.5px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/*
+ * Emaye harf plakası: 6px köşe, preslenmiş emaye iç çerçeve çizgisi ve
+ * yalnızca aksiyona yanıt olarak 160 ms renk geçişi.
+ */
+.plate {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-plate);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(1.1875rem, calc(var(--loop-cell, 44px) * 0.42), 1.875rem);
+  line-height: 1;
+  user-select: none;
+  transition-property: background-color, color, border-color;
+  transition-duration: 160ms;
+  transition-timing-function: ease-out;
+}
+
+.plate:focus-visible {
+  z-index: 20;
+}
+
+.plate::before {
+  content: "";
+  position: absolute;
+  inset: 2.5px;
+  border-radius: 3.5px;
+  border: 1px solid var(--plate-rim, transparent);
+  pointer-events: none;
+}
+
+.plate--idle {
+  background-color: var(--color-enamel);
+  color: var(--color-ink);
+  border: 1.5px solid var(--color-ink);
+  --plate-rim: rgba(19, 32, 77, 0.28);
+}
+
+.plate--current {
+  background-color: var(--color-cobalt);
+  color: var(--color-enamel);
+  border: 1.5px solid var(--color-ink);
+  --plate-rim: rgba(251, 252, 250, 0.88);
+}
+
+.plate--current::before {
+  border-width: 1.5px;
+}
+
+.plate--correct {
+  background-color: var(--color-green);
+  color: var(--color-enamel);
+  border: 1.5px solid var(--color-ink);
+  --plate-rim: rgba(251, 252, 250, 0.45);
+}
+
+.plate--wrong {
+  background-color: var(--color-red);
+  color: var(--color-enamel);
+  border: 1.5px solid var(--color-ink);
+  --plate-rim: rgba(251, 252, 250, 0.45);
+}
+
+.plate--passed {
+  background-color: var(--color-yellow);
+  color: var(--color-ink);
+  border: 1.5px solid var(--color-ink);
+  --plate-rim: rgba(19, 32, 77, 0.38);
+}
+
+.plate--not-in-game {
+  background-color: transparent;
+  color: var(--color-muted);
+  border: 1.5px dashed var(--color-border);
+  cursor: not-allowed;
+}
+
+.plate--not-in-game::before {
+  display: none;
+}
+
+.plate--empty {
+  background-color: var(--color-enamel);
+  border: 1.5px solid var(--color-ink);
+  --plate-rim: rgba(19, 32, 77, 0.2);
+  opacity: 0.55;
+}
+
+/*
+ * 8 × 7 dikdörtgen halka: kenarda 26 plaka, ortada 6 × 5 alanda ipucu.
+ * Telefonda hücre 44px (8 × 44 = 352px, 360px ekrana yatay kaydırmasız sığar);
+ * hem genişlik hem yükseklik izin verdiğinde 76px'e kadar büyür.
+ */
+.plate-loop {
+  --loop-gap: 0px;
+  --loop-cell: clamp(
+    44px,
+    min(
+      calc((100vw - 8px - 7 * var(--loop-gap)) / 8),
+      calc((100dvh - 220px - 6 * var(--loop-gap)) / 7)
+    ),
+    76px
+  );
+  display: grid;
+  grid-template-columns: repeat(8, var(--loop-cell));
+  grid-template-rows: repeat(7, var(--loop-cell));
+  gap: var(--loop-gap);
+  justify-content: center;
+}
+
+@media (min-width: 400px) and (min-height: 600px) {
+  .plate-loop {
+    --loop-gap: 4px;
+  }
+}
+
+@media (min-width: 640px) {
+  .plate-loop {
+    --loop-cell: clamp(
+      44px,
+      min(
+        calc((100vw - 48px - 7 * var(--loop-gap)) / 8),
+        calc((100dvh - 236px - 6 * var(--loop-gap)) / 7)
+      ),
+      76px
+    );
+  }
+}
+
+.plate-loop-track {
+  display: contents;
+}
+
+.plate-loop-slot {
+  grid-row: var(--loop-row);
+  grid-column: var(--loop-col);
+  width: 100%;
+  height: 100%;
+}
+
+.plate-loop-clue {
+  grid-column: 2 / 8;
+  grid-row: 2 / 7;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  padding: var(--spacing-sm) var(--spacing-md);
+  text-align: center;
+}
+
+.plate-loop-clue-text {
+  margin: auto;
+  max-width: 100%;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(1.25rem, calc(var(--loop-cell) * 0.58), 2.75rem);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  color: var(--color-foreground);
+}
+
+/*
+ * Görünür yükseklik küçüldüğünde (küçük telefonda klavye açıkken) halka tek bir
+ * yatay şeride dönüşür, ipucu onun altına iner. Yalnızca CSS: halka sırası
+ * aktif harf görünür kalacak biçimde döner ve tüm harfler kaydırmayla erişilebilir kalır.
+ */
+@media (max-height: 520px) {
+  .game-screen {
+    padding-top: var(--spacing-xs);
+    padding-bottom: var(--spacing-xs);
+    gap: var(--spacing-xs);
+  }
+
+  .plate-loop {
+    --loop-cell: 44px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    max-width: var(--container-field);
+    gap: var(--spacing-xs);
+  }
+
+  .plate-loop-track {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    gap: var(--spacing-xs);
+    padding: 3px 2px;
+    scrollbar-width: thin;
+  }
+
+  .plate-loop-slot {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    order: var(--strip-order, 0);
+    scroll-snap-align: center;
+  }
+
+  .plate-loop-empty {
+    display: none;
+  }
+
+  .plate-loop-clue {
+    grid-column: auto;
+    grid-row: auto;
+    overflow: visible;
+    max-height: none;
+    padding: var(--spacing-xs) var(--spacing-sm);
+  }
+
+  .plate-loop-clue-text {
+    font-size: 1.0625rem;
+    line-height: 1.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0ms !important;
+    scroll-behavior: auto !important;
+  }
 }
