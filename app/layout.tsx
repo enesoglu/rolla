@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Sofia_Sans, Sofia_Sans_Condensed } from "next/font/google";
 import type { ReactNode } from "react";
 
@@ -22,6 +22,9 @@ export const metadata: Metadata = {
   title: "rolla",
   description: "Türkçe pasaparola oyunu",
 };
+
+// Android Chrome: klavye açılınca sayfa da küçülsün, oyun ekranı altında kalmasın.
+export const viewport: Viewport = { interactiveWidget: "resizes-content" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

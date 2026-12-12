@@ -1,49 +1,81 @@
+import type { CSSProperties, Ref } from "react";
+
 import { TURKISH_ALPHABET as ALPHABET } from "../../lib/alphabet";
 import type { RingState } from "../../lib/ring";
-import { TOUCH_TARGET_CLASS } from "./touch-target";
+import { emptyLoopCells, loopCell, stripOrder, type LoopCell } from "./loop-layout";
+import { EmptyPlate, Plate, ringStatusToPlateState } from "./plate";
+
+/** Cevap kutusu ipucunu ekran okuyucuya bununla bağlar (aria-describedby). */
+export const CLUE_ID = "ipucu";
 
 type LetterRingProps = {
   ring: RingState;
   onSelectLetter: (letter: string) => void;
+  /** Halkanın ortasında (kısa görünür yükseklikte şeridin altında) gösterilen ipucu. */
+  clue?: string | null;
+  alphabet?: readonly string[];
+  /** Şerit görünümünde kaydırılan öğe; yeni harfte başa alınır. */
+  trackRef?: Ref<HTMLDivElement>;
 };
 
-/**
- * Harf halkası. Hook içermiyor (bkz. answer-form.tsx). 26 buton dar ekranda
- * küçülmesin diye her biri dokunma hedefi tabanında ve satırlara sarılıyor.
- */
-export function LetterRing({ ring, onSelectLetter }: LetterRingProps) {
-  return (
-    <div className="flex flex-wrap justify-center gap-xs" role="list" aria-label="Harf halkası">
-      {ALPHABET.map((letter) => (
-        <button
-          key={letter}
-          type="button"
-          disabled={ring[letter] === undefined}
-          onClick={() => onSelectLetter(letter)}
-          className={ringButtonClass(ring[letter])}
-          aria-current={ring[letter] === "active"}
-        >
-          {letter.toLocaleUpperCase("tr-TR")}
-        </button>
-      ))}
-    </div>
-  );
+type LoopSlotStyle = CSSProperties & {
+  "--loop-row": number;
+  "--loop-col": number;
+  "--strip-order": number;
+};
+
+function slotStyle(cell: LoopCell, order: number): LoopSlotStyle {
+  return {
+    "--loop-row": cell.row,
+    "--loop-col": cell.col,
+    "--strip-order": order,
+  };
 }
 
-function ringButtonClass(status: RingState[string] | undefined): string {
-  const base = `rounded-sm p-sm ${TOUCH_TARGET_CLASS}`;
-  switch (status) {
-    case "active":
-      return `${base} bg-accent text-accent-foreground`;
-    case "correct":
-      return `${base} bg-success text-accent-foreground`;
-    case "wrong":
-      return `${base} bg-danger text-accent-foreground`;
-    case "passed":
-      return `${base} bg-muted text-accent-foreground`;
-    case "idle":
-      return `${base} bg-surface text-foreground border border-border`;
-    default:
-      return `${base} bg-surface text-muted opacity-40`;
-  }
+/**
+ * 8 × 7 dikdörtgen emaye harf halkası; ipucu ortadaki 6 × 5 alanda durur.
+ * Görünür yükseklik küçüldüğünde (klavye açıkken) yalnızca CSS ile tek satırlık
+ * yatay şeride dönüşür ve ipucu şeridin altına iner. Hook içermez.
+ */
+export function LetterRing({
+  ring,
+  onSelectLetter,
+  clue = null,
+  alphabet = ALPHABET,
+  trackRef,
+}: LetterRingProps) {
+  const count = alphabet.length;
+  const activeIndex = alphabet.findIndex((letter) => ring[letter] === "active");
+  const empties = emptyLoopCells(count);
+
+  return (
+    <div className="plate-loop">
+      <div className="plate-loop-track" ref={trackRef} role="group" aria-label="Harf halkası">
+        {alphabet.map((letter, index) => {
+          const cell = loopCell(index, count);
+          const order = stripOrder(index, count, activeIndex);
+          return Plate({
+            plateKey: letter,
+            letter,
+            state: ringStatusToPlateState(ring[letter]),
+            onSelect: onSelectLetter,
+            className: "plate-loop-slot",
+            style: slotStyle(cell, order),
+          });
+        })}
+        {empties.map((cell, index) =>
+          EmptyPlate({
+            plateKey: `empty-${count + index}`,
+            className: "plate-loop-slot plate-loop-empty",
+            style: slotStyle(cell, count + index),
+          }),
+        )}
+      </div>
+      {clue ? (
+        <div className="plate-loop-clue">
+          <p id={CLUE_ID} className="plate-loop-clue-text">{clue}</p>
+        </div>
+      ) : null}
+    </div>
+  );
 }

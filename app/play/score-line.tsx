@@ -1,14 +1,15 @@
 import type { SessionSummary } from "../../lib/session";
 
 /**
- * Oyun sırasındaki canlı skor. Props, bitiş ekranının kullandığı
- * SessionSummary ile aynı şekilde (lib/ring.ts tallyRing üretir); metin
- * biçimi de bitiş ekranıyla aynı: "Doğru: n · Yanlış: n · Pas: n".
+ * Oyun sırasındaki canlı skor: "6 doğru", "1 yanlış", "2 pas" biçiminde
+ * orta nokta olmadan ayrı renkli sözcükler.
  */
 export function ScoreLine({ correctCount, wrongCount, passCount }: SessionSummary) {
   return (
-    <p>
-      Doğru: {correctCount} · Yanlış: {wrongCount} · Pas: {passCount}
+    <p className="flex flex-wrap items-center justify-center gap-x-md gap-y-xs text-sm font-semibold tabular-nums">
+      <span className="text-success">{correctCount} doğru</span>{" "}
+      <span className="text-danger">{wrongCount} yanlış</span>{" "}
+      <span className="text-warning">{passCount} pas</span>
     </p>
   );
 }

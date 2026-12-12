@@ -86,14 +86,14 @@ function fakeEvent(key?: string, calls?: string[]) {
 }
 
 describe("AnswerForm — Gönder ve Pas butonları", () => {
-  it("iki buton da formun içinde ve cevap kutusundan sonra geliyor", () => {
+  it("iki buton da formun içinde ve cevap kutusundan sonra Pas -> Gönder sırasıyla geliyor", () => {
     const { tree } = setup();
 
     const order = findAll(tree, (el) => ["input", "button"].includes(String(el.type))).map(
       (el) => (el.type === "input" ? "input" : (el.props.type ?? "button")),
     );
 
-    expect(order).toEqual(["input", "submit", "button"]);
+    expect(order).toEqual(["input", "button", "submit"]);
   });
 
   it("Gönder submit butonu, Pas ise formu göndermeyen normal buton", () => {
@@ -314,13 +314,15 @@ describe("AnswerForm — dar ekran (~400px) düzeni", () => {
     expect(order).toEqual(["input", "button", "button"]);
   });
 
-  it("butonlar tam genişlikte bir satırda, genişliği eşit paylaşıyor", () => {
+  it("butonlar tam genişlikte bir satırda: sarı Pas solda, kobalt Gönder sağda ve daha geniş", () => {
     const { tree, gonder, pas } = setup();
     const row = findOne(tree, (el) => el.type === "div");
 
     expect(classesOf(row)).toEqual(expect.arrayContaining(["flex", "w-full"]));
-    expect(classesOf(gonder)).toContain("flex-1");
-    expect(classesOf(pas)).toContain("flex-1");
+    expect(classesOf(pas)).toEqual(expect.arrayContaining(["flex-1", "bg-yellow", "text-ink"]));
+    expect(classesOf(gonder)).toEqual(
+      expect.arrayContaining(["flex-[2]", "bg-cobalt", "text-enamel"]),
+    );
   });
 
   it("sabit piksel genişliği yok: taşma yaratacak w-/min-w-/max-w- sayısal ya da keyfi sınıf kullanılmıyor", () => {

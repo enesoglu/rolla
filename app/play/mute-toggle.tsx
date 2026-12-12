@@ -15,7 +15,7 @@ export function MuteToggle({ muted, onToggle }: MuteToggleProps) {
     <button
       type="button"
       onClick={onToggle}
-      className={`text-muted text-sm underline ${TOUCH_TARGET_CLASS}`}
+      className={`rounded-sm px-xs text-muted text-sm underline underline-offset-4 hover:text-foreground ${TOUCH_TARGET_CLASS}`}
     >
       {muted ? "Sesi aç" : "Sesi kapat"}
     </button>

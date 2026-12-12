@@ -222,13 +222,14 @@ describe("GameScreen — ekran taşınırken davranış korundu", () => {
     expect(textOf(timer.props.children)).toBe("05:07");
   });
 
-  it("skor satırı halka durumundan besleniyor", () => {
+  it("skor satırı halka durumundan besleniyor ve ipucu halkanın içinde yer alıyor", () => {
     const { tree } = render();
 
     const paragraphs = findAll(tree, (el) => el.type === "p", { expand: true }).map((p) =>
       textOf(p.props.children),
     );
-    expect(paragraphs).toContain("Doğru: 1 · Yanlış: 1 · Pas: 1");
+    expect(paragraphs).toContain("1 doğru 1 yanlış 1 pas");
+    expect(paragraphs).toContain("Miyavlayan evcil hayvan");
   });
 
   it("form yokken 'Sıradaki harf yok.' gösterilir", () => {
@@ -309,5 +310,43 @@ describe("GameScreen — oyunu bitirme başarısız olunca", () => {
       const [button] = retryButton(tree);
       expect(meetsFloor(button)).toBe(true);
     }
+  });
+});
+
+describe("GameScreen — ipucu ve klavye görünümü", () => {
+  const screen = (compact?: boolean) =>
+    GameScreen({
+      minutes: "05",
+      seconds: "07",
+      muted: false,
+      onToggleMuted: vi.fn(),
+      ring: buildRing(),
+      onSelectLetter: vi.fn(),
+      compact,
+      answerForm: {
+        clue: "Miyavlayan evcil hayvan",
+        answerText: "",
+        onAnswerChange: vi.fn(),
+        onResolve: vi.fn(async () => {}),
+        inputRef: { current: null },
+        flight: createSingleFlight(),
+        pending: false,
+        error: null,
+      },
+      finishFailure: null,
+    });
+
+  it("cevap kutusu ipucunu ekran okuyucuya bağlar", () => {
+    const tree = screen();
+    const input = findAll(tree, (el) => el.type === "input", { expand: true })[0];
+    const clue = findAll(tree, (el) => el.props.id === input.props["aria-describedby"], { expand: true });
+
+    expect(clue).toHaveLength(1);
+    expect(clue[0].props.children).toBe("Miyavlayan evcil hayvan");
+  });
+
+  it("data-compact yalnızca klavye açıkken yazılır", () => {
+    expect(screen(true).props["data-compact"]).toBe(true);
+    expect(screen(false).props["data-compact"]).toBeUndefined();
   });
 });

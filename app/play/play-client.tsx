@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { TURKISH_ALPHABET as ALPHABET } from "../../lib/alphabet";
 import { GAME_DURATION_MS, isExpired, remainingSeconds } from "../../lib/countdown";
@@ -17,6 +17,7 @@ import { createSingleFlight } from "../../lib/single-flight";
 import { isMuted, playCorrect, playPass, playWrong, primeAudioContext, setMuted } from "../../lib/sound";
 import { submitAnswer, type AnswerOutcome } from "../../lib/submit-answer";
 import { submitFinish, type FinishResult } from "../../lib/submit-finish";
+import { readCompactView, subscribeCompactView } from "./compact-view";
 import { GameScreen } from "./game-screen";
 import { ReportControls } from "./report-controls";
 
@@ -36,6 +37,8 @@ export default function PlayClient() {
   const [finishResult, setFinishResult] = useState<FinishResult | null>(null);
   const [muted, setMutedState] = useState(() => isMuted());
   const inputRef = useRef<HTMLInputElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const compact = useSyncExternalStore(subscribeCompactView, readCompactView, () => false);
   // Aynı anda tek cevap/pas isteği. `pending` yalnızca arayüzü yansıtır; asıl
   // kilit `flight` içinde ve senkron (bkz. lib/single-flight.ts).
   const [pending, setPending] = useState(false);
@@ -94,6 +97,8 @@ export default function PlayClient() {
 
   useEffect(() => {
     inputRef.current?.focus();
+    // Şerit aktif harfi hep aynı yuvaya koyar; elle kaydırılmışsa başa dönsün.
+    trackRef.current?.scrollTo({ left: 0 });
   }, [selectedLetter]);
 
   function finishGame(trigger: FinishTrigger = "manual") {
@@ -192,6 +197,8 @@ export default function PlayClient() {
       }}
       ring={ring}
       onSelectLetter={handleSelectLetter}
+      compact={compact}
+      trackRef={trackRef}
       answerForm={
         selectedLetter && currentClue
           ? {

@@ -2,6 +2,7 @@ import type { FormEvent, KeyboardEvent, MouseEvent, RefObject } from "react";
 
 import type { SingleFlight } from "../../lib/single-flight";
 import { primeAudioContext } from "../../lib/sound";
+import { CLUE_ID } from "./letter-ring";
 import { TOUCH_TARGET_CLASS } from "./touch-target";
 
 export type AnswerFormProps = {
@@ -23,12 +24,11 @@ export type AnswerFormProps = {
 };
 
 /**
- * Cevap kutusu ve onun tüm giriş yolları (Enter, Tab, Gönder, Pas). Kasıtlı
+ * Cevap kutusu ve onun tüm giriş yolları (Enter, Tab, Pas, Gönder). Kasıtlı
  * olarak hook içermiyor: düz bir fonksiyon gibi çağrılıp dönen element ağacı
  * gezilebiliyor, böylece testte jsdom kurmadan handler'lar doğrudan tetiklenir.
  */
 export function AnswerForm({
-  clue,
   answerText,
   onAnswerChange,
   onResolve,
@@ -101,20 +101,21 @@ export function AnswerForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex w-full max-w-field flex-col items-center gap-sm">
-      <p className="text-center">{clue}</p>
+    <form onSubmit={handleSubmit} className="loop-width flex w-full flex-col items-center gap-sm">
       <input
         ref={inputRef}
         value={answerText}
         onChange={(e) => onAnswerChange(e.target.value)}
         onKeyDown={handleKeyDown}
-        className={`w-full rounded-md border border-border p-sm ${TOUCH_TARGET_CLASS}`}
+        aria-label="Cevabın"
+        aria-describedby={CLUE_ID}
+        className={`w-full rounded-plate border border-border bg-surface px-md py-sm text-base text-foreground ${TOUCH_TARGET_CLASS}`}
         autoComplete="off"
       />
       {/*
-        Dar ekranda (~400px) butonlar cevap kutusunun ALTINDA, tam genişlikte
-        ve eşit paylaşımlı: sabit piksel genişliği yok, bu yüzden form
-        genişliğinin dışına taşıp yatay kaydırma çıkaramazlar.
+        Butonlar cevap kutusunun ALTINDA, tam genişlikte: önce sarı "Pas",
+        sonra daha geniş kobalt "Gönder". Sabit piksel genişliği yok, bu yüzden
+        form genişliğinin dışına taşıp yatay kaydırma çıkaramazlar.
 
         İstek uçarken butonlar aria-disabled: kilidi `flight` sağlıyor, bu sadece
         görünüm. Gerçek `disabled` KULLANILMIYOR — devre dışı buton fare olaylarını
@@ -123,23 +124,23 @@ export function AnswerForm({
         bilerek açık bırakılıyor: input devre dışı kalırsa klavye kapanır.
       */}
       <div className="flex w-full gap-sm">
-        {/* Gönder bir submit butonu: Enter'la aynı form onSubmit'inden geçer. */}
-        <button
-          type="submit"
-          onMouseDown={keepInputFocus}
-          aria-disabled={pending}
-          className={`flex-1 rounded-md bg-accent px-md py-sm text-accent-foreground aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
-        >
-          Gönder
-        </button>
         <button
           type="button"
           onClick={pass}
           onMouseDown={keepInputFocus}
           aria-disabled={pending}
-          className={`flex-1 rounded-md border border-border bg-surface px-md py-sm aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
+          className={`flex-1 rounded-plate border border-ink bg-yellow px-md py-sm font-semibold text-ink aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
         >
           Pas
+        </button>
+        {/* Gönder bir submit butonu: Enter'la aynı form onSubmit'inden geçer. */}
+        <button
+          type="submit"
+          onMouseDown={keepInputFocus}
+          aria-disabled={pending}
+          className={`flex-[2] rounded-plate border border-ink bg-cobalt px-md py-sm font-semibold text-enamel aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
+        >
+          Gönder
         </button>
       </div>
       {/* Başarısız istekte harf ilerlemez; oyuncu neden ilerlemediğini görsün, aynı soruyu tekrar denesin. */}

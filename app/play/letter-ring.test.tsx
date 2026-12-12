@@ -57,11 +57,35 @@ describe("LetterRing — dokunma hedefleri", () => {
     }
   });
 
-  it("dar ekranda küçülmek yerine satırlara sarılıyor", () => {
-    const { tree } = render();
-    const container = findOne(tree, byTag("div"));
+  it("8 × 7 CSS grid halkasında plakaları kenara, 12 kelimelik ipucunu ortaya yerleştirir", () => {
+    const longClue =
+      "Bir iki üç dört beş altı yedi sekiz dokuz on onbir oniki";
+    const tree = LetterRing({
+      ring: buildRing(),
+      onSelectLetter: vi.fn(),
+      clue: longClue,
+    });
 
-    expect(classesOf(container)).toEqual(expect.arrayContaining(["flex", "flex-wrap"]));
+    expect(classesOf(tree)).toContain("plate-loop");
+    const list = findOne(tree, (el) => el.props.role === "group");
+    expect(list.props["aria-label"]).toBe("Harf halkası");
+
+    const clueBox = findOne(tree, (el) => classesOf(el).includes("plate-loop-clue"));
+    expect(textOf(clueBox)).toBe(longClue);
+  });
+
+  it("25 harfli alfabede 25 harf düğmesi ve son yuvada tek bir boş plaka çizer", () => {
+    const alphabet25 = TURKISH_ALPHABET.slice(0, 25);
+    const tree = LetterRing({
+      ring: buildRing(),
+      onSelectLetter: vi.fn(),
+      alphabet: alphabet25,
+    });
+
+    expect(findAll(tree, byTag("button"))).toHaveLength(25);
+    const empties = findAll(tree, (el) => el.props["data-state"] === "empty");
+    expect(empties).toHaveLength(1);
+    expect(empties[0].props.style).toMatchObject({ "--loop-row": 2, "--loop-col": 1 });
   });
 });
 

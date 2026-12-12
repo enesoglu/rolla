@@ -7,6 +7,9 @@
  * korunur; her iki temada da metin kontrastı en az 4.5:1'dir.
  */
 :root {
+  color-scheme: light dark;
+  --plate-edge: var(--color-ink);
+
   --color-wall: #dce5e6;
   --color-enamel: #fbfcfa;
   --color-panel: #fbfcfa;
@@ -59,7 +62,9 @@
   :root {
     --color-wall: #101a3a;
     --color-panel: #1a2750;
-    /* Emaye plakalar koyu temada da kendi renklerini korur. */
+    /* Emaye plakalar koyu temada da kendi renklerini korur; kenarları açılır,
+       yoksa lacivert kenar lacivert duvarda kaybolur. */
+    --plate-edge: #b3c0e6;
 
     --color-foreground: var(--color-enamel);
     --color-border: #6e82bd;
@@ -117,17 +122,20 @@ body {
   font-family: var(--font-sans);
 }
 
-h1,
-h2,
-h3 {
-  font-family: var(--font-display);
-  font-weight: 700;
-}
+/* base katmanı: yardımcı sınıflar (font-semibold, outline-none) bunları ezebilsin. */
+@layer base {
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 700;
+  }
 
-/* Klavye odağı her interaktif öğede net görünür. */
-:where(button, input, textarea, select, a, summary, [tabindex]):focus-visible {
-  outline: 2.5px solid var(--color-focus);
-  outline-offset: 2px;
+  /* Klavye odağı her interaktif öğede net görünür. */
+  :where(button, input, textarea, select, a, summary, [tabindex]):focus-visible {
+    outline: 2.5px solid var(--color-focus);
+    outline-offset: 2px;
+  }
 }
 
 /*
@@ -166,14 +174,14 @@ h3 {
 .plate--idle {
   background-color: var(--color-enamel);
   color: var(--color-ink);
-  border: 1.5px solid var(--color-ink);
+  border: 1.5px solid var(--plate-edge);
   --plate-rim: rgba(19, 32, 77, 0.28);
 }
 
 .plate--current {
   background-color: var(--color-cobalt);
   color: var(--color-enamel);
-  border: 1.5px solid var(--color-ink);
+  border: 1.5px solid var(--plate-edge);
   --plate-rim: rgba(251, 252, 250, 0.88);
 }
 
@@ -184,21 +192,21 @@ h3 {
 .plate--correct {
   background-color: var(--color-green);
   color: var(--color-enamel);
-  border: 1.5px solid var(--color-ink);
+  border: 1.5px solid var(--plate-edge);
   --plate-rim: rgba(251, 252, 250, 0.45);
 }
 
 .plate--wrong {
   background-color: var(--color-red);
   color: var(--color-enamel);
-  border: 1.5px solid var(--color-ink);
+  border: 1.5px solid var(--plate-edge);
   --plate-rim: rgba(251, 252, 250, 0.45);
 }
 
 .plate--passed {
   background-color: var(--color-yellow);
   color: var(--color-ink);
-  border: 1.5px solid var(--color-ink);
+  border: 1.5px solid var(--plate-edge);
   --plate-rim: rgba(19, 32, 77, 0.38);
 }
 
@@ -215,7 +223,7 @@ h3 {
 
 .plate--empty {
   background-color: var(--color-enamel);
-  border: 1.5px solid var(--color-ink);
+  border: 1.5px solid var(--plate-edge);
   --plate-rim: rgba(19, 32, 77, 0.2);
   opacity: 0.55;
 }
@@ -225,7 +233,7 @@ h3 {
  * Telefonda hücre 44px (8 × 44 = 352px, 360px ekrana yatay kaydırmasız sığar);
  * hem genişlik hem yükseklik izin verdiğinde 76px'e kadar büyür.
  */
-.plate-loop {
+.game-screen {
   --loop-gap: 0px;
   --loop-cell: clamp(
     44px,
@@ -235,6 +243,15 @@ h3 {
     ),
     76px
   );
+  /* Üst satır ve cevap formu da halkayla aynı genişlikte: kenarlar hizalı kalır. */
+  --loop-width: calc(8 * var(--loop-cell) + 7 * var(--loop-gap));
+}
+
+.loop-width {
+  max-width: var(--loop-width);
+}
+
+.plate-loop {
   display: grid;
   grid-template-columns: repeat(8, var(--loop-cell));
   grid-template-rows: repeat(7, var(--loop-cell));
@@ -243,13 +260,13 @@ h3 {
 }
 
 @media (min-width: 400px) and (min-height: 600px) {
-  .plate-loop {
+  .game-screen {
     --loop-gap: 4px;
   }
 }
 
 @media (min-width: 640px) {
-  .plate-loop {
+  .game-screen {
     --loop-cell: clamp(
       44px,
       min(
@@ -299,62 +316,63 @@ h3 {
 
 /*
  * Görünür yükseklik küçüldüğünde (küçük telefonda klavye açıkken) halka tek bir
- * yatay şeride dönüşür, ipucu onun altına iner. Yalnızca CSS: halka sırası
+ * yatay şeride dönüşür, ipucu onun altına iner. data-compact'ı play-client verir
+ * (bkz. compact-view.ts): medya sorgusu klavyeyi göremez. Halka sırası
  * aktif harf görünür kalacak biçimde döner ve tüm harfler kaydırmayla erişilebilir kalır.
+ * scroll-snap YOK: sıra değişince tarayıcı eski hizalı harfi takip edip şeridi sona
+ * kaydırıyor ve aktif harf görünmez oluyordu (Chromium'da ölçüldü).
  */
-@media (max-height: 520px) {
-  .game-screen {
-    padding-top: var(--spacing-xs);
-    padding-bottom: var(--spacing-xs);
-    gap: var(--spacing-xs);
-  }
+.game-screen[data-compact] {
+  padding-top: var(--spacing-xs);
+  padding-bottom: var(--spacing-xs);
+  gap: var(--spacing-xs);
+  --loop-cell: 44px;
+  --loop-width: var(--container-field);
+}
 
-  .plate-loop {
-    --loop-cell: 44px;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    width: 100%;
-    max-width: var(--container-field);
-    gap: var(--spacing-xs);
-  }
+.game-screen[data-compact] .plate-loop {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  max-width: var(--container-field);
+  gap: var(--spacing-xs);
+}
 
-  .plate-loop-track {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
-    gap: var(--spacing-xs);
-    padding: 3px 2px;
-    scrollbar-width: thin;
-  }
+.game-screen[data-compact] .plate-loop-track {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  gap: var(--spacing-xs);
+  /* Odak halkası (2.5px + 2px boşluk) kırpılmasın. */
+  padding: 5px;
+  scrollbar-width: thin;
+}
 
-  .plate-loop-slot {
-    flex: 0 0 44px;
-    width: 44px;
-    height: 44px;
-    order: var(--strip-order, 0);
-    scroll-snap-align: center;
-  }
+.game-screen[data-compact] .plate-loop-slot {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  order: var(--strip-order, 0);
+}
 
-  .plate-loop-empty {
-    display: none;
-  }
+.game-screen[data-compact] .plate-loop-empty {
+  display: none;
+}
 
-  .plate-loop-clue {
-    grid-column: auto;
-    grid-row: auto;
-    overflow: visible;
-    max-height: none;
-    padding: var(--spacing-xs) var(--spacing-sm);
-  }
+.game-screen[data-compact] .plate-loop-clue {
+  grid-column: auto;
+  grid-row: auto;
+  overflow: visible;
+  max-height: none;
+  padding: var(--spacing-xs) var(--spacing-sm);
+}
 
-  .plate-loop-clue-text {
-    font-size: 1.0625rem;
-    line-height: 1.25;
-  }
+.game-screen[data-compact] .plate-loop-clue-text {
+  font-size: 1.0625rem;
+  line-height: 1.25;
 }
 
 @media (prefers-reduced-motion: reduce) {
