@@ -12,7 +12,8 @@
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx db/seed.ts",
-    "db:reset-pilot": "tsx db/reset-pilot-cli.ts"
+    "db:reset-pilot": "tsx db/reset-pilot-cli.ts",
+    "db:sync-clues": "tsx db/sync-clues-cli.ts"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "^1.0.0",
