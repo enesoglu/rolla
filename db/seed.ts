@@ -4,12 +4,20 @@
  *   npm run db:seed                         # data/c_pilot_clues.jsonl, active
  *   npm run db:seed -- data/x.jsonl         # başka dosya
  *   npm run db:seed -- data/x.jsonl draft   # taslak olarak
+ *   npm run db:seed -- data/x.jsonl draft --locale en   # İngilizce havuz
+ *
+ * --locale en: satırların kaynak id'si source_entry_id alanındadır ve
+ * difficulty_source 'frequency' olur (WordNet havuzu frekans listesinden
+ * sıralandı). locale verilmezse davranış bugünküyle aynıdır: Türkçe,
+ * source_madde_id, 'estimate'.
  *
  * Çalıştırmadan ÖNCE tools/validate_clues.py ile denetleyin; bu script
  * veriyi doğrulamaz, yazar.
  *
- * Tekrar çalıştırmak güvenlidir: (source_madde_id, clue) çifti zaten varsa
- * o satır atlanır. Yarım kalan bir aktarımı baştan çalıştırabilirsiniz.
+ * Tekrar çalıştırmak güvenlidir: (locale, source_madde_id, clue) üçlüsü
+ * zaten varsa o satır atlanır. Yarım kalan bir aktarımı baştan
+ * çalıştırabilirsiniz. Yinelenme denetimi dili de içerir, çünkü TDK madde
+ * id'leri ile WordNet entry id'leri çakışabilir.
  */
 
 import "dotenv/config";
@@ -27,13 +35,50 @@ type ClueRow = {
   accepted?: string[];
   difficulty?: number;
   style?: "duz" | "zipir";
+  /** Türkçe kaynağın (TDK) madde id'si. */
   source_madde_id?: number;
+  /** İngilizce kaynağın (WordNet) entry id'si — source_madde_id kolonuna yazılır. */
+  source_entry_id?: number;
   skip?: boolean;
   reason?: string;
 };
 
-const filePath = process.argv[2] ?? "data/c_pilot_clues.jsonl";
-const status = (process.argv[3] ?? "active") as "active" | "draft";
+/** Bir satırın kaynak id'si hangi alandan okunur — dile göre. */
+const SOURCE_ID_FIELD = { tr: "source_madde_id", en: "source_entry_id" } as const;
+
+/**
+ * Komut satırı: konumsal argümanlar (dosya, durum) + --locale tr|en bayrağı.
+ * Bilinmeyen bayrak veya geçersiz değer hemen çıkar: yanlış dil sessizce
+ * Türkçe havuza yazılırsa fark edilmez.
+ */
+function parseArgs(argv: string[]): { locale: keyof typeof SOURCE_ID_FIELD; positional: string[] } {
+  const positional: string[] = [];
+  let locale: keyof typeof SOURCE_ID_FIELD = "tr";
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--locale" || arg.startsWith("--locale=")) {
+      locale = (arg === "--locale" ? argv[++i] : arg.slice("--locale=".length)) as
+        | "tr"
+        | "en";
+      if (!["tr", "en"].includes(locale) || !locale) {
+        console.error(`Geçersiz locale: ${locale} (tr veya en)`);
+        process.exit(1);
+      }
+    } else if (arg.startsWith("--")) {
+      console.error(`Bilinmeyen seçenek: ${arg}`);
+      process.exit(1);
+    } else {
+      positional.push(arg);
+    }
+  }
+
+  return { locale, positional };
+}
+
+const { locale, positional } = parseArgs(process.argv.slice(2));
+const filePath = positional[0] ?? "data/c_pilot_clues.jsonl";
+const status = (positional[1] ?? "active") as "active" | "draft";
 
 if (!["active", "draft"].includes(status)) {
   console.error(`Geçersiz durum: ${status} (active veya draft)`);
@@ -73,19 +118,28 @@ try {
       continue;
     }
 
-    if (!row.letter || !row.clue || !row.accepted?.length || !row.source_madde_id) {
+    if (!row.letter || !row.clue || !row.accepted?.length) {
       problems.push(`satır ${lineNo}: zorunlu alan eksik, atlandı`);
       continue;
     }
+    // Kaynak id hangi alandan okunacağı dile bağlı; değeri her iki dilde de
+    // mevcut source_madde_id kolonunda saklanır.
+    const sourceId = locale === "en" ? row.source_entry_id : row.source_madde_id;
+    if (!sourceId) {
+      problems.push(`satır ${lineNo}: ${SOURCE_ID_FIELD[locale]} eksik, atlandı`);
+      continue;
+    }
 
-    // Aynı kaynak maddeden aynı ipucu zaten varsa tekrar yazma.
-    // (Aynı maddenin FARKLI ipuçları kasıtlıdır ve yazılır.)
+    // Aynı kaynak maddeden aynı ipucu zaten varsa tekrar yazma. Denetim
+    // locale'i de içerir: iki sözlüğün id'leri çakışır, aynı id+ipucu iki
+    // dilde ayrı satırdır. (Aynı maddenin FARKLI ipuçları kasıtlıdır ve yazılır.)
     const existing = await db
       .select({ id: questions.id })
       .from(questions)
       .where(
         and(
-          eq(questions.sourceMaddeId, row.source_madde_id),
+          eq(questions.locale, locale),
+          eq(questions.sourceMaddeId, sourceId),
           eq(questions.clue, row.clue),
         ),
       )
@@ -100,13 +154,16 @@ try {
       const [q] = await tx
         .insert(questions)
         .values({
+          locale,
           letter: row.letter!,
           clue: row.clue!,
           difficulty: row.difficulty ?? 2,
-          difficultySource: "estimate",
+          // Türkçe ipuçları tdk_refine'ın vekil puanıyla ('estimate') girdi;
+          // İngilizce havuz frekans listesinden sıralandı ('frequency').
+          difficultySource: locale === "en" ? "frequency" : "estimate",
           style: row.style ?? "duz",
           status,
-          sourceMaddeId: row.source_madde_id!,
+          sourceMaddeId: sourceId,
         })
         .returning({ id: questions.id });
 
@@ -139,7 +196,7 @@ try {
   }
 
   console.log("=".repeat(56));
-  console.log(`AKTARIM — ${filePath}`);
+  console.log(`AKTARIM — ${filePath} (locale: ${locale})`);
   console.log("=".repeat(56));
   console.log(`  Dosyadaki satır       : ${rows.length}`);
   console.log(`  Eklenen soru          : ${inserted}  (durum: ${status})`);
