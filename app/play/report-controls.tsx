@@ -1,10 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import type { Ref } from "react";
 
 import type { ReportType } from "../../lib/moderation-types";
 import { NOTE_MAX_LENGTH } from "../../lib/report-note";
 import type { AnswerKeyItem } from "../../lib/session";
+import { TOUCH_TARGET_CLASS } from "./touch-target";
+
+export const REPORT_FAILED_MESSAGE = "Gönderilemedi, tekrar dener misin?";
+export const REPORT_DONE_MESSAGE = "Bildirildi, teşekkürler.";
 
 export const REPORT_LABELS: Record<ReportType, string> = {
   alt_answer_valid: "Yazdığım da doğruydu",
@@ -21,7 +25,7 @@ export const REPORT_LABELS: Record<ReportType, string> = {
  */
 export const NOTE_PLACEHOLDERS: Record<ReportType, string> = {
   alt_answer_valid:
-    "Neden kabul edilmeliydi? (isteğe bağlı — yazdığın cevabı zaten kaydettik, tekrar yazma)",
+    "Neden doğru olmalıydı? (isteğe bağlı, cevabın kayıtlı)",
   wrong_answer: "Kabul edilen cevap neden yanlış? (isteğe bağlı)",
   bad_clue: "Kısaca ne sorunlu? (isteğe bağlı)",
   inappropriate: "Kısaca ne sorunlu? (isteğe bağlı)",
@@ -31,7 +35,9 @@ export const NOTE_PLACEHOLDERS: Record<ReportType, string> = {
  * "Yazdığım da doğruydu" ancak gerçekten bir şey yazıp yanlış sayıldıysa
  * anlamlı. Pas geçilen veya boş bırakılan soruda itiraz edecek cevap yok.
  */
-export function reportOptions(item: Pick<AnswerKeyItem, "outcome" | "submittedAnswer">): ReportType[] {
+export function reportOptions(
+  item: Pick<AnswerKeyItem, "outcome" | "submittedAnswer">,
+): ReportType[] {
   const canClaimAnswer = item.outcome === "wrong" && Boolean(item.submittedAnswer);
   return (Object.keys(REPORT_LABELS) as ReportType[]).filter(
     (t) => t !== "alt_answer_valid" || canClaimAnswer,
@@ -52,6 +58,49 @@ export function buildReportRequest(input: {
   return { ...rest, note: note.trim() === "" ? undefined : note };
 }
 
+/**
+ * Şikâyet isteğini gönderir; ağ hatası fırlatırsa yakalayıp `false` döner,
+ * böylece arayüz "gönderiliyor"da takılı kalmak yerine hata metnini gösterir.
+ */
+export async function postReport(
+  input: {
+    sessionId: number;
+    questionId: number;
+    type: ReportType;
+    note: string;
+  },
+  fetchImpl: typeof fetch = fetch,
+): Promise<boolean> {
+  try {
+    const res = await fetchImpl("/api/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildReportRequest(input)),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export type RowReportState = {
+  open: boolean;
+  type: ReportType | null;
+  note: string;
+  sending: boolean;
+  failed: boolean;
+  done: boolean;
+};
+
+export const INITIAL_ROW_REPORT_STATE: RowReportState = {
+  open: false,
+  type: null,
+  note: "",
+  sending: false,
+  failed: false,
+  done: false,
+};
+
 export type ReportFormProps = {
   questionId: number;
   options: ReportType[];
@@ -59,6 +108,8 @@ export type ReportFormProps = {
   note: string;
   sending: boolean;
   failed: boolean;
+  /** Form açılınca ilk seçeneğe odak verilir (bkz. play-wiring.ts). */
+  firstOptionRef?: Ref<HTMLInputElement>;
   onTypeChange: (type: ReportType) => void;
   onNoteChange: (note: string) => void;
   onSend: () => void;
@@ -68,6 +119,9 @@ export type ReportFormProps = {
 /**
  * The open form. Hook-free on purpose (like AnswerForm): it can be called as a
  * plain function and its element tree walked in tests without a DOM.
+ *
+ * Buttons use `aria-disabled` plus an explicit guard in their handlers instead
+ * of HTML `disabled`, matching the game answer form rule.
  */
 export function ReportForm({
   questionId,
@@ -76,24 +130,44 @@ export function ReportForm({
   note,
   sending,
   failed,
+  firstOptionRef,
   onTypeChange,
   onNoteChange,
   onSend,
   onCancel,
 }: ReportFormProps) {
+  const sendDisabled = !type || sending;
+
+  function handleSend() {
+    if (sendDisabled) return;
+    onSend();
+  }
+
+  function handleCancel() {
+    if (sending) return;
+    onCancel();
+  }
+
   return (
-    <div className="mt-sm flex flex-col gap-xs">
-      {options.map((t) => (
-        <label key={t} className="flex items-center gap-xs text-sm">
-          <input
-            type="radio"
-            name={`report-${questionId}`}
-            checked={type === t}
-            onChange={() => onTypeChange(t)}
-          />
-          {REPORT_LABELS[t]}
-        </label>
-      ))}
+    <div className="mt-sm flex flex-col gap-sm">
+      <div className="flex flex-col gap-xs">
+        {options.map((t, index) => (
+          <label
+            key={t}
+            className="flex min-h-11 cursor-pointer items-center gap-xs text-sm text-foreground"
+          >
+            <input
+              type="radio"
+              name={`report-${questionId}`}
+              checked={type === t}
+              onChange={() => onTypeChange(t)}
+              ref={index === 0 ? firstOptionRef : undefined}
+              className={`report-radio shrink-0 ${TOUCH_TARGET_CLASS}`}
+            />
+            <span className="min-w-0 break-words">{REPORT_LABELS[t]}</span>
+          </label>
+        ))}
+      </div>
 
       {type ? (
         <textarea
@@ -103,86 +177,35 @@ export function ReportForm({
           rows={2}
           aria-label={NOTE_PLACEHOLDERS[type]}
           placeholder={NOTE_PLACEHOLDERS[type]}
-          className="rounded-md border border-border p-xs text-sm"
+          className={`w-full rounded-plate border border-border bg-surface px-md py-sm text-sm text-foreground placeholder:text-muted ${TOUCH_TARGET_CLASS}`}
         />
       ) : null}
 
-      <div className="flex gap-xs">
+      <div className="flex flex-wrap items-center gap-sm">
         <button
           type="button"
-          disabled={!type || sending}
-          onClick={onSend}
-          className="rounded-md bg-accent px-sm py-xs text-sm text-accent-foreground disabled:opacity-40"
+          aria-disabled={sendDisabled}
+          onClick={handleSend}
+          className={`inline-flex cursor-pointer items-center justify-center rounded-plate border border-border bg-cobalt px-md py-sm text-sm font-semibold text-enamel aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
         >
           Gönder
         </button>
         <button
           type="button"
-          onClick={onCancel}
-          className="text-muted px-sm py-xs text-sm underline"
+          aria-disabled={sending}
+          onClick={handleCancel}
+          className={`inline-flex cursor-pointer items-center px-sm text-sm font-bold text-accent hover:underline aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
         >
           Vazgeç
         </button>
       </div>
 
-      {failed ? <p className="text-danger text-sm">Gönderilemedi, tekrar dener misin?</p> : null}
+      {failed ? (
+        <p role="alert" className="text-danger text-sm">
+          {REPORT_FAILED_MESSAGE}
+        </p>
+      ) : null}
     </div>
   );
 }
 
-export function ReportControls({
-  sessionId,
-  item,
-}: {
-  sessionId: number;
-  item: AnswerKeyItem;
-}) {
-  const [open, setOpen] = useState(false);
-  const [type, setType] = useState<ReportType | null>(null);
-  const [note, setNote] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "done" | "error">("idle");
-
-  async function send() {
-    if (!type) return;
-    setState("sending");
-    const res = await fetch("/api/report", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(
-        buildReportRequest({ sessionId, questionId: item.questionId, type, note }),
-      ),
-    });
-    setState(res.ok ? "done" : "error");
-  }
-
-  if (state === "done") {
-    return <p className="text-muted text-sm">Bildirildi, teşekkürler.</p>;
-  }
-
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="text-muted text-sm underline"
-      >
-        Bir sorun mu var?
-      </button>
-    );
-  }
-
-  return (
-    <ReportForm
-      questionId={item.questionId}
-      options={reportOptions(item)}
-      type={type}
-      note={note}
-      sending={state === "sending"}
-      failed={state === "error"}
-      onTypeChange={setType}
-      onNoteChange={setNote}
-      onSend={send}
-      onCancel={() => setOpen(false)}
-    />
-  );
-}

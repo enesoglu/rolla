@@ -2,10 +2,20 @@ import { describe, expect, it, vi } from "vitest";
 
 import { reportType } from "../../db/schema";
 import { NOTE_MAX_LENGTH } from "../../lib/report-note";
-import { buttonLabelled, byTag, findAll, findOne, handler } from "../../tests/support/element-tree";
+import {
+  buttonLabelled,
+  byTag,
+  findAll,
+  findOne,
+  handler,
+  textOf,
+  type TreeElement,
+} from "../../tests/support/element-tree";
 import {
   buildReportRequest,
   NOTE_PLACEHOLDERS,
+  postReport,
+  REPORT_FAILED_MESSAGE,
   REPORT_LABELS,
   ReportForm,
   reportOptions,
@@ -13,6 +23,19 @@ import {
 } from "./report-controls";
 
 const ALL_TYPES = [...reportType.enumValues];
+
+const classesOf = (el: { props: { className?: string } }) =>
+  (el.props.className ?? "").split(/\s+/);
+
+function isInteractive(el: TreeElement): boolean {
+  if (el.props.type === "hidden") return false;
+  return (
+    ["button", "input", "textarea", "select", "a", "summary"].includes(String(el.type)) ||
+    typeof el.props.href === "string" ||
+    typeof el.props.onClick === "function" ||
+    el.props.tabIndex !== undefined
+  );
+}
 
 function form(overrides: Partial<ReportFormProps> = {}) {
   const props: ReportFormProps = {
@@ -107,9 +130,21 @@ describe("ReportForm — the note field", () => {
   });
 
   it("shows the note that has been typed", () => {
-    const [note] = findAll(form({ type: "wrong_answer", note: "typed so far" }).tree, byTag("textarea"));
+    const [note] = findAll(
+      form({ type: "wrong_answer", note: "typed so far" }).tree,
+      byTag("textarea"),
+    );
 
     expect(note.props.value).toBe("typed so far");
+  });
+
+  it("gives the placeholder the muted colour and gap-sm space between the note and the buttons", () => {
+    const { tree } = form({ type: "bad_clue" });
+    const [note] = findAll(tree, byTag("textarea"));
+
+    expect(classesOf(note)).toContain("placeholder:text-muted");
+    // Not ile düğmeler kökün doğrudan çocukları: aralarındaki boşluk gap-sm.
+    expect(classesOf(tree)).toContain("gap-sm");
   });
 });
 
@@ -122,12 +157,11 @@ describe("NOTE_PLACEHOLDERS", () => {
     expect(NOTE_PLACEHOLDERS[type]).toContain("isteğe bağlı");
   });
 
-  it("tells a player defending their own answer that it is already saved, not to type it again", () => {
+  it("tells a player defending their own answer that it is already saved, so the note is for why", () => {
     const text = NOTE_PLACEHOLDERS.alt_answer_valid;
 
-    expect(text).toContain("zaten kaydettik");
-    expect(text).toContain("tekrar yazma");
-    expect(text).toContain("Neden kabul edilmeliydi?");
+    expect(text).toContain("Neden doğru olmalıydı?");
+    expect(text).toContain("cevabın kayıtlı");
   });
 
   it("asks the question that fits each type", () => {
@@ -145,7 +179,7 @@ describe("NOTE_PLACEHOLDERS", () => {
 
   it("keeps the alt_answer_valid guidance out of the other types", () => {
     for (const type of ALL_TYPES.filter((t) => t !== "alt_answer_valid")) {
-      expect(NOTE_PLACEHOLDERS[type], type).not.toContain("zaten kaydettik");
+      expect(NOTE_PLACEHOLDERS[type], type).not.toContain("kayıtlı");
     }
   });
 });
@@ -160,6 +194,15 @@ describe("ReportForm — the rest of the form still works", () => {
     expect(props.onTypeChange).toHaveBeenCalledWith("wrong_answer");
   });
 
+  it("carries the opening focus target on the first option only", () => {
+    const firstOptionRef: { current: HTMLInputElement | null } = { current: null };
+    const { tree } = form({ options: ["bad_clue", "wrong_answer"], firstOptionRef });
+    const radios = findAll(tree, (el) => el.type === "input" && el.props.type === "radio");
+
+    expect(radios[0].props.ref).toBe(firstOptionRef);
+    expect(radios[1].props.ref).toBeUndefined();
+  });
+
   it("marks the chosen type", () => {
     const radios = findAll(
       form({ type: "bad_clue" }).tree,
@@ -171,12 +214,34 @@ describe("ReportForm — the rest of the form still works", () => {
     );
   });
 
-  it("cannot be sent until a type is chosen, nor while sending", () => {
-    expect(findOne(form({ type: null }).tree, buttonLabelled("Gönder")).props.disabled).toBe(true);
-    expect(findOne(form({ type: "bad_clue" }).tree, buttonLabelled("Gönder")).props.disabled).toBe(false);
-    expect(
-      findOne(form({ type: "bad_clue", sending: true }).tree, buttonLabelled("Gönder")).props.disabled,
-    ).toBe(true);
+  it("uses aria-disabled and handler guards instead of disabled before a type is chosen and while sending", () => {
+    const untyped = form({ type: null });
+    const untypedSend = findOne(untyped.tree, buttonLabelled("Gönder"));
+    const untypedCancel = findOne(untyped.tree, buttonLabelled("Vazgeç"));
+    expect(untypedSend.props["aria-disabled"]).toBe(true);
+    expect(untypedSend.props.disabled).toBeUndefined();
+    expect(untypedCancel.props["aria-disabled"]).toBe(false);
+    expect(untypedCancel.props.disabled).toBeUndefined();
+    handler(untypedSend, "onClick")();
+    expect(untyped.props.onSend).not.toHaveBeenCalled();
+
+    const ready = form({ type: "bad_clue" });
+    const readySend = findOne(ready.tree, buttonLabelled("Gönder"));
+    expect(readySend.props["aria-disabled"]).toBe(false);
+    expect(readySend.props.disabled).toBeUndefined();
+
+    const inflight = form({ type: "bad_clue", sending: true });
+    const inflightSend = findOne(inflight.tree, buttonLabelled("Gönder"));
+    const inflightCancel = findOne(inflight.tree, buttonLabelled("Vazgeç"));
+    expect(inflightSend.props["aria-disabled"]).toBe(true);
+    expect(inflightSend.props.disabled).toBeUndefined();
+    expect(inflightCancel.props["aria-disabled"]).toBe(true);
+    expect(inflightCancel.props.disabled).toBeUndefined();
+
+    handler(inflightSend, "onClick")();
+    handler(inflightCancel, "onClick")();
+    expect(inflight.props.onSend).not.toHaveBeenCalled();
+    expect(inflight.props.onCancel).not.toHaveBeenCalled();
   });
 
   it("sends and cancels through its buttons", () => {
@@ -192,7 +257,44 @@ describe("ReportForm — the rest of the form still works", () => {
   it("says so when sending failed", () => {
     const { tree } = form({ type: "bad_clue", failed: true });
 
-    expect(JSON.stringify(tree)).toContain("Gönderilemedi");
-    expect(JSON.stringify(form({ type: "bad_clue" }).tree)).not.toContain("Gönderilemedi");
+    expect(textOf(tree)).toContain(REPORT_FAILED_MESSAGE);
+    expect(textOf(form({ type: "bad_clue" }).tree)).not.toContain("Gönderilemedi");
+  });
+
+  it("every control in the open form meets the 44x44 touch target floor", () => {
+    const { tree } = form({ type: "alt_answer_valid" });
+    const offenders = findAll(tree, isInteractive, { expand: true }).filter((el) => {
+      const classes = classesOf(el);
+      return !(classes.includes("min-h-11") && classes.includes("min-w-11"));
+    });
+
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe("postReport — network errors and HTTP status", () => {
+  const payload = {
+    sessionId: 3,
+    questionId: 11,
+    type: "bad_clue" as const,
+    note: "bozuk",
+  };
+
+  it("returns true on 2xx and false on non-OK HTTP", async () => {
+    const okFetch = vi.fn(async () => new Response("{}", { status: 200 }));
+    const failFetch = vi.fn(async () => new Response("{}", { status: 500 }));
+
+    expect(await postReport(payload, okFetch as unknown as typeof fetch)).toBe(true);
+    expect(await postReport(payload, failFetch as unknown as typeof fetch)).toBe(false);
+  });
+
+  it("catches a throwing request (no network) and returns false instead of leaving sending hung", async () => {
+    const throwingFetch = vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+
+    await expect(postReport(payload, throwingFetch as unknown as typeof fetch)).resolves.toBe(
+      false,
+    );
   });
 });
