@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
 import { parseRowId } from "../../../../../../lib/moderation-types";
+import { rateLimiter, rateLimitResponse } from "../../../../../../lib/rate-limit";
+import { readJsonBody } from "../../../../../../lib/read-json-body";
 import { addAnswerFromReport, type AddAnswerSource } from "../../../../../../lib/resolve-report";
 import { requireModerator } from "../../../../../../lib/require-moderator";
 
@@ -9,8 +11,8 @@ import { requireModerator } from "../../../../../../lib/require-moderator";
  * `{ "source": "rejected", "normalizedAnswer": "..." }` adds one of the
  * question's rejected answers. Anything else is not a source.
  */
-function parseSource(body: unknown): AddAnswerSource | null {
-  const { source, normalizedAnswer } = (body ?? {}) as Record<string, unknown>;
+function parseSource(body: Record<string, unknown>): AddAnswerSource | null {
+  const { source, normalizedAnswer } = body;
 
   if (source === "typed") return { kind: "typed" };
   if (source === "rejected" && typeof normalizedAnswer === "string" && normalizedAnswer !== "") {
@@ -21,18 +23,26 @@ function parseSource(body: unknown): AddAnswerSource | null {
 
 /**
  * Add an accepted answer because of a pending report and resolve the report.
- * The role check is this endpoint's own.
+ * The role check is this endpoint's own. Order: sign-in (401), role (403),
+ * limit (429), id and body (400) - the limit sits before the body so garbage
+ * requests still cost one, and after the gate so a stranger spends no quota.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const gate = await requireModerator();
   if (!gate.ok) return gate.response;
+
+  const limit = rateLimiter.check("moderation", gate.userId);
+  if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
 
   const reportId = parseRowId((await params).id);
   if (reportId === null) {
     return NextResponse.json({ error: "invalid report id" }, { status: 400 });
   }
 
-  const source = parseSource(await request.json().catch(() => null));
+  const parsed = await readJsonBody(request);
+  if (!parsed.ok) return parsed.response;
+
+  const source = parseSource(parsed.body);
   if (source === null) {
     return NextResponse.json({ error: "invalid answer source" }, { status: 400 });
   }

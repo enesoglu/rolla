@@ -1,5 +1,6 @@
 import type { FormEvent, KeyboardEvent, MouseEvent, RefObject } from "react";
 
+import { ANSWER_MAX_LENGTH } from "../../lib/answer-length";
 import type { SingleFlight } from "../../lib/single-flight";
 import { primeAudioContext } from "../../lib/sound";
 import { CLUE_ID } from "./letter-ring";
@@ -107,6 +108,9 @@ export function AnswerForm({
         value={answerText}
         onChange={(e) => onAnswerChange(e.target.value)}
         onKeyDown={handleKeyDown}
+        // Sunucunun kabul edeceği en uzun cevap: kutu daha uzununu
+        // yazdırmaz, oyuncu reddedilecek bir cevabı hiç gönderemez.
+        maxLength={ANSWER_MAX_LENGTH}
         aria-label="Cevabın"
         aria-describedby={CLUE_ID}
         className={`w-full rounded-plate border border-border bg-surface px-md py-sm text-base text-foreground ${TOUCH_TARGET_CLASS}`}

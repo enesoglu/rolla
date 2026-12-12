@@ -6,6 +6,8 @@ import { locale as localeEnum, questions } from "../../../db/schema";
 import { createGameSession, type GameLocale } from "../../../lib/create-game";
 import { db } from "../../../lib/db";
 import { pickOneQuestionPerLetter } from "../../../lib/questions";
+import { rateLimiter, rateLimitResponse } from "../../../lib/rate-limit";
+import { readJsonBody } from "../../../lib/read-json-body";
 
 /** Şemanın locale enum'u: olası değerlerin tek listesi buradan gelir. */
 const GAME_LOCALES = localeEnum.enumValues;
@@ -21,23 +23,19 @@ export async function POST(request: Request) {
   }
   const userId = session.user.id;
 
+  // Sıra: giriş (401) → limit (429) → gövde (400/413). Limit gövdeden önce:
+  // bozuk gövde yollayan bir istemci de kotayı yakmalı, ve girişsiz istek
+  // hiç kota oluşturmamalı (limiter'e hiç uğramaz).
+  const limit = rateLimiter.check("game-start", userId);
+  if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
+
   // İstemci bugüne dek gövde göndermedi; gövdesiz istek Türkçe demektir ve
   // eski davranışın ta kendisidir. Gövde varsa ama JSON bozuksa sessizce tr
-  // saymak istemci hatasını maskeler — 400 ile reddedilir.
-  const rawBody = await request.text();
-  let parsed: unknown = {};
-  if (rawBody.trim()) {
-    try {
-      parsed = JSON.parse(rawBody);
-    } catch {
-      return NextResponse.json({ error: "Gövde geçerli JSON değil" }, { status: 400 });
-    }
-  }
-  // `null`, sayı, dizi de geçerli JSON'dur ama istek gövdesi değildir.
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return NextResponse.json({ error: "Gövde bir JSON nesnesi olmalı" }, { status: 400 });
-  }
-  const body: GameRequestBody = parsed;
+  // saymak istemci hatasını maskeler — 400 ile reddedilir. `null`, sayı,
+  // dizi de geçerli JSON'dur ama istek gövdesi değildir.
+  const parsed = await readJsonBody(request);
+  if (!parsed.ok) return parsed.response;
+  const body: GameRequestBody = parsed.body;
 
   // Eksik locale = tr. Bilinmeyen değer 400: yanlış dil sessizce Türkçe
   // havuza düşerse oyuncu hiç anlamadığı sorularla oynar.

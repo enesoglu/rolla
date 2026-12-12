@@ -2,10 +2,8 @@ import { NextResponse } from "next/server";
 
 import { auth } from "../../../../auth";
 import { finishGame } from "../../../../lib/finish-game";
-
-type FinishRequestBody = {
-  sessionId?: number;
-};
+import { rateLimiter, rateLimitResponse } from "../../../../lib/rate-limit";
+import { parseBodyId, readJsonBody } from "../../../../lib/read-json-body";
 
 export async function POST(request: Request) {
   const authSession = await auth();
@@ -13,10 +11,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Giriş gerekli" }, { status: 401 });
   }
 
-  const body = (await request.json()) as FinishRequestBody;
-  const { sessionId } = body;
+  // Sıra: giriş (401) → limit (429) → gövde (400/413). Süre dolunca otomatik
+  // bitirme denemesi İLK başarısızlıktan sonra susar; tekrar deneme elle kalır
+  // (lib/finish-flow.ts). Limit, işte o elle hızlı tekrarları dizginler.
+  const limit = rateLimiter.check("finish", authSession.user.id);
+  if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
 
-  if (!sessionId) {
+  const parsed = await readJsonBody(request);
+  if (!parsed.ok) return parsed.response;
+
+  const sessionId = parseBodyId(parsed.body.sessionId);
+  if (sessionId === null) {
     return NextResponse.json({ error: "sessionId zorunlu" }, { status: 400 });
   }
 

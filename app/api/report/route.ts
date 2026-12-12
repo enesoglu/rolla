@@ -5,6 +5,8 @@ import { auth } from "../../../auth";
 import { gameAnswers, gameSessions, questionReports, users } from "../../../db/schema";
 import { db } from "../../../lib/db";
 import { parseReportNote } from "../../../lib/report-note";
+import { rateLimiter, rateLimitResponse } from "../../../lib/rate-limit";
+import { parseBodyId, readJsonBody } from "../../../lib/read-json-body";
 
 /** Oyuncunun seçebileceği şikâyet türleri. */
 const PLAYER_REPORT_TYPES = [
@@ -16,14 +18,6 @@ const PLAYER_REPORT_TYPES = [
 
 type PlayerReportType = (typeof PLAYER_REPORT_TYPES)[number];
 
-type ReportRequestBody = {
-  sessionId?: number;
-  questionId?: number;
-  type?: string;
-  /** Optional, any type; validated by parseReportNote. */
-  note?: unknown;
-};
-
 function isPlayerReportType(value: unknown): value is PlayerReportType {
   return typeof value === "string" && PLAYER_REPORT_TYPES.includes(value as PlayerReportType);
 }
@@ -34,10 +28,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Giriş gerekli" }, { status: 401 });
   }
 
-  const body = (await request.json()) as ReportRequestBody;
-  const { sessionId, questionId } = body;
+  // Sıra: giriş (401) → limit (429) → gövde (400/413). Şikâyet kuyruğunu
+  // tek başına doldurmak, kotasını yakmadan mümkün olmamalı.
+  const limit = rateLimiter.check("report", authSession.user.id);
+  if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
 
-  if (!sessionId || !questionId || !isPlayerReportType(body.type)) {
+  const parsed = await readJsonBody(request);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.body;
+
+  const sessionId = parseBodyId(body.sessionId);
+  const questionId = parseBodyId(body.questionId);
+  if (sessionId === null || questionId === null || !isPlayerReportType(body.type)) {
     return NextResponse.json(
       { error: "sessionId, questionId ve geçerli bir type zorunlu" },
       { status: 400 },

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { ANSWER_MAX_LENGTH } from "../../lib/answer-length";
 import { createSingleFlight } from "../../lib/single-flight";
 import { primeAudioContext } from "../../lib/sound";
 import {
@@ -544,6 +545,14 @@ describe("AnswerForm — istek hata ile bitince kontroller yeniden açılır", (
     await expect(handler(pas, "onClick")() as Promise<void>).rejects.toThrow("ağ koptu");
 
     expect(calls.at(-1)).toBe("focus");
+  });
+});
+
+describe("AnswerForm — cevap kutusu sunucunun uzunluk sınırıyla aynı", () => {
+  it("maxLength ANSWER_MAX_LENGTH: kutu, sunucunun reddedeceği cevabı yazdırmaz", () => {
+    const { input } = setup();
+
+    expect(input.props.maxLength).toBe(ANSWER_MAX_LENGTH);
   });
 });
 
