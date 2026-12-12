@@ -20,6 +20,17 @@ import type { AnswerOutcome, SubmitAnswerRequest, SubmitResult } from "./submit-
 
 export const ANSWER_REQUEST_FAILED_MESSAGE = "Cevap gönderilemedi. Tekrar dene.";
 
+/**
+ * Hız limiti (429) mesajı — başarısızlıkların TEK türü ki "ne zaman tekrar
+ * denenecek" bilinir: sunucu `Retry-After` ile söyler, istemci aynen taşır
+ * (lib/post-json.ts `retryAfterSeconds`). Cümleyi tek küçük işlev kurar;
+ * moderasyon paneli de aynı kaynaktan okur (app/moderasyon/resolve-messages),
+ * iki ekran ileride ayrışmasın.
+ */
+export function rateLimitedMessage(retryAfterSeconds: number): string {
+  return `Çok hızlı gittin. ${retryAfterSeconds} saniye sonra tekrar dene.`;
+}
+
 /** O anki render'ın gördüğü oyun durumu. */
 export type ResolveContext = {
   sessionId: number | null;
@@ -63,7 +74,14 @@ export async function resolveAnswer(
   const result = await actions.submit({ sessionId, questionId, answer });
 
   if (!result.ok) {
-    actions.setError(ANSWER_REQUEST_FAILED_MESSAGE);
+    // Harf ilerlemez, ses çalmaz, cevap kutuda kalır — hız limiti de dahil
+    // her başarısızlıkta. Mesajı ayıran tek şey: 429'da beklenecek süre
+    // sunucudan geldiği için söylenir, ötekiler kısa mesajda kalır.
+    actions.setError(
+      result.retryAfterSeconds === undefined
+        ? ANSWER_REQUEST_FAILED_MESSAGE
+        : rateLimitedMessage(result.retryAfterSeconds),
+    );
     return;
   }
 

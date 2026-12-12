@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ANSWER_REQUEST_FAILED_MESSAGE,
+  rateLimitedMessage,
   resolveAnswer,
   type ResolveActions,
 } from "./resolve-answer";
@@ -83,6 +84,8 @@ const FAILURES: [string, SubmitResult][] = [
   ["HTTP 500", { ok: false, reason: "http", status: 500 }],
   ["HTTP 401", { ok: false, reason: "http", status: 401 }],
   ["HTTP 404", { ok: false, reason: "http", status: 404 }],
+  // Beklenecek süre bilinmeden gelen 429 da sıradan başarısızlıktır.
+  ["HTTP 429 (Retry-After'suz)", { ok: false, reason: "http", status: 429 }],
   ["ağ hatası", { ok: false, reason: "network" }],
   ["zaman aşımı", { ok: false, reason: "timeout" }],
   ["bozuk yanıt", { ok: false, reason: "invalid" }],
@@ -243,6 +246,45 @@ describe("resolveAnswer — başarısız istek oyuncuyu ilerletmez", () => {
   });
 });
 
+describe("resolveAnswer — hız limiti (429) mesajı", () => {
+  const TOO_FAST: SubmitResult = { ok: false, reason: "http", status: 429, retryAfterSeconds: 45 };
+
+  it("mesaj ne zaman tekrar deneneceğini söyler; harf ilerlemez, cevap kutuda kalır", async () => {
+    const { state, run } = harness(async () => TOO_FAST);
+    const ringBefore = state.ring;
+
+    await run("kedi");
+
+    expect(state.error).toBe("Çok hızlı gittin. 45 saniye sonra tekrar dene.");
+    expect(state.ring).toBe(ringBefore); // aynı nesne: hiç setRing çağrılmadı
+    expect(state.selectedLetter).toBe("a");
+    expect(state.answerText).toBe("kedi");
+    expect(state.sounds).toEqual([]);
+  });
+
+  it("cümleyi tek küçük işlev kurar: başka ekranlar aynı kaynaktan alır", () => {
+    expect(rateLimitedMessage(45)).toBe("Çok hızlı gittin. 45 saniye sonra tekrar dene.");
+  });
+
+  it("süre gelmeden yeni deneme eski mesajı siler; sınır kalkınca ilerler", async () => {
+    let attempt = 0;
+    const { state, run } = harness(async () => {
+      attempt += 1;
+      return attempt === 1
+        ? TOO_FAST
+        : ({ ok: true, outcome: "correct" } as SubmitResult);
+    });
+
+    await run("kedi");
+    expect(state.error).toBe("Çok hızlı gittin. 45 saniye sonra tekrar dene.");
+
+    await run("kedi");
+    expect(state.error).toBeNull();
+    expect(state.ring.a).toBe("correct");
+    expect(state.selectedLetter).toBe("b");
+  });
+});
+
 describe("resolveAnswer — gerçek istek katmanıyla: 500 ve zaman aşımı kilidi bırakır", () => {
   const asFetch = (fn: unknown) => fn as typeof fetch;
 
@@ -317,6 +359,22 @@ describe("resolveAnswer — gerçek istek katmanıyla: 500 ve zaman aşımı kil
     await attempt("kedi");
     expect(state.ring.a).toBe("wrong");
     expect(state.sounds).toEqual(["wrong"]);
+  });
+
+  it("429 + Retry-After: mesaj saniyeyi söyler, harf ilerlemez, KİLİT açılır", async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response("{}", { status: 429, headers: { "Retry-After": "45" } }),
+    );
+    const { state, flight, attempt } = realHarness(fetchImpl);
+    const tallyBefore = tallyRing(state.ring);
+
+    await attempt("kedi");
+
+    expect(state.error).toBe("Çok hızlı gittin. 45 saniye sonra tekrar dene.");
+    expect(state.selectedLetter).toBe("a");
+    expect(tallyRing(state.ring)).toEqual(tallyBefore);
+    expect(state.sounds).toEqual([]);
+    expect(flight.busy).toBe(false);
   });
 
   it("başarılı gerçek istek akışı bozmaz", async () => {

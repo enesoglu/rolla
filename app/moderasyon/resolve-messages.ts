@@ -1,4 +1,5 @@
 /** What the moderator is told after a resolve request. Turkish, because it is UI text. */
+import { rateLimitedMessage } from "../../lib/resolve-answer";
 import type { SubmitResolveResult } from "../../lib/submit-resolve";
 import { QUESTION_STATUS_LABELS } from "./labels";
 
@@ -65,6 +66,12 @@ export function resolveMessage(result: SubmitResolveResult): ResolveMessage {
   }
 
   if (!result.ok) {
+    // The pace limit is the one refusal that names a wait: the seconds came
+    // with the 429's Retry-After. Same sentence the player sees, one source
+    // (lib/resolve-answer.ts rateLimitedMessage).
+    if (result.retryAfterSeconds !== undefined) {
+      return { kind: "error", text: rateLimitedMessage(result.retryAfterSeconds) };
+    }
     if (result.reason === "http" && (result.status === 401 || result.status === 403)) {
       return { kind: "error", text: "Bu işlem için yetkin yok ya da oturumun kapanmış." };
     }

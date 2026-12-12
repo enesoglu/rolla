@@ -113,6 +113,22 @@ describe("resolveMessage", () => {
     }
   });
 
+  it("says when to try again when the pace limit refused", () => {
+    expect(
+      resolveMessage({ ok: false, reason: "http", status: 429, retryAfterSeconds: 45 }),
+    ).toEqual({
+      kind: "error",
+      text: "Çok hızlı gittin. 45 saniye sonra tekrar dene.",
+    });
+  });
+
+  it("keeps the generic error for a 429 that names no wait", () => {
+    expect(resolveMessage({ ok: false, reason: "http", status: 429 })).toEqual({
+      kind: "error",
+      text: "İşlem tamamlanamadı. Tekrar dene.",
+    });
+  });
+
   it("has a generic error for anything else", () => {
     expect(resolveMessage({ ok: false, reason: "http", status: 500 })).toEqual({
       kind: "error",
