@@ -24,6 +24,7 @@ import {
   acceptedAnswers,
   gameAnswers,
   gameSessions,
+  locale as localeEnum,
   questionReports,
   questionStats,
   questions,
@@ -83,10 +84,23 @@ export async function createUser(): Promise<string> {
 }
 
 /** `letter` aynı oturumda tekrar edemez (game_answers (session, letter) unique). */
-export async function createQuestion(letter = "z"): Promise<number> {
+export type QuestionOverrides = {
+  /** Soru havuzunun dili; verilmezse DB varsayılanı ('tr') geçerli olur. */
+  locale?: (typeof localeEnum.enumValues)[number];
+};
+
+export async function createQuestion(
+  letter = "z",
+  overrides: QuestionOverrides = {},
+): Promise<number> {
   const [q] = await db
     .insert(questions)
-    .values({ letter, clue: "test ipucu", status: "draft" })
+    .values({
+      letter,
+      clue: "test ipucu",
+      status: "draft",
+      ...(overrides.locale ? { locale: overrides.locale } : {}),
+    })
     .returning({ id: questions.id });
   created.questionIds.push(q.id);
 

@@ -43,6 +43,13 @@
       "when": 1789730465956,
       "tag": "0005_fancy_storm",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797101329358,
+      "tag": "0006_conscious_slyde",
+      "breakpoints": true
     }
   ]
 }

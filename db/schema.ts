@@ -13,6 +13,21 @@ import {
   real, serial, text, timestamp, uniqueIndex, varchar,
 } from "drizzle-orm/pg-core";
 
+import { ENGLISH_ALPHABET, TURKISH_ALPHABET } from "../lib/alphabet";
+
+// ---------------------------------------------------------------------------
+// Yardımcılar
+// ---------------------------------------------------------------------------
+
+/**
+ * Harf kapsamı CHECK'inin liste parçası: `'a','b','ç',…`. Harfler tek
+ * karakterden oluştuğu için tırnak içine almak yeterli; liste lib/alphabet.ts
+ * dizisinden gelir, yani alfabenin tek kaynağı orasıdır.
+ */
+function lettersOfScope(alphabet: readonly string[]) {
+  return sql.raw(alphabet.map((letter) => `'${letter}'`).join(","));
+}
+
 // ---------------------------------------------------------------------------
 // Enum'lar
 // ---------------------------------------------------------------------------
@@ -67,6 +82,20 @@ export const answerOrigin = pgEnum("answer_origin", [
 export const gameAnswerOutcome = pgEnum("game_answer_outcome", [
   "correct", "wrong", "passed", "unanswered",
 ]);
+
+/**
+ * Soru havuzunun ve oyun oturumunun dili. Varsayılan 'tr': mevcut davranış
+ * ve mevcut veri Türkçedir; 'en' yalnız açıkça istendiğinde girer. Var olan
+ * satırlar migrasyonla 'tr' olur.
+ */
+export const locale = pgEnum("locale", ["tr", "en"]);
+
+/**
+ * Üyenin oyun sonunda soruya verdiği hüküm (Katman 3 inceleme modu).
+ * "unsure" cezasızdır: "bilemedim" ≠ "soru hatalı".
+ */
+export const reviewVerdict = pgEnum("review_verdict", ["sound", "broken", "unsure"]);
+
 
 // ---------------------------------------------------------------------------
 // Kullanıcı — Auth.js v5'in users tablosunu genişletir
@@ -146,9 +175,16 @@ export const questions = pgTable("questions", {
   id: serial("id").primaryKey(),
 
   /**
-   * Halkadaki harf. Kapsam 26 harf: a b c ç d e f g h i k l m n o ö p r s ş
+   * Havuzun dili. Harf kapsamı CHECK'i buna bağlıdır: tr 26 harf, en a–z'den
+   * x hariç. İki havuzun id'leri (madde/entry) çakışabildiği için bir oyunu
+   * yalnız kendi dilinin soruları kurar.
+   */
+  locale: locale("locale").notNull().default("tr"),
+
+  /**
+   * Halkadaki harf. Türkçe kapsam 26 harf: a b c ç d e f g h i k l m n o ö p r s ş
    * t u ü v y z. Dışarıda: ğ (kelime başı yok), ı ve j (havuz çok sığ),
-   * x w q (Türkçe alfabesi dışı).
+   * x w q (Türkçe alfabesi dışı). İngilizce kapsam için bkz. ENGLISH_ALPHABET.
    */
   letter: varchar("letter", { length: 1 }).notNull(),
   clue: text("clue").notNull(),
@@ -176,12 +212,15 @@ export const questions = pgTable("questions", {
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
-  letterStatusIdx: index("questions_letter_status_idx").on(t.letter, t.status),
+  // Oyun kurulumu tek bir dilin havuzunu tarar; index o yüzden dille başlar.
+  letterStatusIdx: index("questions_letter_status_idx").on(t.locale, t.letter, t.status),
 
   // Kapsam dışı harf veya geçersiz zorluk DB'ye hiç giremesin — üretim
   // hattı otomatik olduğu için tek bir hatalı satır sessizce yayına çıkar.
+  // Harf listeleri lib/alphabet.ts'ten gelir: iki taraf ayrı yazılırsa kayar.
   letterInScope: check("questions_letter_in_scope",
-    sql`${t.letter} IN ('a','b','c','ç','d','e','f','g','h','i','k','l','m','n','o','ö','p','r','s','ş','t','u','ü','v','y','z')`),
+    sql`(${t.locale} = 'tr' AND ${t.letter} IN (${lettersOfScope(TURKISH_ALPHABET)}))
+        OR (${t.locale} = 'en' AND ${t.letter} IN (${lettersOfScope(ENGLISH_ALPHABET)}))`),
   difficultyRange: check("questions_difficulty_range",
     sql`${t.difficulty} BETWEEN 1 AND 3`),
   goldConsistent: check("questions_gold_consistent",
@@ -218,6 +257,9 @@ export const gameSessions = pgTable("game_sessions", {
   id: serial("id").primaryKey(),
   /** Anonim oyun mümkün — giriş yapmamış oyuncuda null kalır. */
   userId: text("user_id").references(() => users.id),
+
+  /** Oturum hangi dilin havuzundan kuruldu; oyun hep o dilin sorularını içerir. */
+  locale: locale("locale").notNull().default("tr"),
 
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   /** Oturum bitince dolar; devam eden oyunda null. */
@@ -374,6 +416,40 @@ export const questionRevisions = pgTable("question_revisions", {
 }));
 
 // ---------------------------------------------------------------------------
+// Katman 3 — oyun sonu inceleme ("sözlük kontrolü" modu)
+// ---------------------------------------------------------------------------
+
+/**
+ * Üyenin oynadığı bir soruya verdiği hüküm: sağlam mı, bilerek bozuk mu,
+ * emin mi değil mi. Şikâyetten farkı: her soru için istenir, serbest metin
+ * yoktur, "unsure" cezasızdır. Uç noktası (route/endpoint) sonraya aittir —
+ * burada yalnız tablo ve ilişkiler durur, ki sonraki görevlere şema değişikliği kalmasın.
+ */
+export const questionReviews = pgTable("question_reviews", {
+  id: serial("id").primaryKey(),
+  questionId: integer("question_id").notNull()
+    .references(() => questions.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id),
+
+  verdict: reviewVerdict("verdict").notNull(),
+
+  /** Üyenin tüm katkılarını geri almak incelemeyi de geçersiz kılar. */
+  revertedAt: timestamp("reverted_at", { withTimezone: true }),
+  revertedByUserId: text("reverted_by_user_id").references(() => users.id),
+
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  // Bir üye bir soruyu bir kez yargılar; fikri değişirse satır güncellenir,
+  // yeni satır girmez.
+  uniqPerUser: uniqueIndex("question_reviews_uniq").on(t.questionId, t.userId),
+  // "Bu üyenin bütün incelemeleri": geri alınanlar dâhil, en yeniden eskiye.
+  byUserIdx: index("question_reviews_by_user_idx").on(t.userId, t.createdAt),
+  // "Bu sorunun canlı incelemeleri": kısmi index — geri alınmış satırlar
+  // index'te yer kaplamaz.
+  liveByIdx: index("question_reviews_live_idx").on(t.questionId).where(sql`${t.revertedAt} IS NULL`),
+}));
+
+// ---------------------------------------------------------------------------
 // İlişkiler
 // ---------------------------------------------------------------------------
 
@@ -381,6 +457,7 @@ export const questionsRelations = relations(questions, ({ many, one }) => ({
   answers: many(acceptedAnswers),
   reports: many(questionReports),
   revisions: many(questionRevisions),
+  reviews: many(questionReviews),
   stats: one(questionStats, {
     fields: [questions.id], references: [questionStats.questionId],
   }),
@@ -407,5 +484,14 @@ export const questionReportsRelations = relations(questionReports, ({ one }) => 
 export const questionRevisionsRelations = relations(questionRevisions, ({ one }) => ({
   question: one(questions, {
     fields: [questionRevisions.questionId], references: [questions.id],
+  }),
+}));
+
+export const questionReviewsRelations = relations(questionReviews, ({ one }) => ({
+  question: one(questions, {
+    fields: [questionReviews.questionId], references: [questions.id],
+  }),
+  user: one(users, {
+    fields: [questionReviews.userId], references: [users.id],
   }),
 }));
