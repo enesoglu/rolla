@@ -1,0 +1,9 @@
+.git
+.next
+node_modules
+.env
+.env.*
+data
+*.tsbuildinfo
+*.log
+ops/backup/__pycache__
