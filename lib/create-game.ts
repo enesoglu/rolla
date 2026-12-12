@@ -9,19 +9,23 @@
  * hepsi gösterilmiş sayılırdı ve doğru-bilme oranının paydası şişerdi. `shown`,
  * sorunun oturumda ilk kez sonuçlandığı anda artar (lib/record-answer.ts).
  */
-import { gameAnswers, gameSessions } from "../db/schema";
+import { gameAnswers, gameSessions, locale as localeEnum } from "../db/schema";
 import { db } from "./db";
 
 export type SelectedQuestion = { id: number; letter: string };
 
+/** Havuzun dili; DB enum'undan gelir, olası değerler şemayla aynı kalır. */
+export type GameLocale = (typeof localeEnum.enumValues)[number];
+
 export async function createGameSession(
   userId: string,
   selected: readonly SelectedQuestion[],
+  gameLocale: GameLocale = "tr",
 ): Promise<number> {
   return db.transaction(async (tx) => {
     const [gameSession] = await tx
       .insert(gameSessions)
-      .values({ userId })
+      .values({ userId, locale: gameLocale })
       .returning({ id: gameSessions.id });
 
     if (selected.length > 0) {

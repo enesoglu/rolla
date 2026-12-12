@@ -65,6 +65,32 @@ describe("createGameSession", () => {
     expect(session.userId).toBe(game.userId);
     expect(session.endedAt).toBeNull();
   });
+
+  it("locale verilmezse oturum 'tr' olur — mevcut çağrılar değişmez", async () => {
+    const game = await startGame(["a"]);
+
+    const [session] = await db
+      .select()
+      .from(gameSessions)
+      .where(eq(gameSessions.id, game.sessionId));
+
+    expect(session.locale).toBe("tr");
+  });
+
+  it("hangi havuzdan kurulduysa oturum o dili saklar", async () => {
+    const userId = await createUser();
+    const enQuestion = await createQuestion("w", { locale: "en" });
+
+    const sessionId = await createGameSession(userId, [{ id: enQuestion, letter: "w" }], "en");
+    trackSession(sessionId);
+
+    const [session] = await db
+      .select()
+      .from(gameSessions)
+      .where(eq(gameSessions.id, sessionId));
+
+    expect(session.locale).toBe("en");
+  });
 });
 
 describe("shown — oyun açıp hiç oynamadan bitirmek hiçbir şey saymaz", () => {

@@ -32,7 +32,7 @@ import {
   users,
 } from "../../db/schema";
 import { db } from "../../lib/db";
-import type { ReportStatus, ReportType } from "../../lib/moderation-types";
+import type { QuestionStatus, ReportStatus, ReportType } from "../../lib/moderation-types";
 
 export const RIGHT = "zeytin";
 export const WRONG = "zencefil";
@@ -87,6 +87,12 @@ export async function createUser(): Promise<string> {
 export type QuestionOverrides = {
   /** Soru havuzunun dili; verilmezse DB varsayılanı ('tr') geçerli olur. */
   locale?: (typeof localeEnum.enumValues)[number];
+  /**
+   * Varsayılan draft: gerçek oyun bunları asla çekemez. Oyun kurulumunu
+   * gerçek route üzerinden deneyen test active vermek zorunda — o an
+   * açılmış gerçek bir oyun bu satırları görebilir, o yüzden ölçülü kullan.
+   */
+  status?: QuestionStatus;
 };
 
 export async function createQuestion(
@@ -98,7 +104,7 @@ export async function createQuestion(
     .values({
       letter,
       clue: "test ipucu",
-      status: "draft",
+      status: overrides.status ?? "draft",
       ...(overrides.locale ? { locale: overrides.locale } : {}),
     })
     .returning({ id: questions.id });
