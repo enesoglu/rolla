@@ -21,6 +21,7 @@ import {
   reportOptions,
   type ReportFormProps,
 } from "./report-controls";
+import { rateLimitedMessage } from "../../lib/resolve-answer";
 
 const ALL_TYPES = [...reportType.enumValues];
 
@@ -261,6 +262,13 @@ describe("ReportForm — the rest of the form still works", () => {
     expect(textOf(form({ type: "bad_clue" }).tree)).not.toContain("Gönderilemedi");
   });
 
+  it("on a 429 it says the seconds to wait instead of the general failure text", () => {
+    const { tree } = form({ type: "bad_clue", failed: true, retryAfterSeconds: 17 });
+
+    expect(textOf(tree)).toContain(rateLimitedMessage(17));
+    expect(textOf(tree)).not.toContain(REPORT_FAILED_MESSAGE);
+  });
+
   it("every control in the open form meets the 44x44 touch target floor", () => {
     const { tree } = form({ type: "alt_answer_valid" });
     const offenders = findAll(tree, isInteractive, { expand: true }).filter((el) => {
@@ -272,7 +280,7 @@ describe("ReportForm — the rest of the form still works", () => {
   });
 });
 
-describe("postReport — network errors and HTTP status", () => {
+describe("postReport — network errors, HTTP status and rate limits", () => {
   const payload = {
     sessionId: 3,
     questionId: 11,
@@ -280,21 +288,63 @@ describe("postReport — network errors and HTTP status", () => {
     note: "bozuk",
   };
 
-  it("returns true on 2xx and false on non-OK HTTP", async () => {
-    const okFetch = vi.fn(async () => new Response("{}", { status: 200 }));
+  it("returns ok on a 2xx ack and a failure on non-OK HTTP", async () => {
+    const okFetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ok: true, alreadyReported: false }), { status: 200 }),
+    );
     const failFetch = vi.fn(async () => new Response("{}", { status: 500 }));
 
-    expect(await postReport(payload, okFetch as unknown as typeof fetch)).toBe(true);
-    expect(await postReport(payload, failFetch as unknown as typeof fetch)).toBe(false);
+    await expect(postReport(payload, okFetch as unknown as typeof fetch)).resolves.toEqual({
+      ok: true,
+    });
+    await expect(postReport(payload, failFetch as unknown as typeof fetch)).resolves.toEqual({
+      ok: false,
+      reason: "http",
+      status: 500,
+    });
   });
 
-  it("catches a throwing request (no network) and returns false instead of leaving sending hung", async () => {
+  it("carries the server's Retry-After on a 429, nothing without the header", async () => {
+    const limited = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: "Çok fazla istek" }), {
+          status: 429,
+          headers: { "Retry-After": "17" },
+        }),
+    );
+    const bare = vi.fn(async () => new Response("{}", { status: 429 }));
+
+    await expect(postReport(payload, limited as unknown as typeof fetch)).resolves.toEqual({
+      ok: false,
+      reason: "http",
+      status: 429,
+      retryAfterSeconds: 17,
+    });
+    await expect(postReport(payload, bare as unknown as typeof fetch)).resolves.toEqual({
+      ok: false,
+      reason: "http",
+      status: 429,
+    });
+  });
+
+  it("a throwing request (no network) becomes a network failure, not a hung sending", async () => {
     const throwingFetch = vi.fn(async () => {
       throw new TypeError("Failed to fetch");
     });
 
-    await expect(postReport(payload, throwingFetch as unknown as typeof fetch)).resolves.toBe(
-      false,
-    );
+    await expect(postReport(payload, throwingFetch as unknown as typeof fetch)).resolves.toEqual({
+      ok: false,
+      reason: "network",
+    });
+  });
+
+  it("a 2xx body without the ack is an invalid failure, not a success", async () => {
+    const htmlBody = vi.fn(async () => new Response("<html/>", { status: 200 }));
+
+    await expect(postReport(payload, htmlBody as unknown as typeof fetch)).resolves.toEqual({
+      ok: false,
+      reason: "invalid",
+    });
   });
 });

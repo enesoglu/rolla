@@ -5,7 +5,12 @@
  */
 import type { ReportType } from "../../lib/moderation-types";
 import { createSingleFlight, type SingleFlight } from "../../lib/single-flight";
-import { INITIAL_ROW_REPORT_STATE, postReport, type RowReportState } from "./report-controls";
+import {
+  INITIAL_ROW_REPORT_STATE,
+  postReport,
+  type ReportSendResult,
+  type RowReportState,
+} from "./report-controls";
 import type { ReportHandlers } from "./results-screen";
 
 export type ReportManager = {
@@ -19,7 +24,12 @@ export function createReportManager(options: {
   updateReports: (
     updater: (prev: Record<number, RowReportState>) => Record<number, RowReportState>,
   ) => void;
-  send?: typeof postReport;
+  send?: (input: {
+    sessionId: number;
+    questionId: number;
+    type: ReportType;
+    note: string;
+  }) => Promise<ReportSendResult>;
 }): ReportManager {
   const send = options.send ?? postReport;
   const flights = new Map<number, SingleFlight>();
@@ -72,23 +82,32 @@ export function createReportManager(options: {
       const gen = generation;
 
       void flightFor(item.questionId).run(async () => {
-        patchRow(item.questionId, { sending: true, failed: false });
-        const ok = await send({
+        patchRow(item.questionId, {
+          sending: true,
+          failed: false,
+          retryAfterSeconds: null,
+        });
+        const result = await send({
           sessionId,
           questionId: item.questionId,
           type: chosenType,
           note: currentNote,
         });
         if (gen !== generation) return;
-        if (ok) {
+        if (result.ok) {
           patchRow(item.questionId, {
             sending: false,
             failed: false,
+            retryAfterSeconds: null,
             done: true,
             open: false,
           });
         } else {
-          patchRow(item.questionId, { sending: false, failed: true });
+          patchRow(item.questionId, {
+            sending: false,
+            failed: true,
+            retryAfterSeconds: result.retryAfterSeconds ?? null,
+          });
         }
       });
     },

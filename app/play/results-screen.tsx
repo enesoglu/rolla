@@ -220,6 +220,7 @@ function renderResultRow(
               note: rowReport.note,
               sending: rowReport.sending,
               failed: rowReport.failed,
+              retryAfterSeconds: rowReport.retryAfterSeconds,
               firstOptionRef: refs.firstOption(item.questionId),
               onTypeChange: (type) => handlers.onTypeChange(item.questionId, type),
               onNoteChange: (nextNote) => handlers.onNoteChange(item.questionId, nextNote),

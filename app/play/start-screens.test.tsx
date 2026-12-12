@@ -129,4 +129,14 @@ describe("StartErrorScreen", () => {
     handler(retryButton, "onClick")();
     expect(onRetry).not.toHaveBeenCalled();
   });
+
+  it("hız limitine takıldıysa beklenecek süreyi söyler, genel metni değil", () => {
+    const onRetry = vi.fn();
+    const tree = StartErrorScreen({ onRetry, rateLimitSeconds: 17 });
+    const text = textOf(tree);
+
+    expect(text).toContain("Oyun başlamadı");
+    expect(text).toContain("Çok hızlı gittin. 17 saniye sonra tekrar dene.");
+    expect(text).not.toContain("Bağlantını kontrol edip yeniden dene.");
+  });
 });

@@ -5,6 +5,7 @@
  */
 import { TURKISH_ALPHABET as ALPHABET } from "../../lib/alphabet";
 import type { FinishState } from "../../lib/finish-flow";
+import { postJson, type RequestOptions } from "../../lib/post-json";
 import { createRing, pickNextLetter, selectLetter, type RingState } from "../../lib/ring";
 import { createSingleFlight } from "../../lib/single-flight";
 import type { FinishResult } from "../../lib/submit-finish";
@@ -16,7 +17,7 @@ export type QuestionInfo = { questionId: number; clue: string };
 export type StartedGame = { sessionId: number; questions: GameQuestion[] };
 export type StartGameResult =
   | { ok: true; game: StartedGame }
-  | { ok: false; unauthorized: boolean };
+  | { ok: false; unauthorized: boolean; retryAfterSeconds?: number };
 
 function parseStartedGame(json: unknown): StartedGame | null {
   if (typeof json !== "object" || json === null || Array.isArray(json)) return null;
@@ -38,30 +39,30 @@ function parseStartedGame(json: unknown): StartedGame | null {
 }
 
 /**
- * Yeni oyun başlatma isteği. Ağ hatası, bozuk JSON ve OK olmayan HTTP
- * durumlarını fırlatmadan tek sonuca indirger; 401 ayrı işaretlenir ki
- * istemci hata ekranı yerine `/giris`e yönlendirebilsin.
+ * Yeni oyun başlatma isteği. Cevap ve bitirme istekleriyle AYNI hata yolunu
+ * kullanır (bkz. lib/post-json.ts): ağ hatası, 10 sn zaman aşımı, bozuk gövde
+ * ve OK olmayan HTTP fırlatmadan tek sonuca iner. 401 ayrı işaretlenir ki
+ * istemci hata ekranı yerine `/giris`e yönlendirebilsin; 429'da sunucunun
+ * söylediği bekleme süresi failure ile taşınır.
  */
 export async function fetchNewGame(
   fetchImpl: typeof fetch = fetch,
+  options: Omit<RequestOptions, "fetchImpl"> = {},
 ): Promise<StartGameResult> {
-  try {
-    const res = await fetchImpl("/api/game", { method: "POST" });
-    if (res.status === 401) {
-      return { ok: false, unauthorized: true };
-    }
-    if (!res.ok) {
-      return { ok: false, unauthorized: false };
-    }
-    const json: unknown = await res.json();
-    const game = parseStartedGame(json);
-    if (!game) {
-      return { ok: false, unauthorized: false };
-    }
-    return { ok: true, game };
-  } catch {
-    return { ok: false, unauthorized: false };
+  const result = await postJson("/api/game", {}, parseStartedGame, {
+    ...options,
+    fetchImpl,
+  });
+  if (result.ok) {
+    return { ok: true, game: result.value };
   }
+  return {
+    ok: false,
+    unauthorized: result.status === 401,
+    ...(result.retryAfterSeconds !== undefined
+      ? { retryAfterSeconds: result.retryAfterSeconds }
+      : {}),
+  };
 }
 
 export type ClearableGameSetters = {
@@ -89,7 +90,7 @@ export type ClearableGameSetters = {
 export function clearGameState(s: ClearableGameSetters): void {
   s.resetFinishFlow();
   s.resetAnswerFlight();
-  s.setFinishState({ busy: false, failed: false });
+  s.setFinishState({ busy: false, failed: false, retryAfterSeconds: null });
   s.setFinishResult(null);
   s.setElapsedSeconds(0);
   s.resetReportManager();

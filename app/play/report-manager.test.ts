@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { AnswerKeyItem } from "../../lib/session";
-import { INITIAL_ROW_REPORT_STATE, postReport, type RowReportState } from "./report-controls";
+import {
+  INITIAL_ROW_REPORT_STATE,
+  postReport,
+  type ReportSendResult,
+  type RowReportState,
+} from "./report-controls";
 import { createReportManager } from "./report-manager";
 
 const ITEM: AnswerKeyItem = {
@@ -48,10 +53,10 @@ function createManagerHarness(options: { send?: typeof postReport } = {}) {
 
 describe("createReportManager — gönderim kilidi, hata ve oyun sıfırlama", () => {
   it("gönderim sürerken ikinci gönderimi ve vazgeçi yok sayar; başarısız sonuçta hata durumuna geçer", async () => {
-    let resolveSend!: (ok: boolean) => void;
+    let resolveSend!: (result: ReportSendResult) => void;
     const sendReport = vi.fn(
       () =>
-        new Promise<boolean>((resolve) => {
+        new Promise<ReportSendResult>((resolve) => {
           resolveSend = resolve;
         }),
     );
@@ -74,8 +79,8 @@ describe("createReportManager — gönderim kilidi, hata ve oyun sıfırlama", (
       failed: false,
     });
 
-    // Başarısız sonuç (ör. ağ hatası -> postReport false döner)
-    resolveSend(false);
+    // Başarısız sonuç (ör. ağ hatası -> postReport network failure döner)
+    resolveSend({ ok: false, reason: "network" });
     await Promise.resolve();
     await Promise.resolve();
 
@@ -83,11 +88,12 @@ describe("createReportManager — gönderim kilidi, hata ve oyun sıfırlama", (
       open: true,
       sending: false,
       failed: true,
+      retryAfterSeconds: null,
       done: false,
     });
 
     // Tekrar deneme başarılı olur
-    sendReport.mockImplementationOnce(async () => true);
+    sendReport.mockImplementationOnce(async (): Promise<ReportSendResult> => ({ ok: true }));
     h.manager.handlers.onSend(ITEM);
     await Promise.resolve();
     await Promise.resolve();
@@ -101,11 +107,50 @@ describe("createReportManager — gönderim kilidi, hata ve oyun sıfırlama", (
     });
   });
 
-  it("reset'ten sonra eski isteğin geç gelen yanıtı satırları değiştirmez", async () => {
-    let resolveOldReport!: (ok: boolean) => void;
+  it("429 ile reddedilirse satır beklenecek saniyeyi taşır; başarılı tekrar temizler", async () => {
+    let resolveSend!: (result: ReportSendResult) => void;
     const sendReport = vi.fn(
       () =>
-        new Promise<boolean>((resolve) => {
+        new Promise<ReportSendResult>((resolve) => {
+          resolveSend = resolve;
+        }),
+    );
+
+    const h = createManagerHarness({ send: sendReport });
+
+    h.manager.handlers.onOpen(ITEM.questionId);
+    h.manager.handlers.onTypeChange(ITEM.questionId, "bad_clue");
+    h.manager.handlers.onSend(ITEM);
+
+    resolveSend({ ok: false, reason: "http", status: 429, retryAfterSeconds: 30 });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(h.state[ITEM.questionId]).toMatchObject({
+      open: true,
+      sending: false,
+      failed: true,
+      retryAfterSeconds: 30,
+    });
+
+    sendReport.mockImplementationOnce(async (): Promise<ReportSendResult> => ({ ok: true }));
+    h.manager.handlers.onSend(ITEM);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(h.state[ITEM.questionId]).toMatchObject({
+      failed: false,
+      retryAfterSeconds: null,
+      done: true,
+      open: false,
+    });
+  });
+
+  it("reset'ten sonra eski isteğin geç gelen yanıtı satırları değiştirmez", async () => {
+    let resolveOldReport!: (result: ReportSendResult) => void;
+    const sendReport = vi.fn(
+      () =>
+        new Promise<ReportSendResult>((resolve) => {
           resolveOldReport = resolve;
         }),
     );
@@ -121,7 +166,7 @@ describe("createReportManager — gönderim kilidi, hata ve oyun sıfırlama", (
     h.clearReports();
 
     // Eski oyunun şikâyet isteği sonradan tamamlanır
-    resolveOldReport(true);
+    resolveOldReport({ ok: true });
     await Promise.resolve();
     await Promise.resolve();
 

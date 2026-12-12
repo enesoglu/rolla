@@ -12,6 +12,7 @@ import { TURKISH_ALPHABET as ALPHABET } from "../../lib/alphabet";
 import { GAME_DURATION_MS, isExpired } from "../../lib/countdown";
 import {
   createFinishFlow,
+  FINISH_REQUEST_FAILED_MESSAGE,
   type FinishActions,
   type FinishFlow,
   type FinishState,
@@ -19,7 +20,7 @@ import {
 } from "../../lib/finish-flow";
 import type { AnswerOutcome } from "../../lib/submit-answer";
 import type { FinishResult } from "../../lib/submit-finish";
-import { resolveAnswer, type ResolveActions } from "../../lib/resolve-answer";
+import { rateLimitedMessage, resolveAnswer, type ResolveActions } from "../../lib/resolve-answer";
 import { selectLetter, type RingState } from "../../lib/ring";
 import { createSingleFlight, type SingleFlight } from "../../lib/single-flight";
 import { primeAudioContext } from "../../lib/sound";
@@ -36,6 +37,16 @@ import { createReportManager, type ReportManager } from "./report-manager";
 import type { ReportRowRefs } from "./results-screen";
 
 const GAME_DURATION_SECONDS = GAME_DURATION_MS / 1000;
+
+/**
+ * Bitirme isteği başarısızsa gösterilecek metin: 429'da beklenecek süre,
+ * başka başarısızlıkta genel cümle. 401 için bkz. lib/finish-flow.ts başlığı.
+ */
+export function finishFailureMessage(state: FinishState): string {
+  return state.retryAfterSeconds !== null
+    ? rateLimitedMessage(state.retryAfterSeconds)
+    : FINISH_REQUEST_FAILED_MESSAGE;
+}
 
 /**
  * Kullanılan oyun süresini saniye cinsinden istemci saatinden hesaplar ve
@@ -148,6 +159,11 @@ export type PlayWiring = {
   reportRowRefs: ReportRowRefs;
   /** O anki oyunun cevap kilidi; yeni oyunda taze örnek. */
   readonly answerFlight: SingleFlight;
+  /**
+   * Son başlatma 429 ile reddedildiyse beklenecek saniye; başka başarısızlıkta
+   * ya da başarıda null. Hata ekranı metni bunu okur.
+   */
+  readonly startRateLimitSeconds: number | null;
   /**
    * Cevabı işler. `true`: cevabın ait olduğu oyun hâlâ sürüyor (odak geri
    * verilebilir). `false`: oyun bitti/yeniden başladı — geç gelen cevap hiçbir
@@ -337,11 +353,19 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
     return Promise.resolve();
   }
 
+  // Oyun başlatmada 429: beklenecek saniye hata ekranında gösterilir.
+  let startRateLimitSeconds: number | null = null;
+  async function fetchGameTracked() {
+    const result = await deps.fetchGame();
+    startRateLimitSeconds = result.ok ? null : (result.retryAfterSeconds ?? null);
+    return result;
+  }
+
   const starter = createGameStarter(
     {
       isMounted,
       now,
-      fetchGame: deps.fetchGame,
+      fetchGame: fetchGameTracked,
       onUnauthorized: deps.onUnauthorized,
       resetForNewGame: () => {
         endedAt = null;
@@ -384,6 +408,9 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
     reportRowRefs,
     get answerFlight() {
       return answerFlight!;
+    },
+    get startRateLimitSeconds() {
+      return startRateLimitSeconds;
     },
     resolveCurrent,
     finishGame,

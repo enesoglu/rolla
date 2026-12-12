@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
 
+import { rateLimitedMessage } from "../../lib/resolve-answer";
 import { Wordmark } from "../wordmark";
 import { emptyLoopCells, type LoopCell } from "./loop-layout";
 import { EmptyPlate } from "./plate";
@@ -77,13 +78,20 @@ export function LoadingScreen({ compact = false }: { compact?: boolean } = {}) {
 export type StartErrorScreenProps = {
   onRetry: () => void;
   busy?: boolean;
+  /** Oyun başlatma 429 ile reddedildiyse sunucunun söylediği beklenecek saniye. */
+  rateLimitSeconds?: number;
 };
 
 /**
  * Oyun başlatılamadığında gösterilen ekran ("Oyun başlamadı"). Sayfayı yeniden
- * yüklemeden yeni oyun istemek için `onRetry` tetikler. Hook içermez.
+ * yüklemeden yeni oyun istemek için `onRetry` tetikler. Hız limitine takıldıysa
+ * genel metin yerine beklenecek süre söylenir. Hook içermez.
  */
-export function StartErrorScreen({ onRetry, busy = false }: StartErrorScreenProps) {
+export function StartErrorScreen({
+  onRetry,
+  busy = false,
+  rateLimitSeconds,
+}: StartErrorScreenProps) {
   function handleRetry() {
     if (busy) return;
     onRetry();
@@ -97,7 +105,9 @@ export function StartErrorScreen({ onRetry, busy = false }: StartErrorScreenProp
         <h2 className="text-3xl leading-tight sm:text-4xl">Oyun başlamadı</h2>
 
         <p className="text-base leading-relaxed text-foreground">
-          Bağlantını kontrol edip yeniden dene.
+          {rateLimitSeconds !== undefined
+            ? rateLimitedMessage(rateLimitSeconds)
+            : "Bağlantını kontrol edip yeniden dene."}
         </p>
 
         <div className="flex flex-wrap items-center gap-md pt-xs">

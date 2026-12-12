@@ -10,6 +10,7 @@ import type { FinishResult, SubmitFinishResult } from "../../lib/submit-finish";
 import { type PlayPhase, type QuestionInfo, type StartedGame } from "./game-start";
 import {
   createPlayWiring,
+  finishFailureMessage,
   guardResolveActions,
   reportFocusTargets,
   resolveElapsedSeconds,
@@ -66,7 +67,7 @@ function createWiringHarness(options: {
   let nowValue = 0;
   let finishResult: FinishResult | null = null;
   let elapsedSeconds = 0;
-  let finishState: FinishState = { busy: false, failed: false };
+  let finishState: FinishState = { busy: false, failed: false, retryAfterSeconds: null };
   let pending = false;
   let reports: Record<number, RowReportState> = {};
   let starting = false;
@@ -473,5 +474,63 @@ describe("createPlayWiring — oyun başlatmada 401", () => {
     });
     await h.wiring.starter.start();
     expect(h.onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("createPlayWiring — hız limitleri (429)", () => {
+  it("başlatma 429 ile reddedilirse beklenecek saniye okunur; başka başarısızlıkta ve başarıda null", async () => {
+    const limited = createWiringHarness({
+      fetchGame: async () => ({ ok: false, unauthorized: false, retryAfterSeconds: 17 }),
+    });
+    await limited.wiring.starter.start();
+    expect(limited.state.phase).toBe("error");
+    expect(limited.wiring.startRateLimitSeconds).toBe(17);
+
+    const failing = createWiringHarness({
+      fetchGame: async () => ({ ok: false, unauthorized: false }),
+    });
+    await failing.wiring.starter.start();
+    expect(failing.wiring.startRateLimitSeconds).toBeNull();
+
+    const ok = createWiringHarness();
+    await ok.wiring.starter.start();
+    expect(ok.wiring.startRateLimitSeconds).toBeNull();
+  });
+
+  it("bitirme 429 ile reddedilirse FinishState süreyi taşır; mesaj onu söyler, tekrar temizler", async () => {
+    let attempt = 0;
+    const submitFinish = vi.fn(async (): Promise<SubmitFinishResult> => {
+      attempt += 1;
+      return attempt === 1
+        ? { ok: false, reason: "http", status: 429, retryAfterSeconds: 30 }
+        : { ok: true, result: SAMPLE_FINISH };
+    });
+    const h = createWiringHarness({ submitFinish, now: () => 10_000 });
+    await h.wiring.starter.start();
+
+    await h.wiring.finishGame("manual");
+
+    expect(h.state.finishState.failed).toBe(true);
+    expect(h.state.finishState.retryAfterSeconds).toBe(30);
+    expect(finishFailureMessage(h.state.finishState)).toBe(
+      "Çok hızlı gittin. 30 saniye sonra tekrar dene.",
+    );
+
+    // Elle tekrar başarılı olur: süre temizlenir, genel mesaja dönülür.
+    await h.wiring.finishGame("manual");
+    expect(h.state.finishState.failed).toBe(false);
+    expect(h.state.finishState.retryAfterSeconds).toBeNull();
+    expect(finishFailureMessage(h.state.finishState)).toBe("Oyun bitirilemedi.");
+  });
+});
+
+describe("finishFailureMessage", () => {
+  it("429'da beklenecek süreyi, başka başarısızlıkta genel cümleyi söyler", () => {
+    expect(finishFailureMessage({ busy: false, failed: true, retryAfterSeconds: 30 })).toBe(
+      "Çok hızlı gittin. 30 saniye sonra tekrar dene.",
+    );
+    expect(finishFailureMessage({ busy: false, failed: true, retryAfterSeconds: null })).toBe(
+      "Oyun bitirilemedi.",
+    );
   });
 });

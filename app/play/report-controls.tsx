@@ -3,6 +3,8 @@
 import type { Ref } from "react";
 
 import type { ReportType } from "../../lib/moderation-types";
+import { postJson, type RequestFailure, type RequestOptions } from "../../lib/post-json";
+import { rateLimitedMessage } from "../../lib/resolve-answer";
 import { NOTE_MAX_LENGTH } from "../../lib/report-note";
 import type { AnswerKeyItem } from "../../lib/session";
 import { TOUCH_TARGET_CLASS } from "./touch-target";
@@ -58,9 +60,25 @@ export function buildReportRequest(input: {
   return { ...rest, note: note.trim() === "" ? undefined : note };
 }
 
+/** Şikâyet isteğinin tek sonuç tipi: başarı ya da postJson'un failure'ı. */
+export type ReportSendResult = { ok: true } | RequestFailure;
+
 /**
- * Şikâyet isteğini gönderir; ağ hatası fırlatırsa yakalayıp `false` döner,
- * böylece arayüz "gönderiliyor"da takılı kalmak yerine hata metnini gösterir.
+ * /api/report başarılı gövdesi: { ok: true, alreadyReported: boolean }.
+ * alreadyReported arayüz için fark etmez — "zaten bildirdin" ile "bildirildi"
+ * aynı sonuç (sunucu sessizce yok sayar).
+ */
+function parseReportAck(json: unknown): true | null {
+  return typeof json === "object" && json !== null &&
+    (json as Record<string, unknown>).ok === true
+    ? true
+    : null;
+}
+
+/**
+ * Şikâyet isteğini gönderir. Cevap/bitiş/başlatma istekleriyle AYNI hata yolunu
+ * kullanır (bkz. lib/post-json.ts): ağ hatası, zaman aşımı, bozuk gövde ve OK
+ * olmayan HTTP fırlatmaz; 429'da beklenecek saniye failure ile döner.
  */
 export async function postReport(
   input: {
@@ -70,17 +88,11 @@ export async function postReport(
     note: string;
   },
   fetchImpl: typeof fetch = fetch,
-): Promise<boolean> {
-  try {
-    const res = await fetchImpl("/api/report", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildReportRequest(input)),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
+): Promise<ReportSendResult> {
+  const result = await postJson("/api/report", buildReportRequest(input), parseReportAck, {
+    fetchImpl,
+  });
+  return result.ok ? { ok: true } : result;
 }
 
 export type RowReportState = {
@@ -89,6 +101,8 @@ export type RowReportState = {
   note: string;
   sending: boolean;
   failed: boolean;
+  /** SON başarısız deneme 429 ile reddedildiyse beklenecek saniye; değilse null. */
+  retryAfterSeconds: number | null;
   done: boolean;
 };
 
@@ -98,6 +112,7 @@ export const INITIAL_ROW_REPORT_STATE: RowReportState = {
   note: "",
   sending: false,
   failed: false,
+  retryAfterSeconds: null,
   done: false,
 };
 
@@ -108,6 +123,8 @@ export type ReportFormProps = {
   note: string;
   sending: boolean;
   failed: boolean;
+  /** Son deneme 429 ile reddedildiyse beklenecek saniye; hata metni onu söyler. */
+  retryAfterSeconds?: number | null;
   /** Form açılınca ilk seçeneğe odak verilir (bkz. play-wiring.ts). */
   firstOptionRef?: Ref<HTMLInputElement>;
   onTypeChange: (type: ReportType) => void;
@@ -130,6 +147,7 @@ export function ReportForm({
   note,
   sending,
   failed,
+  retryAfterSeconds,
   firstOptionRef,
   onTypeChange,
   onNoteChange,
@@ -202,7 +220,10 @@ export function ReportForm({
 
       {failed ? (
         <p role="alert" className="text-danger text-sm">
-          {REPORT_FAILED_MESSAGE}
+          {/* 429'da genel cümle yerine beklenecek süre söylenir (bkz. lib/resolve-answer.ts). */}
+          {retryAfterSeconds !== null && retryAfterSeconds !== undefined
+            ? rateLimitedMessage(retryAfterSeconds)
+            : REPORT_FAILED_MESSAGE}
         </p>
       ) : null}
     </div>

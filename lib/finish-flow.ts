@@ -32,6 +32,8 @@ export type FinishState = {
   busy: boolean;
   /** SON tamamlanan deneme başarısız oldu (tekrar deneme sürerken de true kalır). */
   failed: boolean;
+  /** SON başarısız deneme 429 ile reddedildiyse beklenecek saniye; değilse null. */
+  retryAfterSeconds: number | null;
 };
 
 export type FinishActions = {
@@ -46,13 +48,16 @@ export type FinishFlow = {
 
 export function createFinishFlow(onStateChange?: (state: FinishState) => void): FinishFlow {
   let failed = false;
+  let failedRetryAfter: number | null = null;
   let finished = false;
 
-  const flight = createSingleFlight(() => onStateChange?.({ busy: flight.busy, failed }));
+  const flight = createSingleFlight(() =>
+    onStateChange?.({ busy: flight.busy, failed, retryAfterSeconds: failedRetryAfter }),
+  );
 
   return {
     get state() {
-      return { busy: flight.busy, failed };
+      return { busy: flight.busy, failed, retryAfterSeconds: failedRetryAfter };
     },
 
     async run(trigger, sessionId, actions) {
@@ -64,15 +69,18 @@ export function createFinishFlow(onStateChange?: (state: FinishState) => void): 
           const result = await actions.submit(sessionId);
           if (result.ok) {
             failed = false;
+            failedRetryAfter = null;
             finished = true;
             actions.onFinished(result.result);
           } else {
             failed = true;
+            failedRetryAfter = result.retryAfterSeconds ?? null;
           }
         } catch {
           // `submit` fırlatmamalı; yine de beklenmedik bir hata oyuncuyu
           // "bitiriliyor"da bırakmasın — başarısızlık sayılır, tekrar denenir.
           failed = true;
+          failedRetryAfter = null;
         }
       });
     },

@@ -57,7 +57,7 @@ describe("finish flow — başarılı bitiş", () => {
     expect(submit).toHaveBeenCalledWith(7);
     expect(onFinished).toHaveBeenCalledTimes(1);
     expect(onFinished).toHaveBeenCalledWith(RESULT);
-    expect(flow.state).toEqual({ busy: false, failed: false });
+    expect(flow.state).toEqual({ busy: false, failed: false, retryAfterSeconds: null });
   });
 
   it("bir kez başarıyla bitince bir daha istek atılmaz (auto da manual de)", async () => {
@@ -77,7 +77,7 @@ describe("finish flow — başarılı bitiş", () => {
     await run("manual", null);
 
     expect(submit).not.toHaveBeenCalled();
-    expect(flow.state).toEqual({ busy: false, failed: false });
+    expect(flow.state).toEqual({ busy: false, failed: false, retryAfterSeconds: null });
   });
 });
 
@@ -88,7 +88,7 @@ describe("finish flow — başarısız istek oyunu kilitlemez, tekrar denenebili
     await run();
 
     expect(onFinished).not.toHaveBeenCalled();
-    expect(flow.state).toEqual({ busy: false, failed: true });
+    expect(flow.state).toEqual({ busy: false, failed: true, retryAfterSeconds: null });
   });
 
   it.each(FAILURES)("%s: ardından elle tekrar denemek gerçekten istek atar ve başarır", async (_l, failure) => {
@@ -100,7 +100,7 @@ describe("finish flow — başarısız istek oyunu kilitlemez, tekrar denenebili
     expect(submit).toHaveBeenCalledTimes(2);
     expect(onFinished).toHaveBeenCalledTimes(1);
     expect(onFinished).toHaveBeenCalledWith(RESULT);
-    expect(flow.state).toEqual({ busy: false, failed: false });
+    expect(flow.state).toEqual({ busy: false, failed: false, retryAfterSeconds: null });
   });
 
   it("art arda birçok başarısızlıktan sonra da tekrar denenebilir", async () => {
@@ -112,6 +112,23 @@ describe("finish flow — başarısız istek oyunu kilitlemez, tekrar denenebili
     expect(submit).toHaveBeenCalledTimes(4);
     expect(onFinished).toHaveBeenCalledTimes(1);
     expect(flow.state.failed).toBe(false);
+  });
+
+  it("429: beklenecek saniye state'e taşınır; başka hata taşımaz, başarılı tekrar temizler", async () => {
+    const { flow, run } = setup({
+      ok: false,
+      reason: "http",
+      status: 429,
+      retryAfterSeconds: 42,
+    });
+
+    await run("manual");
+
+    expect(flow.state).toEqual({ busy: false, failed: true, retryAfterSeconds: 42 });
+
+    // Başarılı tekrar süreyi siler.
+    await run("manual");
+    expect(flow.state).toEqual({ busy: false, failed: false, retryAfterSeconds: null });
   });
 
   it("submit beklenmedik şekilde fırlatsa bile oyun kilitlenmez, failed olur, tekrar denenir", async () => {
@@ -128,7 +145,7 @@ describe("finish flow — başarısız istek oyunu kilitlemez, tekrar denenebili
     };
 
     await flow.run("manual", 7, actions);
-    expect(flow.state).toEqual({ busy: false, failed: true });
+    expect(flow.state).toEqual({ busy: false, failed: true, retryAfterSeconds: null });
 
     await flow.run("manual", 7, actions);
     expect(onFinished).toHaveBeenCalledTimes(1);
@@ -176,7 +193,7 @@ describe("finish flow — süre dolunca otomatik tetiklenen finish aynı yolu iz
     for (let tick = 0; tick < 30; tick += 1) await run("auto");
 
     expect(submit).toHaveBeenCalledTimes(1);
-    expect(flow.state).toEqual({ busy: false, failed: true });
+    expect(flow.state).toEqual({ busy: false, failed: true, retryAfterSeconds: null });
   });
 
   it("otomatik deneme başarısız olduktan sonra oyuncu elle tekrar dener ve bitirir", async () => {
@@ -208,8 +225,8 @@ describe("finish flow — arayüz durumu bildirimleri", () => {
     await run();
 
     expect(states).toEqual([
-      { busy: true, failed: false },
-      { busy: false, failed: false },
+      { busy: true, failed: false, retryAfterSeconds: null },
+      { busy: false, failed: false, retryAfterSeconds: null },
     ]);
   });
 
@@ -219,8 +236,8 @@ describe("finish flow — arayüz durumu bildirimleri", () => {
     await run();
 
     expect(states).toEqual([
-      { busy: true, failed: false },
-      { busy: false, failed: true },
+      { busy: true, failed: false, retryAfterSeconds: null },
+      { busy: false, failed: true, retryAfterSeconds: null },
     ]);
   });
 
@@ -232,8 +249,8 @@ describe("finish flow — arayüz durumu bildirimleri", () => {
     await run("manual");
 
     expect(states).toEqual([
-      { busy: true, failed: true },
-      { busy: false, failed: false },
+      { busy: true, failed: true, retryAfterSeconds: null },
+      { busy: false, failed: false, retryAfterSeconds: null },
     ]);
   });
 
@@ -270,13 +287,13 @@ describe("finish flow — gerçek istek katmanıyla: 500 ve zaman aşımı", () 
     const { flow, onFinished, run } = realSetup(fetchImpl);
 
     await run("manual");
-    expect(flow.state).toEqual({ busy: false, failed: true });
+    expect(flow.state).toEqual({ busy: false, failed: true, retryAfterSeconds: null });
     expect(onFinished).not.toHaveBeenCalled();
 
     await run("manual");
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     expect(onFinished).toHaveBeenCalledTimes(1);
-    expect(flow.state).toEqual({ busy: false, failed: false });
+    expect(flow.state).toEqual({ busy: false, failed: false, retryAfterSeconds: null });
   });
 
   it("zaman aşımına uğrayan finish aynı şekilde davranır; süre dolunca kilit açılır", async () => {
@@ -302,7 +319,7 @@ describe("finish flow — gerçek istek katmanıyla: 500 ve zaman aşımı", () 
     await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
     await pending;
 
-    expect(flow.state).toEqual({ busy: false, failed: true });
+    expect(flow.state).toEqual({ busy: false, failed: true, retryAfterSeconds: null });
     expect(onFinished).not.toHaveBeenCalled();
 
     // Sayaç her saniye tetiklese de yağmur yok...
@@ -325,7 +342,7 @@ describe("finish flow — gerçek istek katmanıyla: 500 ve zaman aşımı", () 
     const { flow, onFinished, run } = realSetup(fetchImpl);
 
     await run("manual");
-    expect(flow.state).toEqual({ busy: false, failed: true });
+    expect(flow.state).toEqual({ busy: false, failed: true, retryAfterSeconds: null });
 
     await run("manual");
     expect(onFinished).toHaveBeenCalledTimes(1);

@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { FinishState } from "../../lib/finish-flow";
-import { FINISH_REQUEST_FAILED_MESSAGE } from "../../lib/finish-flow";
 import { GAME_DURATION_MS, remainingSeconds } from "../../lib/countdown";
 import type { RingState } from "../../lib/ring";
 import { isMuted, playCorrect, playPass, playWrong, setMuted } from "../../lib/sound";
@@ -14,7 +13,7 @@ import { submitFinish, type FinishResult } from "../../lib/submit-finish";
 import { readCompactView, subscribeCompactView } from "./compact-view";
 import { fetchNewGame, type PlayPhase, type QuestionInfo } from "./game-start";
 import { GameScreen } from "./game-screen";
-import { createPlayWiring } from "./play-wiring";
+import { createPlayWiring, finishFailureMessage } from "./play-wiring";
 import type { RowReportState } from "./report-controls";
 import { ResultsScreen } from "./results-screen";
 import { LoadingScreen, PlayLiveRegion, StartErrorScreen } from "./start-screens";
@@ -44,7 +43,11 @@ export default function PlayClient() {
   const [pending, setPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Oyunu bitirme: tek uçan istek, başarısızlıkta tekrar deneme (bkz. lib/finish-flow.ts).
-  const [finishState, setFinishState] = useState<FinishState>({ busy: false, failed: false });
+  const [finishState, setFinishState] = useState<FinishState>({
+    busy: false,
+    failed: false,
+    retryAfterSeconds: null,
+  });
   // Sonuç ekranındaki satır bazlı şikâyet formları.
   const [reports, setReports] = useState<Record<number, RowReportState>>({});
   // Yeni oyun başlatma ("Yeniden dene" ve "Yeniden oyna" dahil): tek uçan istek.
@@ -118,7 +121,11 @@ export default function PlayClient() {
     phase === "loading" ? (
       <LoadingScreen compact={compact} />
     ) : phase === "error" ? (
-      <StartErrorScreen busy={starting} onRetry={() => void wiring.starter.start()} />
+      <StartErrorScreen
+        busy={starting}
+        onRetry={() => void wiring.starter.start()}
+        rateLimitSeconds={wiring.startRateLimitSeconds ?? undefined}
+      />
     ) : phase === "finished" && finishResult ? (
       <ResultsScreen
         correctCount={finishResult.correctCount}
@@ -164,7 +171,7 @@ export default function PlayClient() {
         finishFailure={
           finishState.failed
             ? {
-                message: FINISH_REQUEST_FAILED_MESSAGE,
+                message: finishFailureMessage(finishState),
                 busy: finishState.busy,
                 onRetry: () => void wiring.finishGame("manual"),
               }
