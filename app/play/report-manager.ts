@@ -1,0 +1,104 @@
+/**
+ * Sonuç ekranının satır bazlı şikâyet akışı: her satırın formunu tek yerden
+ * yönetir, aynı satırda tek uçan istek taşır ve `reset` sayesinde yeni oyunda
+ * eski isteğin geç gelen yanıtıyla karışmaz.
+ */
+import type { ReportType } from "../../lib/moderation-types";
+import { createSingleFlight, type SingleFlight } from "../../lib/single-flight";
+import { INITIAL_ROW_REPORT_STATE, postReport, type RowReportState } from "./report-controls";
+import type { ReportHandlers } from "./results-screen";
+
+export type ReportManager = {
+  handlers: ReportHandlers;
+  reset: () => void;
+};
+
+export function createReportManager(options: {
+  getSessionId: () => number | null;
+  getReports: () => Record<number, RowReportState>;
+  updateReports: (
+    updater: (prev: Record<number, RowReportState>) => Record<number, RowReportState>,
+  ) => void;
+  send?: typeof postReport;
+}): ReportManager {
+  const send = options.send ?? postReport;
+  const flights = new Map<number, SingleFlight>();
+  let generation = 0;
+
+  function patchRow(questionId: number, patch: Partial<RowReportState>) {
+    options.updateReports((prev) => {
+      const current = prev[questionId] ?? INITIAL_ROW_REPORT_STATE;
+      return { ...prev, [questionId]: { ...current, ...patch } };
+    });
+  }
+
+  function flightFor(questionId: number): SingleFlight {
+    let flight = flights.get(questionId);
+    if (!flight) {
+      flight = createSingleFlight();
+      flights.set(questionId, flight);
+    }
+    return flight;
+  }
+
+  const handlers: ReportHandlers = {
+    onOpen(questionId) {
+      const current = options.getReports()[questionId] ?? INITIAL_ROW_REPORT_STATE;
+      if (current.done) return;
+      patchRow(questionId, { open: true, failed: false });
+    },
+    onCancel(questionId) {
+      const current = options.getReports()[questionId] ?? INITIAL_ROW_REPORT_STATE;
+      if (current.sending) return;
+      patchRow(questionId, { open: false, failed: false });
+    },
+    onTypeChange(questionId, type: ReportType) {
+      const current = options.getReports()[questionId] ?? INITIAL_ROW_REPORT_STATE;
+      if (current.sending) return;
+      patchRow(questionId, { type, failed: false });
+    },
+    onNoteChange(questionId, note: string) {
+      const current = options.getReports()[questionId] ?? INITIAL_ROW_REPORT_STATE;
+      if (current.sending) return;
+      patchRow(questionId, { note });
+    },
+    onSend(item) {
+      const sessionId = options.getSessionId();
+      const current = options.getReports()[item.questionId] ?? INITIAL_ROW_REPORT_STATE;
+      if (!sessionId || !current.type || current.sending || current.done) return;
+
+      const chosenType = current.type;
+      const currentNote = current.note;
+      const gen = generation;
+
+      void flightFor(item.questionId).run(async () => {
+        patchRow(item.questionId, { sending: true, failed: false });
+        const ok = await send({
+          sessionId,
+          questionId: item.questionId,
+          type: chosenType,
+          note: currentNote,
+        });
+        if (gen !== generation) return;
+        if (ok) {
+          patchRow(item.questionId, {
+            sending: false,
+            failed: false,
+            done: true,
+            open: false,
+          });
+        } else {
+          patchRow(item.questionId, { sending: false, failed: true });
+        }
+      });
+    },
+  };
+
+  return {
+    handlers,
+    reset() {
+      generation += 1;
+      flights.clear();
+    },
+  };
+}

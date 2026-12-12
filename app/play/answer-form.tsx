@@ -10,8 +10,14 @@ export type AnswerFormProps = {
   clue: string;
   answerText: string;
   onAnswerChange: (value: string) => void;
-  /** Cevabı işler. Boş string pas demek — sunucu da boş cevabı pas sayıyor. */
-  onResolve: (answer: string) => Promise<void>;
+  /**
+   * Cevabı işler. Boş string pas demek — sunucu da boş cevabı pas sayıyor.
+   * Dönen değer "cevabın ait olduğu oyun hâlâ sürüyor" demektir: `false`
+   * dönerse (sonuçlar geldi, yeni oyun açıldı, sayfa gitti) işlem bitince
+   * odak GERİ VERİLMEZ — eski oyunun geç gelen cevabı yeni oyunun kutusunu
+   * odaktan çıkarmasın.
+   */
+  onResolve: (answer: string) => Promise<boolean>;
   inputRef: RefObject<HTMLInputElement | null>;
   /**
    * Tek uçan istek kilidi. Kilit burada, senkron: iki dokunuş yeniden render
@@ -42,21 +48,24 @@ export function AnswerForm({
    * Telefonda input odağı giderse klavye kapanır, sayfa zıplar ve kullanıcı
    * her soruda kutuya yeniden dokunmak zorunda kalır. Odak iki kez input'a
    * verilir: işlemden ÖNCE, jestin senkron çağrı yığınında (iOS klavyeyi
-   * ancak jestin içindeki focus() ile geri açar) ve işlemden SONRA (hata
-   * fırlatsa bile). Odak zaten input'taysa ikisi de no-op.
+   * ancak jestin içindeki focus() ile geri açar) ve işlemden SONRA — ama
+   * yalnızca cevabın ait olduğu oyun hâlâ sürüyorsa. Odak zaten input'taysa
+   * ikisi de no-op.
    *
    * İstek uçarken gelen her giriş (Gönder, Pas, Enter, Tab) `flight` tarafından
    * yok sayılır: ikinci istek hiç başlamaz. Kilit başarıyla da hatayla da
    * bırakılır. Yok sayılan dokunuşta da odak verilir (ilk satır) — klavye
-   * kapanmasın — ama sonuçlanacak bir iş olmadığı için ikinci odak yok.
+   * kapanmasın — ama sonuçlanacak bir iş olmadığı için ikinci odak koşullu.
    */
   async function resolveKeepingFocus(answer: string) {
     inputRef.current?.focus();
+    let roundStillLive = true;
     await flight.run(async () => {
       try {
-        await onResolve(answer);
+        roundStillLive = await onResolve(answer);
       } finally {
-        inputRef.current?.focus();
+        // `onResolve` fırlarsa oyun sürüyordur: klavye açık kalsın.
+        if (roundStillLive) inputRef.current?.focus();
       }
     });
   }

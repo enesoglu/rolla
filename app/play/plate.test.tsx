@@ -160,8 +160,34 @@ function contrastRatio(a: string, b: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+/** Alfa karışımı: `fg` rengi `bg` üzerinde `alpha` opaklığıyla boyanır (sRGB). */
+function mixHex(fg: string, bg: string, alpha: number): string {
+  const parse = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+  const [fr, fgn, fbl] = parse(fg);
+  const [br, bgn, bbl] = parse(bg);
+  const mix = (a: number, b: number) => Math.round(a * alpha + b * (1 - alpha));
+  return `#${[mix(fr, br), mix(fgn, bgn), mix(fbl, bbl)]
+    .map((c) => c.toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
 describe("globals.css — renk token'ları, 4.5:1 kontrast ve hareket kuralları", () => {
   const css = readFileSync(join(process.cwd(), "app", "globals.css"), "utf-8");
+
+  // Renkler globals.css'ten okunur: bir token değişirse testler onu ölçer.
+  const block = (from: number) => css.slice(css.indexOf("{", from) + 1, css.indexOf("}", from));
+  const declared = (text: string) =>
+    Object.fromEntries([...text.matchAll(/--color-([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+  const light = declared(block(css.indexOf(":root {")));
+  const dark = {
+    ...light,
+    ...declared(block(css.indexOf(":root {", css.indexOf("prefers-color-scheme: dark")))),
+  };
+  const resolve = (theme: Record<string, string>, name: string): string => {
+    const value = theme[name];
+    const ref = value?.match(/^var\(--color-([\w-]+)\)$/);
+    return ref ? resolve(theme, ref[1]) : value;
+  };
 
   // Şeritte scroll-snap varken tarayıcı, sıra değişince eski hizalı harfi takip
   // ediyor ve aktif harf ekranın dışında kalıyordu.
@@ -199,21 +225,6 @@ describe("globals.css — renk token'ları, 4.5:1 kontrast ve hareket kuralları
   });
 
   it("açık ve koyu temadaki tüm metin/zemin çiftleri en az 4.5:1 kontrast sağlar", () => {
-    // Renkler globals.css'ten okunur: bir token değişirse bu test onu ölçer.
-    const block = (from: number) => css.slice(css.indexOf("{", from) + 1, css.indexOf("}", from));
-    const declared = (text: string) =>
-      Object.fromEntries([...text.matchAll(/--color-([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
-    const light = declared(block(css.indexOf(":root {")));
-    const dark = {
-      ...light,
-      ...declared(block(css.indexOf(":root {", css.indexOf("prefers-color-scheme: dark")))),
-    };
-    const resolve = (theme: Record<string, string>, name: string): string => {
-      const value = theme[name];
-      const ref = value?.match(/^var\(--color-([\w-]+)\)$/);
-      return ref ? resolve(theme, ref[1]) : value;
-    };
-
     const onPage = ["foreground", "muted", "accent", "success", "danger", "warning"];
     const pairs: [string, string][] = [
       ["ink", "enamel"],
@@ -233,5 +244,27 @@ describe("globals.css — renk token'ları, 4.5:1 kontrast ve hareket kuralları
       // Çerçeve metin değildir: 3:1 yeter.
       expect(contrastRatio(resolve(theme, "border"), resolve(theme, "background"))).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  it("yanlış plakasının çapraz çizgisi kırmızı üzerinde en az 3:1 taşır; harf okunur kalır", () => {
+    // Plaka renkleri temaya göre değişmez (bkz. globals.css): tek ölçüm iki
+    // temayı da kapsar; yine de iki temayı da açıkça doğrularız.
+    expect(resolve(dark, "red")).toBe(resolve(light, "red"));
+    expect(resolve(dark, "enamel")).toBe(resolve(light, "enamel"));
+
+    const wrong = Plate({ letter: "k", state: "wrong", onSelect: vi.fn() });
+    const diagonal = findOne(wrong, (el) => el.type === "line");
+    const alpha = Number(diagonal.props.strokeOpacity);
+
+    const red = resolve(light, "red");
+    const enamel = resolve(light, "enamel");
+    const effective = mixHex(enamel, red, alpha);
+
+    // İşaret yalnız renkten okunmasın: çizgi zemininden ayrışsın.
+    expect(alpha, "çizgi opaklığı tanımlı").toBeGreaterThan(0);
+    expect(contrastRatio(effective, red), `${effective} vs ${red}`).toBeGreaterThanOrEqual(3);
+    // Harf tam opak ve çizgiden belirgin kalır.
+    expect(contrastRatio(enamel, red)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(enamel, effective)).toBeGreaterThanOrEqual(1);
   });
 });

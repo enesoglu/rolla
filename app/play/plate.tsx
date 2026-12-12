@@ -162,7 +162,10 @@ function renderStateMark(state: PlateState) {
             x2="20"
             y2="4"
             stroke="currentColor"
-            strokeOpacity="0.35"
+            // Kırmızı zemin üzerinde ölçülen en az 3:1 (iki temada da: plaka
+            // renkleri temaya göre değişmez). %35'te ~2.5:1 kalıyordu, işaret
+            // yalnız renkten okunuyordu. Harf (z-10, tam opak) okunur kalır.
+            strokeOpacity="0.7"
             strokeWidth="2.25"
             strokeLinecap="round"
           />

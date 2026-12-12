@@ -1,30 +1,27 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { TURKISH_ALPHABET as ALPHABET } from "../../lib/alphabet";
-import { GAME_DURATION_MS, isExpired, remainingSeconds } from "../../lib/countdown";
-import {
-  createFinishFlow,
-  FINISH_REQUEST_FAILED_MESSAGE,
-  type FinishState,
-  type FinishTrigger,
-} from "../../lib/finish-flow";
-import { resolveAnswer } from "../../lib/resolve-answer";
-import { createRing, pickNextLetter, selectLetter, type RingState } from "../../lib/ring";
-import type { AnswerKeyItem } from "../../lib/session";
-import { createSingleFlight } from "../../lib/single-flight";
-import { isMuted, playCorrect, playPass, playWrong, primeAudioContext, setMuted } from "../../lib/sound";
-import { submitAnswer, type AnswerOutcome } from "../../lib/submit-answer";
+import type { FinishState } from "../../lib/finish-flow";
+import { FINISH_REQUEST_FAILED_MESSAGE } from "../../lib/finish-flow";
+import { GAME_DURATION_MS, remainingSeconds } from "../../lib/countdown";
+import type { RingState } from "../../lib/ring";
+import { isMuted, playCorrect, playPass, playWrong, setMuted } from "../../lib/sound";
+import type { AnswerOutcome } from "../../lib/submit-answer";
+import { submitAnswer } from "../../lib/submit-answer";
 import { submitFinish, type FinishResult } from "../../lib/submit-finish";
 import { readCompactView, subscribeCompactView } from "./compact-view";
+import { fetchNewGame, type PlayPhase, type QuestionInfo } from "./game-start";
 import { GameScreen } from "./game-screen";
-import { ReportControls } from "./report-controls";
+import { createPlayWiring } from "./play-wiring";
+import type { RowReportState } from "./report-controls";
+import { ResultsScreen } from "./results-screen";
+import { LoadingScreen, PlayLiveRegion, StartErrorScreen } from "./start-screens";
 
-type GameQuestion = { questionId: number; letter: string; clue: string };
-type QuestionInfo = { questionId: number; clue: string };
 export default function PlayClient() {
-  const [phase, setPhase] = useState<"loading" | "playing" | "finished" | "error">("loading");
+  const router = useRouter();
+  const [phase, setPhase] = useState<PlayPhase>("loading");
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [questionsByLetter, setQuestionsByLetter] = useState<Map<string, QuestionInfo>>(
     new Map(),
@@ -35,194 +32,157 @@ export default function PlayClient() {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [finishResult, setFinishResult] = useState<FinishResult | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [muted, setMutedState] = useState(() => isMuted());
   const inputRef = useRef<HTMLInputElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+  const resultHeadingRef = useRef<HTMLHeadingElement>(null);
+  const mountedRef = useRef(true);
   const compact = useSyncExternalStore(subscribeCompactView, readCompactView, () => false);
-  // Aynı anda tek cevap/pas isteği. `pending` yalnızca arayüzü yansıtır; asıl
-  // kilit `flight` içinde ve senkron (bkz. lib/single-flight.ts).
+
+  // Cevap isteği uçarken arayüzü yansıtan `pending` ve kısa hata mesajı.
   const [pending, setPending] = useState(false);
-  const [flight] = useState(() => createSingleFlight(setPending));
-  // Son cevap isteği başarısız olduysa gösterilen kısa mesaj (bkz. lib/resolve-answer.ts).
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Oyunu bitirme: tek uçan istek, başarısızlıkta tekrar deneme (bkz. lib/finish-flow.ts).
   const [finishState, setFinishState] = useState<FinishState>({ busy: false, failed: false });
-  const [finishFlow] = useState(() => createFinishFlow(setFinishState));
+  // Sonuç ekranındaki satır bazlı şikâyet formları.
+  const [reports, setReports] = useState<Record<number, RowReportState>>({});
+  // Yeni oyun başlatma ("Yeniden dene" ve "Yeniden oyna" dahil): tek uçan istek.
+  const [starting, setStarting] = useState(false);
+
+  // Tüm bağlantı mantığı hook içermeyen fabrikada; bu bileşen yalnızca
+  // state'i, odak etkilerini ve çizimi taşır (bkz. play-wiring.ts).
+  const [wiring] = useState(() =>
+    createPlayWiring({
+      isMounted: () => mountedRef.current,
+      onUnauthorized: () => router.replace("/giris"),
+      fetchGame: () => fetchNewGame(),
+      submitAnswer,
+      submitFinish,
+      playOutcomeSound: playOutcome,
+      setPhase,
+      setSessionId,
+      setQuestionsByLetter,
+      setRing,
+      setSelectedLetter,
+      setAnswerText,
+      setErrorMessage,
+      setStartedAt,
+      setNow,
+      setPending,
+      setFinishResult,
+      setElapsedSeconds,
+      setFinishState,
+      setReports,
+      setStarting,
+    }),
+  );
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function start() {
-      const res = await fetch("/api/game", { method: "POST" });
-      if (!res.ok) {
-        if (!cancelled) setPhase("error");
-        return;
-      }
-
-      const data: { sessionId: number; questions: GameQuestion[] } = await res.json();
-      if (cancelled) return;
-
-      const map = new Map<string, QuestionInfo>(
-        data.questions.map((q) => [q.letter, { questionId: q.questionId, clue: q.clue }]),
-      );
-      const initialRing = createRing(data.questions.map((q) => q.letter));
-      const firstLetter = pickNextLetter(initialRing, ALPHABET, null);
-
-      setSessionId(data.sessionId);
-      setQuestionsByLetter(map);
-      setRing(firstLetter ? selectLetter(initialRing, firstLetter) : initialRing);
-      setSelectedLetter(firstLetter);
-      setStartedAt(Date.now());
-      setPhase("playing");
-    }
-
-    start();
+    mountedRef.current = true;
+    void wiring.starter.start();
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
-  }, []);
+  }, [wiring]);
 
   useEffect(() => {
     if (phase !== "playing" || startedAt === null) return;
-    const id = setInterval(() => {
-      const tick = Date.now();
-      setNow(tick);
-      if (isExpired(startedAt, GAME_DURATION_MS, tick)) {
-        // Otomatik: başarısız bir denemeden sonra susar, oyuncu elle tekrar dener.
-        void finishGame("auto");
-      }
-    }, 1000);
+    const id = setInterval(() => void wiring.handleTick(), 1000);
     return () => clearInterval(id);
-  }, [phase, startedAt]);
+  }, [phase, startedAt, sessionId]);
 
   useEffect(() => {
+    if (phase !== "playing") return;
     inputRef.current?.focus();
     // Şerit aktif harfi hep aynı yuvaya koyar; elle kaydırılmışsa başa dönsün.
     trackRef.current?.scrollTo({ left: 0 });
-  }, [selectedLetter]);
+  }, [phase, selectedLetter]);
 
-  function finishGame(trigger: FinishTrigger = "manual") {
-    return finishFlow.run(trigger, sessionId, {
-      submit: submitFinish,
-      onFinished: (data) => {
-        setFinishResult(data);
-        setPhase("finished");
-      },
-    });
-  }
+  useEffect(() => {
+    if (phase === "finished") {
+      resultHeadingRef.current?.focus();
+    }
+  }, [phase]);
 
-  async function resolveCurrent(answer: string) {
-    await resolveAnswer(
-      {
-        sessionId,
-        selectedLetter,
-        ring,
-        alphabet: ALPHABET,
-        questionIdForLetter: (letter) => questionsByLetter.get(letter)?.questionId,
-      },
-      {
-        submit: submitAnswer,
-        playOutcome,
-        setRing,
-        setSelectedLetter,
-        setAnswerText,
-        setError: setErrorMessage,
-        finishGame: () => void finishGame("manual"),
-      },
-      answer,
-    );
-  }
-
-  function handleSelectLetter(letter: string) {
-    primeAudioContext();
-    if (ring[letter] === undefined) return;
-    setErrorMessage(null);
-    setRing((r) => selectLetter(r, letter));
-    setSelectedLetter(letter);
-  }
-
-  if (phase === "loading") {
-    return <main className="p-lg">Yükleniyor...</main>;
-  }
-  if (phase === "error") {
-    return <main className="p-lg">Oyun başlatılamadı.</main>;
-  }
-  if (phase === "finished" && finishResult) {
-    return (
-      <main className="flex min-h-screen flex-col items-center gap-lg p-lg">
-        <h1 className="text-2xl font-bold">Oyun bitti</h1>
-        <p>
-          Doğru: {finishResult.correctCount} · Yanlış: {finishResult.wrongCount} · Pas:{" "}
-          {finishResult.passCount}
-        </p>
-        <ul className="flex w-full max-w-text flex-col gap-sm">
-          {finishResult.answerKey.map((item) => (
-            <li key={item.letter} className="rounded-md border border-border p-sm">
-              <div className="flex items-center justify-between gap-sm">
-                <span>
-                  <strong>{item.letter.toLocaleUpperCase("tr-TR")}</strong> — {item.clue}
-                </span>
-                <span className={outcomeLabelClass(item.outcome)}>
-                  {OUTCOME_LABELS[item.outcome]}
-                </span>
-              </div>
-              {item.submittedAnswer ? (
-                <p className="text-muted text-sm">Sen: {item.submittedAnswer}</p>
-              ) : null}
-              {item.correctAnswer ? (
-                <p className="text-muted text-sm">Doğru cevap: {item.correctAnswer}</p>
-              ) : null}
-              {sessionId ? <ReportControls sessionId={sessionId} item={item} /> : null}
-            </li>
-          ))}
-        </ul>
-      </main>
-    );
-  }
+  useEffect(() => {
+    wiring.syncReportsFocus(reports);
+  }, [reports]);
 
   const remaining = startedAt ? remainingSeconds(startedAt, GAME_DURATION_MS, now) : 0;
   const minutes = String(Math.floor(remaining / 60)).padStart(2, "0");
   const seconds = String(remaining % 60).padStart(2, "0");
   const currentClue = selectedLetter ? questionsByLetter.get(selectedLetter)?.clue : null;
 
+  const screen =
+    phase === "loading" ? (
+      <LoadingScreen compact={compact} />
+    ) : phase === "error" ? (
+      <StartErrorScreen busy={starting} onRetry={() => void wiring.starter.start()} />
+    ) : phase === "finished" && finishResult ? (
+      <ResultsScreen
+        correctCount={finishResult.correctCount}
+        wrongCount={finishResult.wrongCount}
+        passCount={finishResult.passCount}
+        durationSeconds={elapsedSeconds}
+        answerKey={finishResult.answerKey}
+        onPlayAgain={() => void wiring.starter.start()}
+        playAgainBusy={starting}
+        headingRef={resultHeadingRef}
+        reports={reports}
+        reportHandlers={wiring.reportManager.handlers}
+        reportRefs={wiring.reportRowRefs}
+      />
+    ) : (
+      <GameScreen
+        minutes={minutes}
+        seconds={seconds}
+        muted={muted}
+        onToggleMuted={() => {
+          const next = !muted;
+          setMuted(next);
+          setMutedState(next);
+        }}
+        ring={ring}
+        onSelectLetter={wiring.handleSelectLetter}
+        compact={compact}
+        trackRef={trackRef}
+        answerForm={
+          selectedLetter && currentClue
+            ? {
+                clue: currentClue,
+                answerText,
+                onAnswerChange: setAnswerText,
+                onResolve: wiring.resolveCurrent,
+                inputRef,
+                flight: wiring.answerFlight,
+                pending,
+                error: errorMessage,
+              }
+            : null
+        }
+        finishFailure={
+          finishState.failed
+            ? {
+                message: FINISH_REQUEST_FAILED_MESSAGE,
+                busy: finishState.busy,
+                onRetry: () => void wiring.finishGame("manual"),
+              }
+            : null
+        }
+      />
+    );
+
   return (
-    <GameScreen
-      minutes={minutes}
-      seconds={seconds}
-      muted={muted}
-      onToggleMuted={() => {
-        const next = !muted;
-        setMuted(next);
-        setMutedState(next);
-      }}
-      ring={ring}
-      onSelectLetter={handleSelectLetter}
-      compact={compact}
-      trackRef={trackRef}
-      answerForm={
-        selectedLetter && currentClue
-          ? {
-              clue: currentClue,
-              answerText,
-              onAnswerChange: setAnswerText,
-              onResolve: resolveCurrent,
-              inputRef,
-              flight,
-              pending,
-              error: errorMessage,
-            }
-          : null
-      }
-      finishFailure={
-        finishState.failed
-          ? {
-              message: FINISH_REQUEST_FAILED_MESSAGE,
-              busy: finishState.busy,
-              onRetry: () => void finishGame("manual"),
-            }
-          : null
-      }
-    />
+    <>
+      {/*
+        Oyun sayfasının TEK canlı bölgesi: tüm aşamalarda mount kalır,
+        yükleme başlayınca metni "Harfler diziliyor" olur. Yükleme ekranındaki
+        görünen metin duyuruyu taşımaz — duyuru iki kez okunmasın.
+      */}
+      <PlayLiveRegion loading={phase === "loading"} />
+      {screen}
+    </>
   );
 }
 
@@ -231,25 +191,4 @@ function playOutcome(outcome: AnswerOutcome) {
   if (outcome === "correct") playCorrect();
   else if (outcome === "wrong") playWrong();
   else playPass();
-}
-
-const OUTCOME_LABELS: Record<AnswerKeyItem["outcome"], string> = {
-  correct: "Doğru",
-  wrong: "Yanlış",
-  passed: "Pas geçildi",
-  unanswered: "Cevaplanmadı",
-};
-
-/** Renk tek başına ayırt edici olmasın diye her outcome'un metin etiketi de var. */
-function outcomeLabelClass(outcome: AnswerKeyItem["outcome"]): string {
-  const base = "text-sm font-semibold";
-  switch (outcome) {
-    case "correct":
-      return `${base} text-success`;
-    case "wrong":
-      return `${base} text-danger`;
-    case "passed":
-    case "unanswered":
-      return `${base} text-muted`;
-  }
 }

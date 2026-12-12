@@ -35,9 +35,12 @@ function setup(
     calls.push("prime");
   });
 
+  // Üretim sözleşmesi: onResolve "cevabın ait olduğu oyun hâlâ sürüyor"
+  // der; oyun sürerken true döner (bkz. play-wiring.ts resolveCurrent).
   const onResolve = vi.fn(async (answer: string) => {
     calls.push(`resolve:${answer}`);
     await resolveImpl?.(answer);
+    return true;
   });
   const focus = vi.fn(() => {
     if (logFocus) calls.push("focus");
@@ -279,6 +282,30 @@ describe("AnswerForm — butona dokunmak cevap kutusunun odağını kaybettirmez
     await expect(handler(pas, "onClick")() as Promise<void>).rejects.toThrow("ağ hatası");
 
     expect(calls.at(-1)).toBe("focus");
+  });
+
+  it("onResolve false dönerse (oyun bitti/yeniden başladı) odak GERİ VERİLMEZ", async () => {
+    // Üretim akışı: uçarken kalan eski cevap, "Yeniden oyna" ile açılan yeni
+    // oyunun kutusunu odaktan çıkarmasın (bkz. play-wiring.ts resolveCurrent).
+    const { pas, calls, onResolve } = setup("kedi", { logFocus: true });
+    let finish!: () => void;
+    onResolve.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = () => resolve(false);
+        }),
+    );
+
+    const done = handler(pas, "onClick")() as Promise<void>;
+
+    // Senkron odak verildi; "işlemden sonra" olan henüz yok.
+    expect(calls).toEqual(["prime", "focus"]);
+
+    finish();
+    await done;
+
+    // Oyun bitti: ikinci odak yok.
+    expect(calls).toEqual(["prime", "focus"]);
   });
 });
 
