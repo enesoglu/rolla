@@ -63,6 +63,9 @@ describe("/moderasyon page", () => {
 
     expect(page.type).not.toBe(NoAccess);
     expect(textOf(page)).toContain("Moderasyon");
+    expect(textOf(page)).toContain("Şikâyetler");
+    expect(textOf(page)).toContain("Oyuna dön");
+    expect(textOf(page)).not.toContain("Üyeler");
     expect(queueMock).toHaveBeenCalledTimes(1);
     expect(triageMock).toHaveBeenCalledTimes(1);
   });
@@ -74,6 +77,9 @@ describe("/moderasyon page", () => {
 
     expect(page.type).not.toBe(NoAccess);
     expect(textOf(page)).toContain("Moderasyon");
+    expect(textOf(page)).toContain("Şikâyetler");
+    expect(textOf(page)).toContain("Üyeler");
+    expect(textOf(page)).toContain("Oyuna dön");
     expect(queueMock).toHaveBeenCalledTimes(1);
     expect(triageMock).toHaveBeenCalledTimes(1);
   });

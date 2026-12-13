@@ -17,7 +17,7 @@ vi.mock("../../../../lib/moderation-question", () => ({ getQuestionDetail: vi.fn
 
 import { auth } from "../../../../auth";
 import { getQuestionDetail, type QuestionDetail } from "../../../../lib/moderation-question";
-import { findAll } from "../../../../tests/support/element-tree";
+import { findAll, textOf } from "../../../../tests/support/element-tree";
 import { NoAccess } from "../../no-access";
 import QuestionDetailPage from "./page";
 import { QuestionDetailView } from "./question-detail";
@@ -61,6 +61,13 @@ describe("/moderasyon/soru/[id] page", () => {
 
       expect(page.type).not.toBe(NoAccess);
       expect(findAll(page, (el) => el.type === QuestionDetailView)).toHaveLength(1);
+      expect(textOf(page)).toContain("Şikâyetler");
+      expect(textOf(page)).toContain("Oyuna dön");
+      if (role === "admin") {
+        expect(textOf(page)).toContain("Üyeler");
+      } else {
+        expect(textOf(page)).not.toContain("Üyeler");
+      }
     }
     expect(detailMock).toHaveBeenCalledWith(5);
     expect(detailMock).toHaveBeenCalledTimes(2);

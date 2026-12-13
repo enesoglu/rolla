@@ -1,0 +1,66 @@
+import Link from "next/link";
+
+import { TOUCH_TARGET_CLASS } from "../play/touch-target";
+
+export type ModerationNavItem = "reports" | "members";
+
+export type ModerationNavProps = {
+  /** Which moderation page is currently open, if either. */
+  active?: ModerationNavItem;
+  /** Only admins see the "Üyeler" link. */
+  isAdmin: boolean;
+};
+
+/**
+ * Top navigation of every moderation page ("Şikâyetler", admin-only "Üyeler",
+ * "Oyuna dön"). Hook-free so it can be called as a plain function in element
+ * tree tests without a DOM.
+ */
+export function ModerationNav({ active, isAdmin }: ModerationNavProps) {
+  const items: { key: string; label: string; href: string; isCurrent: boolean }[] = [
+    {
+      key: "reports",
+      label: "Şikâyetler",
+      href: "/moderasyon",
+      isCurrent: active === "reports",
+    },
+    ...(isAdmin
+      ? [
+          {
+            key: "members",
+            label: "Üyeler",
+            href: "/moderasyon/uyeler",
+            isCurrent: active === "members",
+          },
+        ]
+      : []),
+    {
+      key: "play",
+      label: "Oyuna dön",
+      href: "/play",
+      isCurrent: false,
+    },
+  ];
+
+  return (
+    <nav
+      aria-label="Moderasyon menüsü"
+      className="flex flex-wrap items-center gap-x-lg gap-y-xs"
+    >
+      {items.map((item) => (
+        <Link
+          key={item.key}
+          href={item.href}
+          aria-current={item.isCurrent ? "page" : undefined}
+          className={`${TOUCH_TARGET_CLASS} inline-flex items-center text-sm font-bold ${
+            item.isCurrent
+              ? "text-foreground underline underline-offset-4"
+              : "text-accent hover:underline"
+          }`}
+        >
+          {item.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}

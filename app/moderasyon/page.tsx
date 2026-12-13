@@ -2,7 +2,8 @@ import { TRIAGE_THRESHOLDS } from "../../lib/moderation-thresholds";
 import { getPendingQueue } from "../../lib/moderation-queue";
 import { getSuspiciousQuestions } from "../../lib/moderation-triage";
 import { parseReportType } from "../../lib/moderation-types";
-import { denyUnlessModerator } from "./deny-unless-moderator";
+import { gateModeratorPage } from "./deny-unless-moderator";
+import { ModerationNav } from "./moderation-nav";
 import { QueueSection } from "./queue-section";
 import { TriageSection } from "./triage-section";
 
@@ -16,8 +17,8 @@ export default async function ModerasyonPage({
 }: {
   searchParams: Promise<{ tur?: string | string[] }>;
 }) {
-  const denied = await denyUnlessModerator();
-  if (denied) return denied;
+  const gate = await gateModeratorPage();
+  if (!gate.allowed) return gate.denied;
 
   const type = parseReportType((await searchParams).tur);
   const [groups, suspicious] = await Promise.all([
@@ -27,6 +28,7 @@ export default async function ModerasyonPage({
 
   return (
     <main className="mx-auto flex max-w-text flex-col gap-lg p-lg">
+      {ModerationNav({ active: "reports", isAdmin: gate.role === "admin" })}
       <h1 className="text-2xl font-bold">Moderasyon</h1>
       <QueueSection groups={groups} activeType={type} />
       <TriageSection rows={suspicious} thresholds={TRIAGE_THRESHOLDS} />

@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 
 import { getQuestionDetail } from "../../../../lib/moderation-question";
 import { parseRowId } from "../../../../lib/moderation-types";
-import { denyUnlessModerator } from "../../deny-unless-moderator";
+import { gateModeratorPage } from "../../deny-unless-moderator";
+import { ModerationNav } from "../../moderation-nav";
 import { QuestionDetailView } from "./question-detail";
 
 /**
@@ -14,8 +15,8 @@ export default async function QuestionDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const denied = await denyUnlessModerator();
-  if (denied) return denied;
+  const gate = await gateModeratorPage();
+  if (!gate.allowed) return gate.denied;
 
   const questionId = parseRowId((await params).id);
   if (questionId === null) notFound();
@@ -25,6 +26,7 @@ export default async function QuestionDetailPage({
 
   return (
     <main className="mx-auto flex max-w-text flex-col gap-lg p-lg">
+      {ModerationNav({ isAdmin: gate.role === "admin" })}
       <QuestionDetailView detail={detail} />
     </main>
   );

@@ -26,6 +26,20 @@ function awaitsFirst(source: string, call: string): boolean {
   return first !== -1 && code.startsWith(`await ${call}`, first);
 }
 
+/**
+ * The source of each exported handler (`export async function GET` ...), by
+ * name: a first await in GET must not vouch for a POST that has none.
+ */
+function exportedHandlers(source: string): Map<string, string> {
+  const code = stripComments(source);
+  const starts = [...code.matchAll(/export\s+(?:default\s+)?async\s+function\s+(\w+)/g)];
+  const handlers = new Map<string, string>();
+  starts.forEach((match, i) => {
+    handlers.set(match[1], code.slice(match.index, starts[i + 1]?.index ?? code.length));
+  });
+  return handlers;
+}
+
 function collect(dir: string, fileName: string, out: string[] = []): string[] {
   let entries: string[];
   try {
@@ -66,6 +80,19 @@ describe("awaitsFirst", () => {
   });
 });
 
+describe("exportedHandlers", () => {
+  it("checks each exported handler on its own", () => {
+    const source =
+      "export async function GET() { await requireAdmin(); }\n" +
+      "export async function POST(r) { const b = await r.json(); await requireAdmin(); }";
+    const handlers = exportedHandlers(source);
+
+    expect([...handlers.keys()]).toEqual(["GET", "POST"]);
+    expect(awaitsFirst(handlers.get("GET")!, "requireAdmin()")).toBe(true);
+    expect(awaitsFirst(handlers.get("POST")!, "requireAdmin()")).toBe(false);
+  });
+});
+
 describe("moderation route handlers", () => {
   it("the scan is not empty: it finds the known endpoints", () => {
     expect(routes.map((r) => r.replace("app/api/moderasyon/", ""))).toEqual(
@@ -73,15 +100,20 @@ describe("moderation route handlers", () => {
         "reports/[id]/add-answer/route.ts",
         "reports/[id]/pull/route.ts",
         "reports/[id]/reject/route.ts",
+        "members/[id]/revoke/route.ts",
       ]),
     );
   });
 
   it("each one awaits requireModerator() before anything else", () => {
     // Üye paneli yalnız yöneticiye açık: orada ilk await requireAdmin() olmalı.
-    const offenders = routes.filter((file) => {
-      const source = readFileSync(file, "utf-8");
-      return file.includes("/members/") ? !awaitsFirst(source, "requireAdmin()") : !awaitsFirst(source, "requireModerator()");
+    const offenders = routes.flatMap((file) => {
+      const check = file.includes("/members/") ? "requireAdmin()" : "requireModerator()";
+      const handlers = exportedHandlers(readFileSync(file, "utf-8"));
+      if (handlers.size === 0) return [`${file} (no exported handler found)`];
+      return [...handlers]
+        .filter(([, body]) => !awaitsFirst(body, check))
+        .map(([name]) => `${file} ${name}`);
     });
 
     expect(
@@ -95,7 +127,11 @@ describe("moderation route handlers", () => {
 describe("moderation pages", () => {
   it("the scan is not empty: it finds the known pages", () => {
     expect(pages).toEqual(
-      expect.arrayContaining(["app/moderasyon/page.tsx", "app/moderasyon/soru/[id]/page.tsx"]),
+      expect.arrayContaining([
+        "app/moderasyon/page.tsx",
+        "app/moderasyon/soru/[id]/page.tsx",
+        "app/moderasyon/uyeler/page.tsx",
+      ]),
     );
   });
 
