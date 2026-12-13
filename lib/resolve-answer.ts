@@ -15,10 +15,11 @@
  * kilidi bu yüzden (ve ayrıca finally ile) mutlaka açılır.
  */
 import { isEndGameCommand } from "./answer";
+import { DEFAULT_LOCALE, TEXTS, type Locale } from "./texts";
 import { isComplete, markOutcome, pickNextLetter, selectLetter, type RingState } from "./ring";
 import type { AnswerOutcome, SubmitAnswerRequest, SubmitResult } from "./submit-answer";
 
-export const ANSWER_REQUEST_FAILED_MESSAGE = "Cevap gönderilemedi. Tekrar dene.";
+export const ANSWER_REQUEST_FAILED_MESSAGE = TEXTS.tr.game.answerFailed;
 
 /**
  * Hız limiti (429) mesajı — başarısızlıkların TEK türü ki "ne zaman tekrar
@@ -27,8 +28,11 @@ export const ANSWER_REQUEST_FAILED_MESSAGE = "Cevap gönderilemedi. Tekrar dene.
  * moderasyon paneli de aynı kaynaktan okur (app/moderasyon/resolve-messages),
  * iki ekran ileride ayrışmasın.
  */
-export function rateLimitedMessage(retryAfterSeconds: number): string {
-  return `Çok hızlı gittin. ${retryAfterSeconds} saniye sonra tekrar dene.`;
+export function rateLimitedMessage(
+  retryAfterSeconds: number,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
+  return TEXTS[locale].game.rateLimited(retryAfterSeconds);
 }
 
 /** O anki render'ın gördüğü oyun durumu. */
@@ -37,6 +41,8 @@ export type ResolveContext = {
   selectedLetter: string | null;
   ring: RingState;
   alphabet: readonly string[];
+  /** Hata metinlerinin dili; verilmezse Türkçe. */
+  locale?: Locale;
   questionIdForLetter: (letter: string) => number | undefined;
 };
 
@@ -77,10 +83,11 @@ export async function resolveAnswer(
     // Harf ilerlemez, ses çalmaz, cevap kutuda kalır — hız limiti de dahil
     // her başarısızlıkta. Mesajı ayıran tek şey: 429'da beklenecek süre
     // sunucudan geldiği için söylenir, ötekiler kısa mesajda kalır.
+    const locale = ctx.locale ?? DEFAULT_LOCALE;
     actions.setError(
       result.retryAfterSeconds === undefined
-        ? ANSWER_REQUEST_FAILED_MESSAGE
-        : rateLimitedMessage(result.retryAfterSeconds),
+        ? TEXTS[locale].game.answerFailed
+        : rateLimitedMessage(result.retryAfterSeconds, locale),
     );
     return;
   }

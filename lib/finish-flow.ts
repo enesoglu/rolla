@@ -20,9 +20,10 @@
  *    bitirmede yeniden yazıyor).
  */
 import { createSingleFlight } from "./single-flight";
+import { TEXTS } from "./texts";
 import type { FinishResult, SubmitFinishResult } from "./submit-finish";
 
-export const FINISH_REQUEST_FAILED_MESSAGE = "Oyun bitirilemedi.";
+export const FINISH_REQUEST_FAILED_MESSAGE = TEXTS.tr.game.finishFailed;
 
 /** "auto": süre dolması gibi otomatik tetikleyici. "manual": oyuncunun kendi eylemi. */
 export type FinishTrigger = "auto" | "manual";
