@@ -2,9 +2,12 @@
  * Üretilmiş ipuçlarını veritabanına aktarır.
  *
  *   npm run db:seed                         # data/c_pilot_clues.jsonl, active
- *   npm run db:seed -- data/x.jsonl         # başka dosya
- *   npm run db:seed -- data/x.jsonl draft   # taslak olarak
- *   npm run db:seed -- data/x.jsonl draft --locale en   # İngilizce havuz
+ *   npm run db:seed '--' data/x.jsonl         # başka dosya
+ *   npm run db:seed '--' data/x.jsonl draft   # taslak olarak
+ *   npm run db:seed '--' data/x.jsonl draft --locale en   # İngilizce havuz
+ *
+ * Çift tire tırnakla: PowerShell'de tırnaksız -- npm'e ulaşmaz, npm
+ * --locale'i kendi seçeneği sayar ve komut Türkçe çalışır.
  *
  * --locale en: satırların kaynak id'si source_entry_id alanındadır ve
  * difficulty_source 'frequency' olur (WordNet havuzu frekans listesinden
@@ -62,11 +65,12 @@ function parseArgs(argv: string[]): { locale: keyof typeof SOURCE_ID_FIELD; posi
         | "tr"
         | "en";
       if (!["tr", "en"].includes(locale) || !locale) {
-        console.error(`Geçersiz locale: ${locale} (tr veya en)`);
+        // Değer yankılanmaz: yanlış yere yapıştırılmış bir parola olabilir.
+        console.error("Geçersiz locale (tr veya en).");
         process.exit(1);
       }
     } else if (arg.startsWith("--")) {
-      console.error(`Bilinmeyen seçenek: ${arg}`);
+      console.error("Bilinmeyen seçenek; güvenlik için değeri gösterilmez.");
       process.exit(1);
     } else {
       positional.push(arg);
@@ -80,7 +84,7 @@ const { locale, positional } = parseArgs(process.argv.slice(2));
 // Varsayılan dosya Türkçe pilottur: İngilizce çağrı onu açıp her satırı atlar
 // ve 0 soruyla "başarılı" biterdi.
 if (locale === "en" && !positional[0]) {
-  console.error("--locale en için dosya yolu gerekli: npm run db:seed -- data/x.jsonl --locale en");
+  console.error("--locale en için dosya yolu gerekli: npm run db:seed '--' data/x.jsonl --locale en");
   process.exit(1);
 }
 
@@ -102,12 +106,16 @@ const rows: ClueRow[] = readFileSync(filePath, "utf-8")
   .map((l, i) => {
     try {
       return JSON.parse(l) as ClueRow;
-    } catch (e) {
-      throw new Error(`${filePath} satır ${i + 1}: JSON bozuk — ${e}`);
+    } catch {
+      // JSON.parse'ın iletisi dosyanın içinden alıntı yapar: yanlışlıkla
+      // verilen bir .env dosyasının içeriği ekrana gelmesin.
+      console.error(`${filePath} satır ${i + 1}: JSON bozuk.`);
+      process.exit(1);
     }
   });
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+// Ulaşılamayan sunucuda sonsuza dek beklemesin.
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10_000 });
 const db = drizzle(pool);
 
 let inserted = 0;

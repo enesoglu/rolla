@@ -136,10 +136,11 @@ describe("db/seed --locale en", () => {
   });
 
   it("geçersiz locale anında çıkar ve hiçbir şey yazmaz", async () => {
-    const result = tryRunSeed([enFile, "draft", "--locale", "xx"]);
+    const result = tryRunSeed([enFile, "draft", "--locale", "gizli-parola-xx"]);
 
     expect(result.status).not.toBe(0);
     expect(result.output).toContain("Geçersiz locale");
+    expect(result.output).not.toContain("gizli-parola-xx");
     expect(await seededRows()).toHaveLength(0);
   });
 
@@ -150,11 +151,23 @@ describe("db/seed --locale en", () => {
     expect(result.output).toContain("dosya yolu gerekli");
   });
 
+  it("bozuk JSON satırı içeriği alıntılanmadan reddedilir, hiçbir şey yazılmaz", async () => {
+    const broken = join(tempDir, "bozuk.jsonl");
+    writeFileSync(broken, "DATABASE_URL=postgres://kullanici:gizli-deger@host/db\n");
+    const result = tryRunSeed([broken, "draft"]);
+
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain("satır 1: JSON bozuk.");
+    expect(result.output).not.toContain("gizli-deger");
+    expect(await seededRows()).toHaveLength(0);
+  });
+
   it("bilinmeyen bayrak anında çıkar ve hiçbir şey yazmaz", async () => {
-    const result = tryRunSeed([enFile, "draft", "--harf"]);
+    const result = tryRunSeed([enFile, "draft", "--gizli-parola"]);
 
     expect(result.status).not.toBe(0);
     expect(result.output).toContain("Bilinmeyen seçenek");
+    expect(result.output).not.toContain("gizli-parola");
     expect(await seededRows()).toHaveLength(0);
   });
 });
