@@ -5,7 +5,7 @@
  * sonra gelir), `localeCompare` da kurulum farklarına açıktır. Harf sırası
  * gereken her yer bu dizilerden indeks karşılaştırmasıyla sıralar.
  *
- * Türkçe kapsam 26 harf: ğ, ı, j, x, w, q hariç (bkz. Türkçe alfabe kapsamı).
+ * Türkçe kapsam 26 harf: ğ, ı, j, x, w, q hariç.
  * İngilizce kapsam 25 harf: a–z'den x hariç (bkz. tools/wn_refine.py
  * EN_ALPHABET — x ile başlayan kelime havuzu oyuna yeterli değil).
  */

@@ -1,5 +1,5 @@
 /**
- * "Sözlük kontrolü" modunun sunucu tarafı (Katman 3, moderasyon kuralları): hangi
+ * "Sözlük kontrolü" modunun sunucu tarafı: hangi
  * soru üyenin karşısına çıkar, ve verilen hüküm ne yapar.
  *
  * Kuyruk tarafı (GET) üyeye asla havuzu devretmez: yalnız kendi BİTMİŞ
