@@ -28,6 +28,7 @@ export const RATE_LIMIT_ACTIONS = [
   "report",
   "moderation",
   "review",
+  "admin-members",
 ] as const;
 
 export type RateLimitAction = (typeof RATE_LIMIT_ACTIONS)[number];
@@ -49,6 +50,11 @@ export const RATE_LIMITS_PER_MINUTE: Record<RateLimitAction, number> = {
    * betiğe kalan hiçbir şey yok.
    */
   review: 60,
+  /**
+   * Üye katkılarını geri alma önizlemesi (GET) ve uygulaması (POST) aynı
+   * yönetici kovasını paylaşır: dakikada 30 istek = 15 tam önizleme+onay.
+   */
+  "admin-members": 30,
 };
 
 /** Pencere uzunluğu; limitlerin birimi de bu. */

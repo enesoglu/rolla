@@ -7,8 +7,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 vi.mock("../../../auth", () => ({ auth: vi.fn() }));
 
 import { auth } from "../../../auth";
-import { gameAnswers, questionReports, reportType } from "../../../db/schema";
+import { gameAnswers, questionReports, reportType, users } from "../../../db/schema";
 import { db } from "../../../lib/db";
+import { rejectReport } from "../../../lib/resolve-report";
+import { holdRowGate } from "../../../tests/support/lock-gate";
 import { NOTE_MAX_LENGTH } from "../../../lib/report-note";
 import {
   cleanupFixtures,
@@ -279,5 +281,88 @@ describe("POST /api/report — the rest of the endpoint is unchanged", () => {
       userTypedAnswer: "Zeytinyağı",
       note: "it is the same thing",
     });
+  });
+
+  it("refuses a member whose contributions were revoked with 403 and writes nothing", async () => {
+    const { userId, questionId, sessionId } = await playedQuestion();
+    await db
+      .update(users)
+      .set({ contributionsRevokedAt: new Date() })
+      .where(eq(users.id, userId));
+
+    const response = await post({
+      sessionId,
+      questionId,
+      type: "bad_clue",
+      note: "revoked member attempt",
+    });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: "Katkıların geri alındığı için bildirim gönderemezsin.",
+    });
+    expect(await reportsFor(questionId)).toEqual([]);
+  });
+
+  it("refuses a report that was already past the check while the member was being revoked, and writes nothing", async () => {
+    const { userId, questionId, sessionId } = await playedQuestion();
+
+    // The revocation: holds the member's row and stamps it. The request below
+    // read an active member before this commit, so only the locked recheck inside
+    // the insert transaction can still refuse it.
+    const revocation = holdRowGate(
+      (tx) => tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update"),
+      1,
+      async (tx) => {
+        await tx.update(users).set({ contributionsRevokedAt: new Date() }).where(eq(users.id, userId));
+      },
+    );
+    await revocation.held;
+
+    const response = post({ sessionId, questionId, type: "bad_clue", note: "in flight" });
+    await revocation.release;
+
+    expect((await response).status).toBe(403);
+    expect(await reportsFor(questionId)).toEqual([]);
+  });
+
+  it("answers alreadyReported to a duplicate submission that overlaps the rejection of the first report, without deadlock and crediting once", async () => {
+    const { userId, questionId, sessionId } = await playedQuestion();
+    const moderatorId = await createUser();
+    const [first] = await db
+      .insert(questionReports)
+      .values({ questionId, userId, sessionId, type: "bad_clue", weightAtReport: 0.5 })
+      .returning({ id: questionReports.id });
+
+    // The gate holds the member's row FOR SHARE, so the moderator, after claiming
+    // the report, waits to update the member's counters. The duplicate then
+    // arrives while the report is held by the moderator: its insert waits for
+    // that claim. With FOR SHARE taken by the route the two would wait for each
+    // other; FOR KEY SHARE leaves the counter update free.
+    let rejection: ReturnType<typeof rejectReport> | null = null;
+    let duplicate: ReturnType<typeof post> | null = null;
+    const gate: ReturnType<typeof holdRowGate> = holdRowGate(
+      async (tx) => {
+        await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("share");
+      },
+      1,
+      async () => {
+        await gate.waiters(2);
+      },
+    );
+    await gate.held;
+    rejection = rejectReport({ reportId: first.id, moderatorId });
+    await gate.waiters(1);
+    duplicate = post({ sessionId, questionId, type: "bad_clue" });
+    await gate.release;
+
+    const [response, rejected] = await Promise.all([duplicate, rejection]);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, alreadyReported: true });
+    expect(rejected.status).toBe("resolved");
+    const [member] = await db.select().from(users).where(eq(users.id, userId));
+    expect(member.reportsResolved).toBe(1);
+    expect(await reportsFor(questionId)).toHaveLength(1);
   });
 });

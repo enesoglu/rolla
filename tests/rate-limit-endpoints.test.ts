@@ -30,9 +30,10 @@ import { POST as reviewRoute } from "../app/api/review/route";
 import { POST as addAnswerRoute } from "../app/api/moderasyon/reports/[id]/add-answer/route";
 import { POST as pullRoute } from "../app/api/moderasyon/reports/[id]/pull/route";
 import { POST as rejectRoute } from "../app/api/moderasyon/reports/[id]/reject/route";
+import { POST as revokeMemberRoute } from "../app/api/moderasyon/members/[id]/revoke/route";
 import { auth } from "../auth";
 import { TURKISH_ALPHABET } from "../lib/alphabet";
-import { acceptedAnswers, gameAnswers, gameSessions, questionReports, questionReviews, questions } from "../db/schema";
+import { acceptedAnswers, gameAnswers, gameSessions, questionReports, questionReviews, questions, users } from "../db/schema";
 import { db } from "../lib/db";
 import { rateLimiter, RATE_LIMITS_PER_MINUTE, type RateLimitAction } from "../lib/rate-limit";
 import { MAX_BODY_BYTES } from "../lib/read-json-body";
@@ -148,6 +149,18 @@ const pullEndpoint = moderationEndpoint("pull", "pull", pullRoute);
 const addAnswerEndpoint = moderationEndpoint("add-answer", "add-answer", addAnswerRoute);
 const MODERATION: Endpoint[] = [rejectEndpoint, pullEndpoint, addAnswerEndpoint];
 
+const revokeMemberEndpoint: Endpoint = {
+  name: "member-revoke",
+  folder: "moderasyon/members/[id]/revoke",
+  action: "admin-members",
+  call: (raw) =>
+    revokeMemberRoute(
+      requestWith("http://localhost/api/moderasyon/members/missing-member/revoke", raw),
+      { params: Promise.resolve({ id: "missing-member" }) },
+    ),
+  signIn: (userId) => authMock.mockResolvedValue({ user: { id: userId, role: "admin" } }),
+};
+
 /** Hız limiti kapsamındaki her uç nokta (auth hariç) — kaplama testi bunu denetler. */
 const ENDPOINTS: Endpoint[] = [
   playerEndpoint("game", "game", "game-start", "http://localhost/api/game", startGame),
@@ -156,6 +169,7 @@ const ENDPOINTS: Endpoint[] = [
   playerEndpoint("report", "report", "report", "http://localhost/api/report", reportRoute),
   playerEndpoint("review", "review", "review", "http://localhost/api/review", reviewRoute),
   ...MODERATION,
+  revokeMemberEndpoint,
 ];
 
 /** Bozuk JSON: gövde okuma 400'ü, başka hiçbir kat tetiklenmeden verir. */
@@ -200,6 +214,21 @@ describe("sıra: giriş (401), rol (403), limit (429), gövde (400/413)", () => 
 
       for (let i = 0; i < 70; i++) {
         expect((await endpoint.call("{}")).status, `istek ${i}`).toBe(403);
+      }
+
+      expect(rateLimiter.size).toBe(before);
+    },
+  );
+
+  it.each(["user", "moderator"] as const)(
+    "member-revoke: %s rolü 403 alır ve limite hiç uğramaz",
+    async (role) => {
+      const userId = await createUser();
+      authMock.mockResolvedValue({ user: { id: userId, role } });
+      const before = rateLimiter.size;
+
+      for (let i = 0; i < 40; i++) {
+        expect((await revokeMemberEndpoint.call("{}")).status, `istek ${i}`).toBe(403);
       }
 
       expect(rateLimiter.size).toBe(before);
@@ -407,6 +436,38 @@ describe("429 veritabanına hiçbir şey yazmaz", () => {
       expect(await moderationStateOf(reportId, questionId)).toEqual(before);
     },
   );
+
+  it("member-revoke: limit sonrası geçerli geri alma isteği hiçbir şey yazmaz", async () => {
+    const adminId = await createUser();
+    await db.update(users).set({ role: "admin" }).where(eq(users.id, adminId));
+    authMock.mockResolvedValue({ user: { id: adminId, role: "admin" } });
+
+    const targetId = await createUser();
+    const questionId = await createQuestion("z");
+    const { reportId } = await createReport({
+      questionId,
+      userId: targetId,
+      type: "bad_clue",
+    });
+
+    for (let i = 0; i < RATE_LIMITS_PER_MINUTE["admin-members"]; i++) {
+      expect((await revokeMemberEndpoint.call(NOT_JSON)).status, `istek ${i}`).toBe(400);
+    }
+
+    const response = await revokeMemberRoute(
+      requestWith(`http://localhost/api/moderasyon/members/${targetId}/revoke`, "{}"),
+      { params: Promise.resolve({ id: targetId }) },
+    );
+
+    expect(response.status).toBe(429);
+    const [targetAfter] = await db.select().from(users).where(eq(users.id, targetId));
+    expect(targetAfter.contributionsRevokedAt).toBeNull();
+    const [reportAfter] = await db
+      .select()
+      .from(questionReports)
+      .where(eq(questionReports.id, reportId));
+    expect(reportAfter.status).toBe("pending");
+  });
 });
 
 describe("gövde kapıları — gövde okuyan her uç noktada", () => {

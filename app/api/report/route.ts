@@ -22,6 +22,13 @@ function isPlayerReportType(value: unknown): value is PlayerReportType {
   return typeof value === "string" && PLAYER_REPORT_TYPES.includes(value as PlayerReportType);
 }
 
+function revokedResponse() {
+  return NextResponse.json(
+    { error: "Katkıların geri alındığı için bildirim gönderemezsin." },
+    { status: 403 },
+  );
+}
+
 export async function POST(request: Request) {
   const authSession = await auth();
   if (!authSession?.user?.id) {
@@ -53,6 +60,21 @@ export async function POST(request: Request) {
   }
 
   /**
+   * Şikâyet anındaki güven skoru dondurulur; katkıları geri alınmış üye ise
+   * hiçbir bildirim yazamadan 403 ile reddedilir.
+   */
+  const [reporter] = await db
+    .select({
+      trustScore: users.trustScore,
+      contributionsRevokedAt: users.contributionsRevokedAt,
+    })
+    .from(users)
+    .where(eq(users.id, authSession.user.id))
+    .limit(1);
+
+  if ((reporter?.contributionsRevokedAt ?? null) !== null) return revokedResponse();
+
+  /**
    * Soru, şikâyetçinin OYNADIĞI bir oturumdan gelmeli. Bu tek kontrol iki işi
    * birden yapıyor: oturum sahipliğini doğruluyor, ve oynamadan soru havuzunu
    * tarayıp toplu şikâyet yağdırmayı engelliyor.
@@ -81,33 +103,44 @@ export async function POST(request: Request) {
   }
 
   /**
-   * Şikâyet anındaki güven skoru dondurulur: üyenin skoru sonradan değişse
-   * bile bu şikâyetin konsensüsteki ağırlığı sabit kalsın.
+   * The check above is only a cheap early refusal; revocation can commit
+   * between it and the insert. So the insert runs in a transaction that first
+   * takes the member's `users` row FOR KEY SHARE, which a revocation (FOR UPDATE
+   * on the same row) cannot overlap, and looks again. Not FOR SHARE: that would
+   * also block the counter update of a moderator who holds the very report an
+   * `ON CONFLICT` insert of ours waits for, and the two would deadlock. A pending report has no
+   * revision, so it needs no question lock.
    */
-  const [reporter] = await db
-    .select({ trustScore: users.trustScore })
-    .from(users)
-    .where(eq(users.id, authSession.user.id))
-    .limit(1);
+  const reportKind = body.type;
+  const inserted = await db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select({ contributionsRevokedAt: users.contributionsRevokedAt })
+      .from(users)
+      .where(eq(users.id, authSession.user.id))
+      .for("key share");
+    if ((locked?.contributionsRevokedAt ?? null) !== null) return null;
 
-  const inserted = await db
-    .insert(questionReports)
-    .values({
-      questionId,
-      userId: authSession.user.id,
-      type: body.type,
-      userTypedAnswer: played.submittedAnswer,
-      sessionId,
-      note: parsedNote.note,
-      weightAtReport: reporter?.trustScore ?? 0.5,
-    })
-    // Aynı üye aynı soruya aynı türden bir kez şikâyet edebilir (unique index).
-    // İkinci gönderim hata değil, sessizce yok sayılır — kullanıcı açısından
-    // "zaten bildirdin" ile "bildirildi" aynı sonuç.
-    .onConflictDoNothing({
-      target: [questionReports.questionId, questionReports.userId, questionReports.type],
-    })
-    .returning({ id: questionReports.id });
+    return tx
+      .insert(questionReports)
+      .values({
+        questionId,
+        userId: authSession.user.id,
+        type: reportKind,
+        userTypedAnswer: played.submittedAnswer,
+        sessionId,
+        note: parsedNote.note,
+        weightAtReport: reporter?.trustScore ?? 0.5,
+      })
+      // Aynı üye aynı soruya aynı türden bir kez şikâyet edebilir (unique index).
+      // İkinci gönderim hata değil, sessizce yok sayılır — kullanıcı açısından
+      // "zaten bildirdin" ile "bildirildi" aynı sonuç.
+      .onConflictDoNothing({
+        target: [questionReports.questionId, questionReports.userId, questionReports.type],
+      })
+      .returning({ id: questionReports.id });
+  });
+
+  if (inserted === null) return revokedResponse();
 
   return NextResponse.json({
     ok: true,

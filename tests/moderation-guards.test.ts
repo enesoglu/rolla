@@ -78,7 +78,11 @@ describe("moderation route handlers", () => {
   });
 
   it("each one awaits requireModerator() before anything else", () => {
-    const offenders = routes.filter((file) => !awaitsFirst(readFileSync(file, "utf-8"), "requireModerator()"));
+    // Üye paneli yalnız yöneticiye açık: orada ilk await requireAdmin() olmalı.
+    const offenders = routes.filter((file) => {
+      const source = readFileSync(file, "utf-8");
+      return file.includes("/members/") ? !awaitsFirst(source, "requireAdmin()") : !awaitsFirst(source, "requireModerator()");
+    });
 
     expect(
       offenders,
@@ -96,7 +100,12 @@ describe("moderation pages", () => {
   });
 
   it("each one awaits denyUnlessModerator() before anything else", () => {
-    const offenders = pages.filter((file) => !awaitsFirst(readFileSync(file, "utf-8"), "denyUnlessModerator()"));
+    const offenders = pages.filter((file) => {
+      const source = readFileSync(file, "utf-8");
+      if (file.includes("/uyeler/")) return !awaitsFirst(source, "denyUnlessAdmin()");
+      // gateModeratorPage() aynı denetimdir; ayrıca rolü de döndürür (yönetici menüsü için).
+      return !awaitsFirst(source, "denyUnlessModerator()") && !awaitsFirst(source, "gateModeratorPage()");
+    });
 
     expect(
       offenders,
