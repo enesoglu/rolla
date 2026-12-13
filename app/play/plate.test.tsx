@@ -111,7 +111,7 @@ describe("StaticPlate", () => {
     const correct = StaticPlate({ letter: "i", state: "correct", srOutcome: "doğru" });
     const wrong = StaticPlate({ letter: "ş", state: "wrong", srOutcome: "yanlış" });
     const passed = StaticPlate({ letter: "ğ", state: "passed", srOutcome: "pas geçildi" });
-    const idle = StaticPlate({ letter: "ı", state: "idle", srOutcome: "yetişmedi" });
+    const idle = StaticPlate({ letter: "ı", state: "idle", srOutcome: "cevapsız" });
 
     expect(textOf(correct)).toBe("İ, doğru");
     expect(findOne(correct, (el) => el.props["data-mark"] !== undefined).props["data-mark"]).toBe(
@@ -129,7 +129,7 @@ describe("StaticPlate", () => {
       "hollow-dot",
     );
 
-    expect(textOf(idle)).toBe("I, yetişmedi");
+    expect(textOf(idle)).toBe("I, cevapsız");
     expect(findAll(idle, (el) => el.props["data-mark"] !== undefined)).toEqual([]);
   });
 

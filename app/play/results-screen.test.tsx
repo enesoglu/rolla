@@ -205,13 +205,15 @@ describe("ResultsScreen — satırlar, plaka durum işaretleri ve sonuç sözcü
     expect(textOf(passedRow)).toContain("şemsiye");
     expect(textOf(passedRow)).toContain("Pas geçtin");
 
-    // 4. Yetişmeyen satır: idle plaka, ekran okuyucu sözcüğü "yetişmedi", "Yetişmedi"
+    // 4. Cevaplanmamış satır: idle plaka, ekran okuyucu sözcüğü "cevapsız", görünen not "Cevapsız"
+    // (erken bitişte de doğru; süreyle ilgili bir sözcük değil)
     const unansweredPlate = findOne(unansweredRow, (el) => el.props["data-state"] !== undefined);
     expect(unansweredPlate.props["data-state"]).toBe("idle");
     expect(findAll(unansweredPlate, (el) => el.props["data-mark"] !== undefined)).toEqual([]);
     expect(textOf(unansweredPlate)).toBe(`Z, ${OUTCOME_SR_WORDS.unanswered}`);
     expect(textOf(unansweredRow)).toContain("zamanölçer");
-    expect(textOf(unansweredRow)).toContain("Yetişmedi");
+    expect(textOf(unansweredRow)).toContain("Cevapsız");
+    expect(textOf(unansweredRow)).not.toContain("Yetişmedi");
 
     // 5. Kabul edilen alternatif: doğru sayıldı, oyuncunun yazdığı "Sen: …" olarak görünür
     const alternativeRow = rows[4];
