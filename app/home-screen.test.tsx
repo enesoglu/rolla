@@ -49,6 +49,7 @@ describe("HomeScreen", () => {
 
     expect(findAll(tree, (el) => el.props.href === "/play", { expand: true })).toEqual([]);
     expect(findAll(tree, (el) => el.props.href === "/moderasyon", { expand: true })).toEqual([]);
+    expect(findAll(tree, (el) => el.props.href === "/kontrol", { expand: true })).toEqual([]);
     expect(findAll(tree, buttonLabelled("Çıkış yap"), { expand: true })).toEqual([]);
     expect(belowTouchFloor(tree)).toEqual([]);
   });
@@ -78,6 +79,29 @@ describe("HomeScreen", () => {
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
+  it("giriş yapmış üyeye oyun düğmesinin altında 'Soruları kontrol et' kapısı görünür", () => {
+    const tree = HomeScreen({
+      signedIn: true,
+      canModerate: false,
+      signOutAction: vi.fn(async () => {}),
+    });
+
+    const controlLinks = findAll(tree, (el) => el.props.href === "/kontrol", { expand: true });
+    expect(controlLinks).toHaveLength(1);
+    expect(textOf(controlLinks[0])).toBe("Soruları kontrol et");
+
+    // Oyna düğmesinin ALTINDA: metin sırasında düğmeden sonra gelir.
+    expect(textOf(tree).indexOf("Oyna")).toBeLessThan(textOf(tree).indexOf("Soruları kontrol et"));
+
+    expect(belowTouchFloor(tree)).toEqual([]);
+  });
+
+  it("giriş yapmamış üyeye 'Soruları kontrol et' görünmez", () => {
+    const tree = HomeScreen({ signedIn: false });
+
+    expect(findAll(tree, (el) => el.props.href === "/kontrol", { expand: true })).toEqual([]);
+  });
+
   it("moderatör/admin için alt satırda 'Moderasyon' bağlantısını da gösterir", () => {
     const tree = HomeScreen({
       signedIn: true,
@@ -88,6 +112,8 @@ describe("HomeScreen", () => {
     const modLinks = findAll(tree, (el) => el.props.href === "/moderasyon", { expand: true });
     expect(modLinks).toHaveLength(1);
     expect(textOf(modLinks[0])).toBe("Moderasyon");
+    // Moderatör de üyedir: kontrol kapısı onda da açıktır.
+    expect(findAll(tree, (el) => el.props.href === "/kontrol", { expand: true })).toHaveLength(1);
     expect(findAll(tree, buttonLabelled("Çıkış yap"), { expand: true })).toHaveLength(1);
     expect(belowTouchFloor(tree)).toEqual([]);
   });

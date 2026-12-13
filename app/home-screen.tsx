@@ -53,6 +53,13 @@ export function HomeScreen(props: HomeScreenProps) {
                 Oyna
               </Link>
             </div>
+            {/* Oynadığı soruları denetleme kapısı: her giriş yapmış üyede. */}
+            <Link
+              href="/kontrol"
+              className={`inline-flex items-center font-bold text-accent hover:underline ${TOUCH_TARGET_CLASS}`}
+            >
+              Soruları kontrol et
+            </Link>
           </>
         ) : (
           <>

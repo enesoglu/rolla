@@ -1,0 +1,273 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type { Verdict } from "../../lib/review-queue";
+import { REVOKED_MEMBER_MESSAGE, type ReviewQuestionPayload } from "../../lib/submit-review";
+import { findAll, textOf, byTag, buttonLabelled, type TreeElement } from "../../tests/support/element-tree";
+import { KontrolScreen, type KontrolScreenProps } from "./kontrol-screen";
+
+const QUESTION: ReviewQuestionPayload = {
+  questionId: 7,
+  letter: "z",
+  clue: "Kabuğundan yağı çıkarılan meyve",
+  answer: "zeytin",
+};
+
+const classesOf = (el: { props: { className?: string } }) => (el.props.className ?? "").split(/\s+/);
+
+function isInteractive(el: TreeElement): boolean {
+  if (el.props.type === "hidden") return false;
+  return (
+    ["button", "input", "textarea", "select", "a", "summary"].includes(String(el.type)) ||
+    typeof el.props.href === "string" ||
+    typeof el.props.onClick === "function" ||
+    el.props.tabIndex !== undefined
+  );
+}
+
+function belowTouchFloor(tree: Parameters<typeof findAll>[0]): string[] {
+  return findAll(tree, isInteractive, { expand: true })
+    .filter((el) => {
+      const classes = classesOf(el);
+      return !(classes.includes("min-h-11") && classes.includes("min-w-11"));
+    })
+    .map((el) => `${String(el.type)}:${JSON.stringify(textOf(el).trim())}`);
+}
+
+/** Question phase screen with defaults. */
+function questionScreen(overrides: Partial<KontrolScreenProps> = {}) {
+  return KontrolScreen({
+    phase: "question",
+    question: QUESTION,
+    judgedToday: 12,
+    onVerdict: () => {},
+    ...overrides,
+  });
+}
+
+describe("KontrolScreen — soru görünümü", () => {
+  it('başlık "Bu tanım doğru mu?" ve "Bugün N soruya baktın" satırıdır', () => {
+    const tree = questionScreen();
+    const text = textOf(tree);
+
+    const headings = findAll(tree, byTag("h1"), { expand: true });
+    expect(headings).toHaveLength(1);
+    expect(textOf(headings[0])).toBe("Bu tanım doğru mu?");
+    expect(headings[0].props.tabIndex).toBe(-1);
+
+    expect(text).toContain("Bugün 12 soruya baktın");
+    expect(text).toContain(QUESTION.clue);
+  });
+
+  it("cevabı küçük kobalt plakalarla gösterir; uzun cevaplar kırılır", () => {
+    const tree = questionScreen();
+    const plates = findAll(tree, (el) => classesOf(el).includes("plate--current"), {
+      expand: true,
+    });
+
+    expect(plates.map((el) => textOf(el))).toEqual(["Z", "E", "Y", "T", "İ", "N"]);
+    for (const plate of plates) {
+      expect(classesOf(plate)).toContain("h-9");
+      expect(classesOf(plate)).toContain("w-9");
+    }
+    // Satır kırılması: plaka satırı flex-wrap taşır.
+    const rows = findAll(tree, (el) => classesOf(el).includes("flex-wrap"), { expand: true });
+    expect(rows.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("ekran okuyucu cevabı tek sözcük olarak duyar, harf harf değil", () => {
+    const tree = questionScreen();
+
+    // Plaka SATIRI bütünüyle gizlidir: içindeki harfler tek tek okunmaz.
+    const plateRow = findAll(
+      tree,
+      (el) => String(el.props["aria-hidden"]) === "true" && classesOf(el).includes("flex-wrap"),
+      { expand: true },
+    );
+    expect(plateRow).toHaveLength(1);
+    expect(findAll(plateRow[0], (el) => classesOf(el).includes("plate--current"))).toHaveLength(6);
+
+    // Cevap tek paragrafta, tek sözcük olarak durur.
+    const srTexts = findAll(tree, (el) => classesOf(el).includes("sr-only"), { expand: true });
+    expect(srTexts.map((el) => textOf(el))).toEqual(["Cevap: zeytin"]);
+  });
+
+  it('üç tam genişlik buton: "Doğru" (kobalt), "Hatalı" (kırmızı), "Emin değilim" (sade)', () => {
+    const tree = questionScreen();
+    const labels = ["Doğru", "Hatalı", "Emin değilim"];
+
+    for (const label of labels) {
+      const [button] = findAll(tree, buttonLabelled(label), { expand: true });
+      expect(classesOf(button)).toContain("w-full");
+    }
+
+    const [dogru] = findAll(tree, buttonLabelled("Doğru"), { expand: true });
+    expect(classesOf(dogru)).toContain("bg-cobalt");
+    const [hatali] = findAll(tree, buttonLabelled("Hatalı"), { expand: true });
+    expect(classesOf(hatali)).toContain("bg-red");
+    const [emin] = findAll(tree, buttonLabelled("Emin değilim"), { expand: true });
+    expect(classesOf(emin)).toContain("bg-surface");
+    expect(classesOf(emin)).not.toContain("bg-cobalt");
+  });
+
+  it("buton doğru hükmü bildirir", () => {
+    const onVerdict = vi.fn();
+    const tree = questionScreen({ onVerdict });
+
+    const cases: [string, Verdict][] = [
+      ["Doğru", "sound"],
+      ["Hatalı", "broken"],
+      ["Emin değilim", "unsure"],
+    ];
+    for (const [label, verdict] of cases) {
+      const [button] = findAll(tree, buttonLabelled(label), { expand: true });
+      (button.props.onClick as () => void)();
+      expect(onVerdict).toHaveBeenCalledWith(verdict);
+    }
+    expect(onVerdict).toHaveBeenCalledTimes(3);
+  });
+
+  it("istek uçarken butonlar aria-disabled olur ve tıklama sessizce yok sayılır", () => {
+    const onVerdict = vi.fn();
+    const tree = questionScreen({ busy: true, onVerdict });
+
+    for (const label of ["Doğru", "Hatalı", "Emin değilim"]) {
+      const [button] = findAll(tree, buttonLabelled(label), { expand: true });
+      expect(button.props["aria-disabled"]).toBe(true);
+      expect(button.props.disabled).toBeUndefined();
+      (button.props.onClick as () => void)();
+    }
+
+    expect(onVerdict).not.toHaveBeenCalled();
+  });
+
+  it("başarısız hüküm kısa metinle duyurulur, soru ekranda kalır", () => {
+    const tree = questionScreen({ failure: "Hüküm kaydedilemedi; yeniden dene." });
+    const text = textOf(tree);
+
+    expect(text).toContain("Bu tanım doğru mu?");
+    expect(text).toContain(QUESTION.clue);
+    const alerts = findAll(tree, (el) => el.props.role === "alert", { expand: true });
+    expect(alerts.map((el) => textOf(el))).toEqual(["Hüküm kaydedilemedi; yeniden dene."]);
+  });
+
+  it("sayaç yok, puan yok: dakika ve skor geçmez", () => {
+    const text = textOf(questionScreen());
+
+    expect(text).not.toMatch(/\d{2}:\d{2}/);
+    expect(text).not.toContain("puan");
+  });
+});
+
+describe("KontrolScreen — kuyruk boş, hata ve katkı geri alınmış", () => {
+  it('boş kuyruk: "Şimdilik bakacak soru kalmadı" ve "Oyna" düğmesi', () => {
+    const tree = KontrolScreen({ phase: "empty", judgedToday: 4 });
+
+    const text = textOf(tree);
+    expect(text).toContain("Şimdilik bakacak soru kalmadı");
+    expect(text).toContain("Bir oyun daha bitirince yenileri gelir.");
+
+    const playLinks = findAll(tree, (el) => el.props.href === "/play", { expand: true });
+    expect(playLinks).toHaveLength(1);
+    expect(textOf(playLinks[0])).toBe("Oyna");
+  });
+
+  it("yüklenme: başlık yerinde kalır, kısa bir metin vardır", () => {
+    const tree = KontrolScreen({ phase: "loading", judgedToday: 0 });
+
+    const text = textOf(tree);
+    expect(text).toContain("Bu tanım doğru mu?");
+    expect(text).toContain("Sorular yükleniyor");
+  });
+
+  it("hata: kısa metin ve 'Yeniden dene' düğmesi tekrar dener", () => {
+    const onRetry = vi.fn();
+    const tree = KontrolScreen({ phase: "error", judgedToday: 0, onRetry });
+
+    const text = textOf(tree);
+    expect(text).toContain("Sorular gelmedi");
+    expect(text).toContain("Bağlantını kontrol edip yeniden dene.");
+
+    const [retry] = findAll(tree, buttonLabelled("Yeniden dene"), { expand: true });
+    (retry.props.onClick as () => void)();
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("katkıları geri alınmış üye reddin sebebini okur", () => {
+    const tree = KontrolScreen({ phase: "revoked", judgedToday: 0 });
+
+    const headings = findAll(tree, byTag("h1"), { expand: true });
+    expect(headings).toHaveLength(1);
+    expect(textOf(headings[0])).toBe(REVOKED_MEMBER_MESSAGE);
+    // Hüküm düğmesi de "yeniden dene" de yok: katılmayacak.
+    expect(findAll(tree, byTag("button"), { expand: true })).toEqual([]);
+    // Ama sayfa çıkmaz sokak değil: ana sayfaya bağlantı var.
+    const home = findAll(tree, (el) => el.props?.href === "/", { expand: true });
+    expect(home).toHaveLength(1);
+    expect(textOf(home[0])).toBe("Ana sayfa");
+  });
+});
+
+describe("KontrolScreen — hüküm kaydedildi, sıradaki soru gelmedi", () => {
+  it("soru ekranda kalır, kaydedildi işareti ve yalnız GET yapan düğme vardır", () => {
+    const onNext = vi.fn();
+    const onVerdict = vi.fn();
+    const tree = KontrolScreen({
+      phase: "question",
+      question: QUESTION,
+      judgedToday: 12,
+      saved: true,
+      onVerdict,
+      onNext,
+    });
+    const text = textOf(tree);
+
+    expect(text).toContain("Bu tanım doğru mu?");
+    expect(text).toContain(QUESTION.clue);
+    expect(text).toContain("Hüküm kaydedildi.");
+
+    // Üç hüküm düğmesi yok: hüküm sunucuda, yeniden göndermek kandırmaca olur.
+    for (const label of ["Doğru", "Hatalı", "Emin değilim"]) {
+      expect(findAll(tree, buttonLabelled(label), { expand: true })).toEqual([]);
+    }
+
+    const [next] = findAll(tree, buttonLabelled("Sıradaki soru"), { expand: true });
+    (next.props.onClick as () => void)();
+    expect(onNext).toHaveBeenCalledTimes(1);
+    expect(onVerdict).not.toHaveBeenCalled();
+  });
+
+  it("'Sıradaki soru' düğmesi istek uçarken aria-disabled olur", () => {
+    const onNext = vi.fn();
+    const tree = KontrolScreen({
+      phase: "question",
+      question: QUESTION,
+      judgedToday: 0,
+      saved: true,
+      busy: true,
+      onNext,
+    });
+
+    const [next] = findAll(tree, buttonLabelled("Sıradaki soru"), { expand: true });
+    expect(next.props["aria-disabled"]).toBe(true);
+    expect(next.props.disabled).toBeUndefined();
+    (next.props.onClick as () => void)();
+    expect(onNext).not.toHaveBeenCalled();
+  });
+});
+
+describe("KontrolScreen — dokunma hedefi", () => {
+  it("her etkileşimli öğe en az 44×44'tür", () => {
+    const trees = [
+      questionScreen(),
+      KontrolScreen({ phase: "empty", judgedToday: 0 }),
+      KontrolScreen({ phase: "error", judgedToday: 0, onRetry: () => {} }),
+      KontrolScreen({ phase: "revoked", judgedToday: 0 }),
+      KontrolScreen({ phase: "loading", judgedToday: 0 }),
+      KontrolScreen({ phase: "question", question: QUESTION, judgedToday: 0, saved: true, onNext: () => {} }),
+    ];
+
+    for (const tree of trees) {
+      expect(belowTouchFloor(tree)).toEqual([]);
+    }
+  });
+});
