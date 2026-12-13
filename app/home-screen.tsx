@@ -1,6 +1,8 @@
 import Link from "next/link";
 
+import { ENGLISH_ALPHABET } from "../lib/alphabet";
 import { checkModerationAccess, type SessionLike } from "../lib/moderation-access";
+import { TEXTS } from "../lib/texts";
 import { TOUCH_TARGET_CLASS } from "./play/touch-target";
 import { Wordmark } from "./wordmark";
 
@@ -8,15 +10,28 @@ export type HomeScreenProps =
   | {
       signedIn: true;
       canModerate: boolean;
+      /** İngilizce havuz 25 harfin hepsinde etkin soruya sahip: ikinci oyna düğmesi görünür. */
+      englishReady?: boolean;
       signOutAction: () => Promise<void>;
     }
   | {
       signedIn: false;
     };
 
+/**
+ * İngilizce oyun ancak havuz her harfi karşılıyorsa açılır: eksik harfli
+ * havuzdan kurulan oyun 25 harfin hepsini gösteremez. `activeLetters`,
+ * İngilizce havuzdaki etkin soruların harfleridir (tekrarlı olabilir).
+ */
+export function isEnglishPoolReady(activeLetters: readonly string[]): boolean {
+  const present = new Set(activeLetters);
+  return ENGLISH_ALPHABET.every((letter) => present.has(letter));
+}
+
 export function homeScreenPropsForSession(
   session: SessionLike,
   signOutAction: () => Promise<void>,
+  englishReady = false,
 ): HomeScreenProps {
   if (!session?.user) {
     return { signedIn: false };
@@ -24,6 +39,7 @@ export function homeScreenPropsForSession(
   return {
     signedIn: true,
     canModerate: checkModerationAccess(session).kind === "allowed",
+    ...(englishReady ? { englishReady: true } : {}),
     signOutAction,
   };
 }
@@ -45,13 +61,22 @@ export function HomeScreen(props: HomeScreenProps) {
             <p className="text-base leading-relaxed text-foreground">
               Her harf için bir tanım. Bildiğini yaz, bilmediğini pas geç, süre bitmeden geri dön.
             </p>
-            <div className="flex flex-wrap items-center gap-md pt-xs">
+            <div className="flex flex-col items-start gap-sm pt-xs">
               <Link
                 href="/play"
                 className={`inline-flex items-center justify-center rounded-plate border border-border bg-cobalt px-lg py-sm font-semibold text-enamel ${TOUCH_TARGET_CLASS}`}
               >
-                Oyna
+                {props.englishReady ? TEXTS.tr.home.play : "Oyna"}
               </Link>
+              {props.englishReady ? (
+                <Link
+                  href="/play?dil=en"
+                  lang={TEXTS.en.lang}
+                  className={`inline-flex items-center justify-center rounded-plate border border-border bg-cobalt px-lg py-sm font-semibold text-enamel ${TOUCH_TARGET_CLASS}`}
+                >
+                  {TEXTS.en.home.play}
+                </Link>
+              ) : null}
             </div>
             {/* Oynadığı soruları denetleme kapısı: her giriş yapmış üyede. */}
             <Link
