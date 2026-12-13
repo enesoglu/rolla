@@ -27,6 +27,7 @@ export const RATE_LIMIT_ACTIONS = [
   "finish",
   "report",
   "moderation",
+  "review",
 ] as const;
 
 export type RateLimitAction = (typeof RATE_LIMIT_ACTIONS)[number];
@@ -41,6 +42,13 @@ export const RATE_LIMITS_PER_MINUTE: Record<RateLimitAction, number> = {
   finish: 20,
   report: 30,
   moderation: 60,
+  /**
+   * İnceleme kuyruğu: GET (sıradaki soru) ve POST (hüküm) AYNI kovayı paylaşır
+   * — bir hüküm iki istektir (hüküm + sıradaki soru) ve kota içlerinde tek tek
+   * sayılır. 60/dk = dakikada 30 hüküm: insanın okuma hızının çok üzerinde,
+   * betiğe kalan hiçbir şey yok.
+   */
+  review: 60,
 };
 
 /** Pencere uzunluğu; limitlerin birimi de bu. */

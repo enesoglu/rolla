@@ -63,6 +63,7 @@ describe("rate limiter — sayaç", () => {
     expect(limiter.check("finish", "u1")).toEqual({ ok: true });
     expect(limiter.check("report", "u1")).toEqual({ ok: true });
     expect(limiter.check("moderation", "u1")).toEqual({ ok: true });
+    expect(limiter.check("review", "u1")).toEqual({ ok: true });
   });
 });
 
@@ -120,6 +121,7 @@ describe("limits — tek tablo", () => {
       finish: 20,
       report: 30,
       moderation: 60,
+      review: 60,
     });
   });
 

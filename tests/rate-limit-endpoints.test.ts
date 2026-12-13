@@ -26,12 +26,13 @@ import { POST as answerRoute } from "../app/api/answer/route";
 import { POST as startGame } from "../app/api/game/route";
 import { POST as finishRoute } from "../app/api/game/finish/route";
 import { POST as reportRoute } from "../app/api/report/route";
+import { POST as reviewRoute } from "../app/api/review/route";
 import { POST as addAnswerRoute } from "../app/api/moderasyon/reports/[id]/add-answer/route";
 import { POST as pullRoute } from "../app/api/moderasyon/reports/[id]/pull/route";
 import { POST as rejectRoute } from "../app/api/moderasyon/reports/[id]/reject/route";
 import { auth } from "../auth";
 import { TURKISH_ALPHABET } from "../lib/alphabet";
-import { acceptedAnswers, gameAnswers, gameSessions, questionReports, questions } from "../db/schema";
+import { acceptedAnswers, gameAnswers, gameSessions, questionReports, questionReviews, questions } from "../db/schema";
 import { db } from "../lib/db";
 import { rateLimiter, RATE_LIMITS_PER_MINUTE, type RateLimitAction } from "../lib/rate-limit";
 import { MAX_BODY_BYTES } from "../lib/read-json-body";
@@ -153,6 +154,7 @@ const ENDPOINTS: Endpoint[] = [
   playerEndpoint("answer", "answer", "answer", "http://localhost/api/answer", answerRoute),
   playerEndpoint("finish", "game/finish", "finish", "http://localhost/api/game/finish", finishRoute),
   playerEndpoint("report", "report", "report", "http://localhost/api/report", reportRoute),
+  playerEndpoint("review", "review", "review", "http://localhost/api/review", reviewRoute),
   ...MODERATION,
 ];
 
@@ -327,6 +329,29 @@ describe("429 veritabanına hiçbir şey yazmaz", () => {
       .from(questionReports)
       .where(eq(questionReports.questionId, questionId));
     expect(reports).toHaveLength(0);
+  });
+
+  it("review: limit sonrası geçerli hüküm bile yazmaz", async () => {
+    const userId = await createUser();
+    asPlayer(userId);
+    // Kapı tamamen açık olsun: yayında soru, bitmiş kendi oturumu.
+    const questionId = await createQuestion("z", { status: "active" });
+    const sessionId = await createSession(userId, [{ questionId, letter: "z" }]);
+    await db.update(gameSessions).set({ endedAt: new Date() }).where(eq(gameSessions.id, sessionId));
+    for (let i = 0; i < RATE_LIMITS_PER_MINUTE.review; i++) {
+      await reviewRoute(requestWith("http://localhost/api/review", NOT_JSON));
+    }
+
+    const response = await reviewRoute(
+      requestWith("http://localhost/api/review", JSON.stringify({ questionId, verdict: "sound" })),
+    );
+
+    expect(response.status).toBe(429);
+    const reviews = await db
+      .select()
+      .from(questionReviews)
+      .where(eq(questionReviews.questionId, questionId));
+    expect(reviews).toHaveLength(0);
   });
 
   it.each([
