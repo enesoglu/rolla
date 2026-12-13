@@ -1,18 +1,10 @@
 import type { CSSProperties } from "react";
 
 import type { LetterStatus } from "../../lib/ring";
+import { DEFAULT_LOCALE, TEXTS, upperCase, type Locale } from "../../lib/texts";
 import { TOUCH_TARGET_CLASS } from "./touch-target";
 
 export type PlateState = "idle" | "current" | "correct" | "wrong" | "passed" | "not-in-game";
-
-const STATE_LABELS_TR: Record<PlateState, string> = {
-  idle: "bekliyor",
-  current: "şu anki harf",
-  correct: "doğru",
-  wrong: "yanlış",
-  passed: "pas geçildi",
-  "not-in-game": "oyunda değil",
-};
 
 export function ringStatusToPlateState(status: LetterStatus | undefined): PlateState {
   switch (status) {
@@ -32,6 +24,8 @@ export type PlateProps = {
   letter: string;
   state: PlateState;
   onSelect: (letter: string) => void;
+  /** Büyük harf ve ekran okuyucu etiketinin dili; verilmezse Türkçe. */
+  locale?: Locale;
   className?: string;
   style?: CSSProperties;
   plateKey?: string;
@@ -47,8 +41,16 @@ export type PlateProps = {
  * - current: çift emaye çerçeve + alt vurgu çizgisi ve aria-current
  * - not-in-game: kesikli çerçeve ve disabled
  */
-export function Plate({ letter, state, onSelect, className, style, plateKey }: PlateProps) {
-  const displayLetter = letter.toLocaleUpperCase("tr-TR");
+export function Plate({
+  letter,
+  state,
+  onSelect,
+  locale = DEFAULT_LOCALE,
+  className,
+  style,
+  plateKey,
+}: PlateProps) {
+  const displayLetter = upperCase(letter, locale);
   const isNotInGame = state === "not-in-game";
   const classes = [
     "plate",
@@ -65,7 +67,7 @@ export function Plate({ letter, state, onSelect, className, style, plateKey }: P
       type="button"
       disabled={isNotInGame}
       aria-current={state === "current"}
-      aria-label={`${displayLetter}, ${STATE_LABELS_TR[state]}`}
+      aria-label={`${displayLetter}, ${TEXTS[locale].game.plateStates[state]}`}
       data-state={state}
       onClick={() => onSelect(letter)}
       style={style}
@@ -87,6 +89,8 @@ export type StaticPlateProps = {
    * Verilmediğinde plaka salt dekoratiftir ve ekran okuyucudan gizlenir.
    */
   srOutcome?: string;
+  /** Büyük harfin dili; verilmezse Türkçe. */
+  locale?: Locale;
   className?: string;
   plateKey?: string;
 };
@@ -100,10 +104,11 @@ export function StaticPlate({
   letter,
   state,
   srOutcome,
+  locale = DEFAULT_LOCALE,
   className,
   plateKey,
 }: StaticPlateProps) {
-  const displayLetter = letter.toLocaleUpperCase("tr-TR");
+  const displayLetter = upperCase(letter, locale);
   const classes = ["plate", `plate--${state}`, "h-11 w-11 shrink-0", className ?? ""]
     .filter(Boolean)
     .join(" ");

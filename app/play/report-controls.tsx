@@ -7,17 +7,14 @@ import { postJson, type RequestFailure, type RequestOptions } from "../../lib/po
 import { rateLimitedMessage } from "../../lib/resolve-answer";
 import { NOTE_MAX_LENGTH } from "../../lib/report-note";
 import type { AnswerKeyItem } from "../../lib/session";
+import { DEFAULT_LOCALE, TEXTS, type Locale } from "../../lib/texts";
 import { TOUCH_TARGET_CLASS } from "./touch-target";
 
-export const REPORT_FAILED_MESSAGE = "Gönderilemedi, tekrar dener misin?";
-export const REPORT_DONE_MESSAGE = "Bildirildi, teşekkürler.";
+// Metinler lib/texts.ts'te; bu adlar Türkçe değerlerin eski kısa yolu.
+export const REPORT_FAILED_MESSAGE = TEXTS.tr.report.failed;
+export const REPORT_DONE_MESSAGE = TEXTS.tr.report.done;
 
-export const REPORT_LABELS: Record<ReportType, string> = {
-  alt_answer_valid: "Yazdığım da doğruydu",
-  wrong_answer: "Kabul edilen cevap yanlış",
-  bad_clue: "Soru bozuk veya anlaşılmıyor",
-  inappropriate: "Uygunsuz içerik",
-};
+export const REPORT_LABELS: Record<ReportType, string> = TEXTS.tr.report.labels;
 
 /**
  * What the note field asks for, per type. Each says the note is optional, and
@@ -25,13 +22,7 @@ export const REPORT_LABELS: Record<ReportType, string> = {
  * that answer is kept with the report (`user_typed_answer`), so the note is the
  * place for WHY it should count, not for typing it again.
  */
-export const NOTE_PLACEHOLDERS: Record<ReportType, string> = {
-  alt_answer_valid:
-    "Neden doğru olmalıydı? (isteğe bağlı, cevabın kayıtlı)",
-  wrong_answer: "Kabul edilen cevap neden yanlış? (isteğe bağlı)",
-  bad_clue: "Kısaca ne sorunlu? (isteğe bağlı)",
-  inappropriate: "Kısaca ne sorunlu? (isteğe bağlı)",
-};
+export const NOTE_PLACEHOLDERS: Record<ReportType, string> = TEXTS.tr.report.notePlaceholders;
 
 /**
  * "Yazdığım da doğruydu" ancak gerçekten bir şey yazıp yanlış sayıldıysa
@@ -127,6 +118,8 @@ export type ReportFormProps = {
   retryAfterSeconds?: number | null;
   /** Form açılınca ilk seçeneğe odak verilir (bkz. play-wiring.ts). */
   firstOptionRef?: Ref<HTMLInputElement>;
+  /** Form metinlerinin dili; verilmezse Türkçe. Gönderilen tür değerleri dilden bağımsız. */
+  locale?: Locale;
   onTypeChange: (type: ReportType) => void;
   onNoteChange: (note: string) => void;
   onSend: () => void;
@@ -149,11 +142,13 @@ export function ReportForm({
   failed,
   retryAfterSeconds,
   firstOptionRef,
+  locale = DEFAULT_LOCALE,
   onTypeChange,
   onNoteChange,
   onSend,
   onCancel,
 }: ReportFormProps) {
+  const t = TEXTS[locale].report;
   const sendDisabled = !type || sending;
 
   function handleSend() {
@@ -169,20 +164,20 @@ export function ReportForm({
   return (
     <div className="mt-sm flex flex-col gap-sm">
       <div className="flex flex-col gap-xs">
-        {options.map((t, index) => (
+        {options.map((option, index) => (
           <label
-            key={t}
+            key={option}
             className="flex min-h-11 cursor-pointer items-center gap-xs text-sm text-foreground"
           >
             <input
               type="radio"
               name={`report-${questionId}`}
-              checked={type === t}
-              onChange={() => onTypeChange(t)}
+              checked={type === option}
+              onChange={() => onTypeChange(option)}
               ref={index === 0 ? firstOptionRef : undefined}
               className={`report-radio shrink-0 ${TOUCH_TARGET_CLASS}`}
             />
-            <span className="min-w-0 break-words">{REPORT_LABELS[t]}</span>
+            <span className="min-w-0 break-words">{t.labels[option]}</span>
           </label>
         ))}
       </div>
@@ -193,8 +188,8 @@ export function ReportForm({
           onChange={(e) => onNoteChange(e.target.value)}
           maxLength={NOTE_MAX_LENGTH}
           rows={2}
-          aria-label={NOTE_PLACEHOLDERS[type]}
-          placeholder={NOTE_PLACEHOLDERS[type]}
+          aria-label={t.notePlaceholders[type]}
+          placeholder={t.notePlaceholders[type]}
           className={`w-full rounded-plate border border-border bg-surface px-md py-sm text-sm text-foreground placeholder:text-muted ${TOUCH_TARGET_CLASS}`}
         />
       ) : null}
@@ -206,7 +201,7 @@ export function ReportForm({
           onClick={handleSend}
           className={`inline-flex cursor-pointer items-center justify-center rounded-plate border border-border bg-cobalt px-md py-sm text-sm font-semibold text-enamel aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
         >
-          Gönder
+          {t.send}
         </button>
         <button
           type="button"
@@ -214,7 +209,7 @@ export function ReportForm({
           onClick={handleCancel}
           className={`inline-flex cursor-pointer items-center px-sm text-sm font-bold text-accent hover:underline aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
         >
-          Vazgeç
+          {t.cancel}
         </button>
       </div>
 
@@ -222,8 +217,8 @@ export function ReportForm({
         <p role="alert" className="text-danger text-sm">
           {/* 429'da genel cümle yerine beklenecek süre söylenir (bkz. lib/resolve-answer.ts). */}
           {retryAfterSeconds !== null && retryAfterSeconds !== undefined
-            ? rateLimitedMessage(retryAfterSeconds)
-            : REPORT_FAILED_MESSAGE}
+            ? rateLimitedMessage(retryAfterSeconds, locale)
+            : t.failed}
         </p>
       ) : null}
     </div>

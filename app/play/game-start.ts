@@ -9,6 +9,7 @@ import { postJson, type RequestOptions } from "../../lib/post-json";
 import { createRing, pickNextLetter, selectLetter, type RingState } from "../../lib/ring";
 import { createSingleFlight } from "../../lib/single-flight";
 import type { FinishResult } from "../../lib/submit-finish";
+import { DEFAULT_LOCALE, type Locale } from "../../lib/texts";
 import type { RowReportState } from "./report-controls";
 
 export type PlayPhase = "loading" | "playing" | "finished" | "error";
@@ -43,13 +44,15 @@ function parseStartedGame(json: unknown): StartedGame | null {
  * kullanır (bkz. lib/post-json.ts): ağ hatası, 10 sn zaman aşımı, bozuk gövde
  * ve OK olmayan HTTP fırlatmadan tek sonuca iner. 401 ayrı işaretlenir ki
  * istemci hata ekranı yerine `/giris`e yönlendirebilsin; 429'da sunucunun
- * söylediği bekleme süresi failure ile taşınır.
+ * söylediği bekleme süresi failure ile taşınır. `locale` havuzu seçer; yeniden
+ * oyna da aynı dille çağırır.
  */
 export async function fetchNewGame(
   fetchImpl: typeof fetch = fetch,
   options: Omit<RequestOptions, "fetchImpl"> = {},
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<StartGameResult> {
-  const result = await postJson("/api/game", {}, parseStartedGame, {
+  const result = await postJson("/api/game", { locale }, parseStartedGame, {
     ...options,
     fetchImpl,
   });
@@ -63,6 +66,11 @@ export async function fetchNewGame(
       ? { retryAfterSeconds: result.retryAfterSeconds }
       : {}),
   };
+}
+
+/** PlayClient'ın yeni oyun isteği: oyunun dili sabit, "Yeniden oyna" da bundan geçer. */
+export function fetchGameFor(locale: Locale): () => Promise<StartGameResult> {
+  return () => fetchNewGame(undefined, {}, locale);
 }
 
 export type ClearableGameSetters = {

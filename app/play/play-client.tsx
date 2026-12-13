@@ -10,15 +10,20 @@ import { isMuted, playCorrect, playPass, playWrong, setMuted } from "../../lib/s
 import type { AnswerOutcome } from "../../lib/submit-answer";
 import { submitAnswer } from "../../lib/submit-answer";
 import { submitFinish, type FinishResult } from "../../lib/submit-finish";
+import { DEFAULT_LOCALE, type Locale } from "../../lib/texts";
 import { readCompactView, subscribeCompactView } from "./compact-view";
-import { fetchNewGame, type PlayPhase, type QuestionInfo } from "./game-start";
+import { fetchGameFor, type PlayPhase, type QuestionInfo } from "./game-start";
 import { GameScreen } from "./game-screen";
 import { createPlayWiring, finishFailureMessage } from "./play-wiring";
 import type { RowReportState } from "./report-controls";
 import { ResultsScreen } from "./results-screen";
 import { LoadingScreen, PlayLiveRegion, StartErrorScreen } from "./start-screens";
 
-export default function PlayClient() {
+/**
+ * `locale` oyun boyunca sabittir (Yeniden oyna da aynı dille başlar); dil
+ * değişirse sayfa bu bileşeni `key` ile yeniden kurar.
+ */
+export default function PlayClient({ locale = DEFAULT_LOCALE }: { locale?: Locale }) {
   const router = useRouter();
   const [phase, setPhase] = useState<PlayPhase>("loading");
   const [sessionId, setSessionId] = useState<number | null>(null);
@@ -57,9 +62,10 @@ export default function PlayClient() {
   // state'i, odak etkilerini ve çizimi taşır (bkz. play-wiring.ts).
   const [wiring] = useState(() =>
     createPlayWiring({
+      locale,
       isMounted: () => mountedRef.current,
       onUnauthorized: () => router.replace("/giris"),
-      fetchGame: () => fetchNewGame(),
+      fetchGame: fetchGameFor(locale),
       submitAnswer,
       submitFinish,
       playOutcomeSound: playOutcome,
@@ -129,10 +135,11 @@ export default function PlayClient() {
 
   const screen =
     phase === "loading" ? (
-      <LoadingScreen compact={compact} />
+      <LoadingScreen compact={compact} locale={locale} />
     ) : phase === "error" ? (
       <StartErrorScreen
         busy={starting}
+        locale={locale}
         onRetry={() => void wiring.starter.start()}
         rateLimitSeconds={wiring.startRateLimitSeconds ?? undefined}
       />
@@ -149,9 +156,11 @@ export default function PlayClient() {
         reports={reports}
         reportHandlers={wiring.reportManager.handlers}
         reportRefs={wiring.reportRowRefs}
+        locale={locale}
       />
     ) : (
       <GameScreen
+        locale={locale}
         minutes={minutes}
         seconds={seconds}
         muted={muted}
@@ -181,7 +190,7 @@ export default function PlayClient() {
         finishFailure={
           finishState.failed
             ? {
-                message: finishFailureMessage(finishState),
+                message: finishFailureMessage(finishState, locale),
                 busy: finishState.busy,
                 onRetry: () => void wiring.finishGame("manual"),
               }
@@ -197,7 +206,7 @@ export default function PlayClient() {
         yükleme başlayınca metni "Harfler diziliyor" olur. Yükleme ekranındaki
         görünen metin duyuruyu taşımaz — duyuru iki kez okunmasın.
       */}
-      <PlayLiveRegion loading={liveRegionReady && phase === "loading"} />
+      <PlayLiveRegion loading={liveRegionReady && phase === "loading"} locale={locale} />
       {screen}
     </>
   );

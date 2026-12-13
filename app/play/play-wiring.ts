@@ -8,11 +8,10 @@
  * aynasında tutar (her sarmalanan setter önce aynayı, sonra React state'i
  * yazar); ayna, test düzeneğinde düz değişkenlerle beslenir.
  */
-import { TURKISH_ALPHABET as ALPHABET } from "../../lib/alphabet";
+import { ALPHABETS } from "../../lib/alphabet";
 import { GAME_DURATION_MS, isExpired } from "../../lib/countdown";
 import {
   createFinishFlow,
-  FINISH_REQUEST_FAILED_MESSAGE,
   type FinishActions,
   type FinishFlow,
   type FinishState,
@@ -24,6 +23,7 @@ import { rateLimitedMessage, resolveAnswer, type ResolveActions } from "../../li
 import { selectLetter, type RingState } from "../../lib/ring";
 import { createSingleFlight, type SingleFlight } from "../../lib/single-flight";
 import { primeAudioContext } from "../../lib/sound";
+import { DEFAULT_LOCALE, TEXTS, type Locale } from "../../lib/texts";
 import {
   clearGameState,
   createGameStarter,
@@ -42,10 +42,13 @@ const GAME_DURATION_SECONDS = GAME_DURATION_MS / 1000;
  * Bitirme isteği başarısızsa gösterilecek metin: 429'da beklenecek süre,
  * başka başarısızlıkta genel cümle. 401 için bkz. lib/finish-flow.ts başlığı.
  */
-export function finishFailureMessage(state: FinishState): string {
+export function finishFailureMessage(
+  state: FinishState,
+  locale: Locale = DEFAULT_LOCALE,
+): string {
   return state.retryAfterSeconds !== null
-    ? rateLimitedMessage(state.retryAfterSeconds)
-    : FINISH_REQUEST_FAILED_MESSAGE;
+    ? rateLimitedMessage(state.retryAfterSeconds, locale)
+    : TEXTS[locale].game.finishFailed;
 }
 
 /**
@@ -118,6 +121,11 @@ export function reportFocusTargets(
 }
 
 export type PlayWiringDeps = {
+  /**
+   * Oyunun dili; verilmezse Türkçe. Halka sırası ve hata metinleri buradan.
+   * Yeni oyun isteğine `fetchGame` kendi dilini taşır (PlayClient aynı değeri verir).
+   */
+  locale?: Locale;
   /** Yeni oyun isteği (bkz. game-start.ts `fetchNewGame`). */
   fetchGame: () => Promise<StartGameResult>;
   /** Cevap/pas isteği (bkz. lib/submit-answer.ts). */
@@ -187,6 +195,8 @@ export type PlayWiring = {
 };
 
 export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
+  const locale = deps.locale ?? DEFAULT_LOCALE;
+  const alphabet = ALPHABETS[locale];
   const now = deps.now ?? Date.now;
   const isMounted = deps.isMounted ?? (() => true);
 
@@ -331,7 +341,8 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
         sessionId,
         selectedLetter,
         ring,
-        alphabet: ALPHABET,
+        alphabet,
+        locale,
         questionIdForLetter: (letter) => questionsByLetter.get(letter)?.questionId,
       },
       guardResolveActions(
@@ -384,6 +395,7 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
 
   const starter = createGameStarter(
     {
+      alphabet,
       isMounted,
       now,
       fetchGame: fetchGameTracked,

@@ -3,6 +3,7 @@ import type { FormEvent, KeyboardEvent, MouseEvent, RefObject } from "react";
 import { ANSWER_MAX_LENGTH } from "../../lib/answer-length";
 import type { SingleFlight } from "../../lib/single-flight";
 import { primeAudioContext } from "../../lib/sound";
+import { DEFAULT_LOCALE, TEXTS, type Locale } from "../../lib/texts";
 import { CLUE_ID } from "./letter-ring";
 import { TOUCH_TARGET_CLASS } from "./touch-target";
 
@@ -28,6 +29,8 @@ export type AnswerFormProps = {
   pending: boolean;
   /** Son isteğin başarısız olduğunu söyleyen kısa mesaj; yoksa null. */
   error: string | null;
+  /** Etiket ve düğme metinlerinin dili; verilmezse Türkçe. */
+  locale?: Locale;
 };
 
 /**
@@ -43,7 +46,9 @@ export function AnswerForm({
   flight,
   pending,
   error,
+  locale = DEFAULT_LOCALE,
 }: AnswerFormProps) {
+  const t = TEXTS[locale].game;
   /**
    * Telefonda input odağı giderse klavye kapanır, sayfa zıplar ve kullanıcı
    * her soruda kutuya yeniden dokunmak zorunda kalır. Odak iki kez input'a
@@ -120,7 +125,7 @@ export function AnswerForm({
         // Sunucunun kabul edeceği en uzun cevap: kutu daha uzununu
         // yazdırmaz, oyuncu reddedilecek bir cevabı hiç gönderemez.
         maxLength={ANSWER_MAX_LENGTH}
-        aria-label="Cevabın"
+        aria-label={t.answerLabel}
         aria-describedby={CLUE_ID}
         className={`w-full rounded-plate border border-border bg-surface px-md py-sm text-base text-foreground ${TOUCH_TARGET_CLASS}`}
         autoComplete="off"
@@ -144,7 +149,7 @@ export function AnswerForm({
           aria-disabled={pending}
           className={`flex-1 rounded-plate border border-ink bg-yellow px-md py-sm font-semibold text-ink aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
         >
-          Pas
+          {t.pass}
         </button>
         {/* Gönder bir submit butonu: Enter'la aynı form onSubmit'inden geçer. */}
         <button
@@ -153,7 +158,7 @@ export function AnswerForm({
           aria-disabled={pending}
           className={`flex-[2] rounded-plate border border-ink bg-cobalt px-md py-sm font-semibold text-enamel aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
         >
-          Gönder
+          {t.submit}
         </button>
       </div>
       {/* Başarısız istekte harf ilerlemez; oyuncu neden ilerlemediğini görsün, aynı soruyu tekrar denesin. */}

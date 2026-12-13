@@ -1,7 +1,8 @@
 import type { CSSProperties, Ref } from "react";
 
-import { TURKISH_ALPHABET as ALPHABET } from "../../lib/alphabet";
+import { ALPHABETS } from "../../lib/alphabet";
 import type { RingState } from "../../lib/ring";
+import { DEFAULT_LOCALE, TEXTS, type Locale } from "../../lib/texts";
 import { emptyLoopCells, loopCell, stripOrder, type LoopCell } from "./loop-layout";
 import { EmptyPlate, Plate, ringStatusToPlateState } from "./plate";
 
@@ -13,6 +14,9 @@ type LetterRingProps = {
   onSelectLetter: (letter: string) => void;
   /** Halkanın ortasında (kısa görünür yükseklikte şeridin altında) gösterilen ipucu. */
   clue?: string | null;
+  /** Halkanın dili: harfler ve etiketler buradan; verilmezse Türkçe. */
+  locale?: Locale;
+  /** Verilmezse `locale`nin alfabesi. */
   alphabet?: readonly string[];
   /** Şerit görünümünde kaydırılan öğe; yeni harfte başa alınır. */
   trackRef?: Ref<HTMLDivElement>;
@@ -41,7 +45,8 @@ export function LetterRing({
   ring,
   onSelectLetter,
   clue = null,
-  alphabet = ALPHABET,
+  locale = DEFAULT_LOCALE,
+  alphabet = ALPHABETS[locale],
   trackRef,
 }: LetterRingProps) {
   const count = alphabet.length;
@@ -50,7 +55,7 @@ export function LetterRing({
 
   return (
     <div className="plate-loop">
-      <div className="plate-loop-track" ref={trackRef} role="group" aria-label="Harf halkası">
+      <div className="plate-loop-track" ref={trackRef} role="group" aria-label={TEXTS[locale].game.ringLabel}>
         {alphabet.map((letter, index) => {
           const cell = loopCell(index, count);
           const order = stripOrder(index, count, activeIndex);
@@ -59,6 +64,7 @@ export function LetterRing({
             letter,
             state: ringStatusToPlateState(ring[letter]),
             onSelect: onSelectLetter,
+            locale,
             className: "plate-loop-slot",
             style: slotStyle(cell, order),
           });

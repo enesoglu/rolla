@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import Link from "next/link";
 
 import { rateLimitedMessage } from "../../lib/resolve-answer";
+import { DEFAULT_LOCALE, TEXTS, type Locale } from "../../lib/texts";
 import { Wordmark } from "../wordmark";
 import { emptyLoopCells, type LoopCell } from "./loop-layout";
 import { EmptyPlate } from "./plate";
@@ -22,7 +23,7 @@ function loadingSlotStyle(cell: LoopCell): LoadingSlotStyle {
 const LOADING_CELLS = emptyLoopCells(0);
 
 /** Yükleme duyurusunun metni; hem canlı bölge hem yükleme ekranı aynıını söyler. */
-export const LOADING_STATUS_TEXT = "Harfler diziliyor";
+export const LOADING_STATUS_TEXT = TEXTS.tr.start.loading;
 
 /**
  * Oyun sayfasının TEK canlı bölgesi. Tüm aşamalarda mount kalır; yükleme
@@ -31,10 +32,16 @@ export const LOADING_STATUS_TEXT = "Harfler diziliyor";
  * duyuru yükleme ekranının kendi metninde değil, sürekli duran burada.
  * Hook içermez.
  */
-export function PlayLiveRegion({ loading }: { loading: boolean }) {
+export function PlayLiveRegion({
+  loading,
+  locale = DEFAULT_LOCALE,
+}: {
+  loading: boolean;
+  locale?: Locale;
+}) {
   return (
-    <div role="status" className="sr-only">
-      {loading ? LOADING_STATUS_TEXT : ""}
+    <div role="status" lang={TEXTS[locale].lang} className="sr-only">
+      {loading ? TEXTS[locale].start.loading : ""}
     </div>
   );
 }
@@ -48,9 +55,13 @@ export function PlayLiveRegion({ loading }: { loading: boolean }) {
  * okuyucudan gizlidir; "Harfler diziliyor" duyurusunu PlayLiveRegion yapar,
  * buradaki metin yalnızca görür. Hook içermez.
  */
-export function LoadingScreen({ compact = false }: { compact?: boolean } = {}) {
+export function LoadingScreen({
+  compact = false,
+  locale = DEFAULT_LOCALE,
+}: { compact?: boolean; locale?: Locale } = {}) {
   return (
     <main
+      lang={TEXTS[locale].lang}
       data-compact={compact || undefined}
       className="game-screen flex min-h-dvh flex-col items-center gap-sm px-xs py-sm sm:gap-md sm:p-lg"
     >
@@ -68,7 +79,7 @@ export function LoadingScreen({ compact = false }: { compact?: boolean } = {}) {
           )}
         </div>
         <div className="plate-loop-clue">
-          <p className="plate-loop-clue-text">{LOADING_STATUS_TEXT}</p>
+          <p className="plate-loop-clue-text">{TEXTS[locale].start.loading}</p>
         </div>
       </div>
     </main>
@@ -80,6 +91,7 @@ export type StartErrorScreenProps = {
   busy?: boolean;
   /** Oyun başlatma 429 ile reddedildiyse sunucunun söylediği beklenecek saniye. */
   rateLimitSeconds?: number;
+  locale?: Locale;
 };
 
 /**
@@ -91,23 +103,28 @@ export function StartErrorScreen({
   onRetry,
   busy = false,
   rateLimitSeconds,
+  locale = DEFAULT_LOCALE,
 }: StartErrorScreenProps) {
+  const t = TEXTS[locale].start;
   function handleRetry() {
     if (busy) return;
     onRetry();
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-text flex-col items-start gap-lg px-md py-lg sm:p-lg">
+    <main
+      lang={TEXTS[locale].lang}
+      className="mx-auto flex min-h-dvh w-full max-w-text flex-col items-start gap-lg px-md py-lg sm:p-lg"
+    >
       <div className="flex w-full flex-col items-start gap-md pt-md sm:pt-xl">
         <Wordmark />
 
-        <h2 className="text-3xl leading-tight sm:text-4xl">Oyun başlamadı</h2>
+        <h2 className="text-3xl leading-tight sm:text-4xl">{t.errorTitle}</h2>
 
         <p className="text-base leading-relaxed text-foreground">
           {rateLimitSeconds !== undefined
-            ? rateLimitedMessage(rateLimitSeconds)
-            : "Bağlantını kontrol edip yeniden dene."}
+            ? rateLimitedMessage(rateLimitSeconds, locale)
+            : t.errorBody}
         </p>
 
         <div className="flex flex-wrap items-center gap-md pt-xs">
@@ -117,13 +134,13 @@ export function StartErrorScreen({
             aria-disabled={busy}
             className={`inline-flex cursor-pointer items-center justify-center rounded-plate border border-border bg-cobalt px-lg py-sm font-semibold text-enamel aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
           >
-            Yeniden dene
+            {t.retry}
           </button>
           <Link
             href="/"
             className={`inline-flex items-center px-sm font-bold text-accent hover:underline ${TOUCH_TARGET_CLASS}`}
           >
-            Ana sayfa
+            {t.home}
           </Link>
         </div>
       </div>

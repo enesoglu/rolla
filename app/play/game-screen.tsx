@@ -1,6 +1,7 @@
 import type { Ref } from "react";
 
 import { tallyRing, type RingState } from "../../lib/ring";
+import { DEFAULT_LOCALE, TEXTS, type Locale } from "../../lib/texts";
 import { AnswerForm, type AnswerFormProps } from "./answer-form";
 import { LetterRing } from "./letter-ring";
 import { MuteToggle } from "./mute-toggle";
@@ -8,6 +9,8 @@ import { ScoreLine } from "./score-line";
 import { TOUCH_TARGET_CLASS } from "./touch-target";
 
 type GameScreenProps = {
+  /** Oyunun dili; verilmezse Türkçe. Alan `lang` ile işaretlenir. */
+  locale?: Locale;
   minutes: string;
   seconds: string;
   muted: boolean;
@@ -34,6 +37,7 @@ type GameScreenProps = {
  * alt bileşenlerden birine eklenir ve dokunma hedefi tabanını taşımalıdır.
  */
 export function GameScreen({
+  locale = DEFAULT_LOCALE,
   minutes,
   seconds,
   muted,
@@ -47,6 +51,7 @@ export function GameScreen({
 }: GameScreenProps) {
   return (
     <main
+      lang={TEXTS[locale].lang}
       data-compact={compact || undefined}
       className="game-screen flex min-h-dvh flex-col items-center gap-sm px-xs py-sm sm:gap-md sm:p-lg"
     >
@@ -54,22 +59,23 @@ export function GameScreen({
         <div className="font-display text-2xl font-bold tracking-wide tabular-nums">
           {minutes}:{seconds}
         </div>
-        <MuteToggle muted={muted} onToggle={onToggleMuted} />
+        <MuteToggle muted={muted} onToggle={onToggleMuted} locale={locale} />
       </div>
 
-      <ScoreLine {...tallyRing(ring)} />
+      <ScoreLine {...tallyRing(ring)} locale={locale} />
 
       <LetterRing
         ring={ring}
         onSelectLetter={onSelectLetter}
         trackRef={trackRef}
+        locale={locale}
         clue={answerForm ? answerForm.clue : null}
       />
 
       {answerForm ? (
-        <AnswerForm {...answerForm} />
+        <AnswerForm {...answerForm} locale={locale} />
       ) : (
-        <p className="text-muted">Sıradaki harf yok.</p>
+        <p className="text-muted">{TEXTS[locale].game.noLettersLeft}</p>
       )}
 
       {finishFailure ? (
@@ -88,7 +94,7 @@ export function GameScreen({
             aria-disabled={finishFailure.busy}
             className={`rounded-plate border border-border bg-surface px-md py-sm font-semibold aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
           >
-            Tekrar dene
+            {TEXTS[locale].game.retry}
           </button>
         </div>
       ) : null}

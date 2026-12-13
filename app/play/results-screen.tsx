@@ -4,10 +4,10 @@ import Link from "next/link";
 import { normalizeAnswer } from "../../db/normalize";
 import type { ReportType } from "../../lib/moderation-types";
 import type { AnswerKeyItem } from "../../lib/session";
+import { DEFAULT_LOCALE, TEXTS, upperCase, type Locale } from "../../lib/texts";
 import { StaticPlate, type StaticPlateState } from "./plate";
 import {
   INITIAL_ROW_REPORT_STATE,
-  REPORT_DONE_MESSAGE,
   ReportForm,
   reportOptions,
   type RowReportState,
@@ -15,12 +15,8 @@ import {
 import { TOUCH_TARGET_CLASS } from "./touch-target";
 
 /** Ekran okuyucuya plaka durumunu sözcükle söyleyen Türkçe sonuç etiketleri. */
-export const OUTCOME_SR_WORDS: Record<AnswerKeyItem["outcome"], string> = {
-  correct: "doğru",
-  wrong: "yanlış",
-  passed: "pas geçildi",
-  unanswered: "yetişmedi",
-};
+export const OUTCOME_SR_WORDS: Record<AnswerKeyItem["outcome"], string> =
+  TEXTS.tr.results.outcomeWords;
 
 export function outcomeToPlateState(outcome: AnswerKeyItem["outcome"]): StaticPlateState {
   switch (outcome) {
@@ -42,21 +38,23 @@ export function formatDuration(seconds: number): string {
 
 export function rowOutcomeNote(
   item: Pick<AnswerKeyItem, "outcome" | "submittedAnswer" | "correctAnswer">,
+  locale: Locale = DEFAULT_LOCALE,
 ): string | null {
+  const t = TEXTS[locale].results;
   switch (item.outcome) {
     case "wrong":
-      return item.submittedAnswer ? `Sen: ${item.submittedAnswer}` : null;
+      return item.submittedAnswer ? t.youWrote(item.submittedAnswer) : null;
     case "passed":
-      return "Pas geçtin";
+      return t.passedNote;
     case "unanswered":
-      return "Yetişmedi";
+      return t.unansweredNote;
     case "correct":
       // Kanonik cevabı birebir yazdıysa not yok; kabul edilen bir alternatif
       // yazdıysa oyuncunun kendi yazdığı görünür (bkz. db/normalize.ts).
       if (!item.submittedAnswer || !item.correctAnswer) return null;
       return normalizeAnswer(item.submittedAnswer) === normalizeAnswer(item.correctAnswer)
         ? null
-        : `Sen: ${item.submittedAnswer}`;
+        : t.youWrote(item.submittedAnswer);
   }
 }
 
@@ -106,6 +104,8 @@ export type ResultsScreenProps = {
   reports?: Record<number, RowReportState>;
   reportHandlers?: ReportHandlers;
   reportRefs?: ReportRowRefs;
+  /** Oyunun dili; verilmezse Türkçe. */
+  locale?: Locale;
 };
 
 /**
@@ -125,25 +125,30 @@ export function ResultsScreen({
   reports = {},
   reportHandlers = NOOP_REPORT_HANDLERS,
   reportRefs = NOOP_REPORT_ROW_REFS,
+  locale = DEFAULT_LOCALE,
 }: ResultsScreenProps) {
+  const t = TEXTS[locale].results;
   function handlePlayAgain() {
     if (playAgainBusy) return;
     onPlayAgain();
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-text flex-col items-start gap-lg px-md py-lg sm:p-lg">
+    <main
+      lang={TEXTS[locale].lang}
+      className="mx-auto flex min-h-dvh w-full max-w-text flex-col items-start gap-lg px-md py-lg sm:p-lg"
+    >
       <header className="flex w-full flex-col items-start gap-sm pt-sm sm:pt-md">
         <h1
           ref={headingRef}
           tabIndex={-1}
           className={`font-display text-5xl font-bold leading-none tracking-tight tabular-nums sm:text-6xl ${TOUCH_TARGET_CLASS}`}
         >
-          {correctCount} doğru
+          {t.headline(correctCount)}
         </h1>
 
         <p className="text-base tabular-nums text-foreground">
-          {wrongCount} yanlış, {passCount} pas. Süre {formatDuration(durationSeconds)}.
+          {t.summary(wrongCount, passCount, formatDuration(durationSeconds))}
         </p>
 
         <div className="flex flex-wrap items-center gap-md pt-xs">
@@ -153,13 +158,13 @@ export function ResultsScreen({
             aria-disabled={playAgainBusy}
             className={`inline-flex cursor-pointer items-center justify-center rounded-plate border border-border bg-cobalt px-lg py-sm font-semibold text-enamel aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
           >
-            Yeniden oyna
+            {t.playAgain}
           </button>
           <Link
             href="/"
             className={`inline-flex items-center px-sm font-bold text-accent hover:underline ${TOUCH_TARGET_CLASS}`}
           >
-            Ana sayfa
+            {t.home}
           </Link>
         </div>
       </header>
@@ -171,6 +176,7 @@ export function ResultsScreen({
             reports[item.questionId] ?? INITIAL_ROW_REPORT_STATE,
             reportHandlers,
             reportRefs,
+            locale,
           ),
         )}
       </ul>
@@ -183,8 +189,10 @@ function renderResultRow(
   rowReport: RowReportState,
   handlers: ReportHandlers,
   refs: ReportRowRefs,
+  locale: Locale,
 ) {
-  const note = rowOutcomeNote(item);
+  const t = TEXTS[locale].results;
+  const note = rowOutcomeNote(item, locale);
 
   return (
     <li key={item.letter} className="border-t border-border py-3.5">
@@ -192,7 +200,8 @@ function renderResultRow(
         {StaticPlate({
           letter: item.letter,
           state: outcomeToPlateState(item.outcome),
-          srOutcome: OUTCOME_SR_WORDS[item.outcome],
+          srOutcome: t.outcomeWords[item.outcome],
+          locale,
         })}
 
         {/* Form ve teşekkür metni clue ile aynı metin sütununda: plakanın
@@ -210,7 +219,7 @@ function renderResultRow(
               tabIndex={-1}
               className={`mt-xs text-sm text-muted ${TOUCH_TARGET_CLASS}`}
             >
-              {REPORT_DONE_MESSAGE}
+              {TEXTS[locale].report.done}
             </p>
           ) : rowReport.open ? (
             ReportForm({
@@ -221,6 +230,7 @@ function renderResultRow(
               sending: rowReport.sending,
               failed: rowReport.failed,
               retryAfterSeconds: rowReport.retryAfterSeconds,
+              locale,
               firstOptionRef: refs.firstOption(item.questionId),
               onTypeChange: (type) => handlers.onTypeChange(item.questionId, type),
               onNoteChange: (nextNote) => handlers.onNoteChange(item.questionId, nextNote),
@@ -234,11 +244,11 @@ function renderResultRow(
           <button
             type="button"
             onClick={() => handlers.onOpen(item.questionId)}
-            aria-label={`Bildir: ${item.letter.toLocaleUpperCase("tr-TR")}`}
+            aria-label={t.reportLabel(upperCase(item.letter, locale))}
             ref={refs.trigger(item.questionId)}
             className={`inline-flex shrink-0 cursor-pointer items-center justify-end px-xs text-sm font-bold text-accent hover:underline ${TOUCH_TARGET_CLASS}`}
           >
-            Bildir
+            {t.report}
           </button>
         ) : null}
       </div>
