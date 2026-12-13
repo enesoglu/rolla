@@ -1,7 +1,7 @@
 # rolla — yerel geliştirme yığını
 #
-# Şimdilik sadece Postgres. Next.js uygulaması ve reverse proxy, iskelet kurulduktan
-# sonra buraya servis olarak eklenecek.
+# Yalnızca Postgres. Uygulama yerelde `npm run dev` ile çalışır; üretim
+# yığını compose.production.yml içindedir.
 #
 #   docker compose up -d        # ayağa kaldır
 #   docker compose logs -f db   # ilk kurulumu izle

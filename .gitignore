@@ -7,13 +7,10 @@ __pycache__/
 .next/
 *.tsbuildinfo
 
-# Yeniden üretilebilir / indirilebilir veri — repoda durmasın
+# Regenerable or downloadable data stays out of the repository
 data/v12.gts.sqlite3.db
 data/tdk_api_cache.sqlite3
 data/tdk_harfler/
 data/tdk_temiz/
 /data
-
-# Üretilmiş, tek seferlik bakım script'i — DB'ye elle uygulanır, repoda durmaz
-/temizlik.sql
 .env.production
