@@ -41,3 +41,19 @@ export function checkModerationAccess(session: SessionLike): ModerationAccess {
 
   return { kind: "allowed", userId: user.id, role: user.role };
 }
+
+export type AdminAccess =
+  | { kind: "allowed"; userId: string; role: "admin" }
+  /** Nobody is signed in. */
+  | { kind: "unauthenticated" }
+  /** Signed in, but not an admin (includes plain members and moderators). */
+  | { kind: "forbidden" };
+
+export function checkAdminAccess(session: SessionLike): AdminAccess {
+  const user = session?.user;
+  if (!user?.id) return { kind: "unauthenticated" };
+
+  if (user.role !== "admin") return { kind: "forbidden" };
+
+  return { kind: "allowed", userId: user.id, role: "admin" };
+}

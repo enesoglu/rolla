@@ -89,3 +89,24 @@ export function isConsensusMet(
 ): boolean {
   return broken >= consensus.minBrokenVerdicts && broken >= consensus.brokenOverSound * sound;
 }
+
+export type MemberListThresholds = {
+  /**
+   * Minimum number of resolved reports before a member's accuracy rate enters
+   * the default low-accuracy filter (minimum sample plus accuracy).
+   */
+  minResolvedReports: number;
+  /**
+   * An accuracy rate (reports_accurate / reports_resolved) strictly BELOW this
+   * puts the member in the default low-accuracy filter.
+   */
+  lowAccuracyRate: number;
+  /** How many members one page of the list shows. */
+  pageSize: number;
+};
+
+export const MEMBER_LIST_THRESHOLDS: Readonly<MemberListThresholds> = Object.freeze({
+  minResolvedReports: 10,
+  lowAccuracyRate: 0.4,
+  pageSize: 50,
+});
