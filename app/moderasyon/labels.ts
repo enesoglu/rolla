@@ -47,6 +47,7 @@ export const TRIAGE_REASON_LABELS: Record<TriageReason, string> = {
   low_correct_rate: "Düşük doğru bilme oranı",
   high_instant_pass: "Yüksek anında pas oranı (tanım anlaşılmıyor olabilir)",
   hot_rejected_answer: "Sık tekrar eden reddedilen cevap",
+  broken_verdicts: "Üyelerin “hatalı” hükümleri (konsensüsün altında)",
 };
 
 /** A whole-number percentage, "—" when there is nothing to divide by. */

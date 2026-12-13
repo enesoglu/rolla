@@ -41,8 +41,12 @@ describe("status and origin labels", () => {
 describe("TRIAGE_REASON_LABELS", () => {
   it("has a label for every triage reason", () => {
     expect(Object.keys(TRIAGE_REASON_LABELS).sort()).toEqual(
-      ["high_instant_pass", "hot_rejected_answer", "low_correct_rate"],
+      ["broken_verdicts", "high_instant_pass", "hot_rejected_answer", "low_correct_rate"],
     );
+  });
+
+  it("says what the verdict reason means, in the panel's own words", () => {
+    expect(TRIAGE_REASON_LABELS.broken_verdicts).toContain("hatalı");
   });
 });
 

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { rejectedAnswers } from "../db/schema";
 import { db } from "../lib/db";
-import { TRIAGE_THRESHOLDS } from "../lib/moderation-thresholds";
+import { REVIEW_CONSENSUS, TRIAGE_THRESHOLDS } from "../lib/moderation-thresholds";
 
 /**
  * `hotRejectedCount` is not a free number: it is the predicate of the partial
@@ -58,5 +58,21 @@ describe("hotRejectedCount", () => {
     expect(definition, `${INDEX_NAME} does not exist in the database`).toBeDefined();
 
     expect(thresholdIn(definition!), definition).toBe(TRIAGE_THRESHOLDS.hotRejectedCount);
+  });
+});
+
+describe("review consensus against the triage list", () => {
+  it("keeps the suspicious list strictly below the consensus", () => {
+    // The list must flag questions the consensus has NOT dealt with yet. If the
+    // list's threshold ever reaches the consensus minimum, every question the
+    // list flags is one the consensus would have quarantined on the same
+    // verdict — the list stops being an early signal and becomes an echo.
+    expect(TRIAGE_THRESHOLDS.brokenVerdicts).toBeLessThan(REVIEW_CONSENSUS.minBrokenVerdicts);
+  });
+
+  it("keeps the consensus numbers whole and the dominance at least double", () => {
+    expect(Number.isInteger(REVIEW_CONSENSUS.minBrokenVerdicts)).toBe(true);
+    expect(REVIEW_CONSENSUS.minBrokenVerdicts).toBeGreaterThanOrEqual(2);
+    expect(REVIEW_CONSENSUS.brokenOverSound).toBeGreaterThanOrEqual(2);
   });
 });

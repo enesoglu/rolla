@@ -5,9 +5,13 @@
  * are decided here and nowhere else.
  */
 import { compareByAlphabet } from "./alphabet";
-import { TRIAGE_THRESHOLDS, type TriageThresholds } from "./moderation-thresholds";
+import { isConsensusMet, TRIAGE_THRESHOLDS, type TriageThresholds } from "./moderation-thresholds";
 
-export type TriageReason = "low_correct_rate" | "high_instant_pass" | "hot_rejected_answer";
+export type TriageReason =
+  | "low_correct_rate"
+  | "high_instant_pass"
+  | "hot_rejected_answer"
+  | "broken_verdicts";
 
 export type TriageFacts = {
   shown: number;
@@ -15,6 +19,10 @@ export type TriageFacts = {
   instantPass: number;
   /** The highest count among the question's rejected answers; null when it has none. */
   topRejectedCount: number | null;
+  /** Live `broken` verdicts from members; 0 when there is none. */
+  brokenVerdicts: number;
+  /** Live `sound` verdicts from members; 0 when there is none. */
+  soundVerdicts: number;
 };
 
 export function triageReasons(
@@ -32,6 +40,17 @@ export function triageReasons(
   }
   if (facts.topRejectedCount !== null && facts.topRejectedCount >= thresholds.hotRejectedCount) {
     reasons.push("hot_rejected_answer");
+  }
+  // Telemetriye hiç girmemiş bir soru bile listelenir: üyeler "hatalı" dediyse
+  // o sinyal telemetriden güçlüdür. Ama yalnız KONSENSÜSÜN ALTINDAKİLER: canlı
+  // hükümler konsensüs kuralını çoktan doldurmuşsa (bir yönetici geri getirmiş ya da
+  // bir sağlam hüküm geri alınmış olabilir) o soru konsensüsün işidir, listenin
+  // değil — kural yazanın (isConsensusMet) kendisi karar verir.
+  if (
+    facts.brokenVerdicts >= thresholds.brokenVerdicts &&
+    !isConsensusMet(facts.brokenVerdicts, facts.soundVerdicts)
+  ) {
+    reasons.push("broken_verdicts");
   }
 
   return reasons;

@@ -10,6 +10,7 @@ const thresholds: TriageThresholds = {
   lowCorrectRate: 0.2,
   highInstantPassRate: 0.35,
   hotRejectedCount: 9,
+  brokenVerdicts: 4,
 };
 
 const row: TriageRow = {
@@ -22,6 +23,7 @@ const row: TriageRow = {
   correct: 3,
   instantPass: 6,
   hotRejected: { normalizedAnswer: "yaz", count: 14 },
+  brokenVerdicts: 5,
   reasons: ["low_correct_rate", "high_instant_pass", "hot_rejected_answer"],
 };
 
@@ -69,6 +71,15 @@ describe("TriageSection", () => {
     expect(text).toContain("Düşük doğru bilme oranı");
     expect(text).toContain("Yüksek anında pas oranı");
     expect(text).toContain("Sık tekrar eden reddedilen cevap: “yaz” (14 kez)");
+  });
+
+  it("renders the member-verdicts reason like any other", () => {
+    const text = textOf(
+      TriageSection({ rows: [{ ...row, reasons: ["broken_verdicts"] }], thresholds }),
+    );
+
+    expect(text).toContain("Üyelerin “hatalı” hükümleri (konsensüsün altında)");
+    expect(text).not.toContain("Düşük doğru bilme oranı");
   });
 
   it("lists only the reasons that apply", () => {

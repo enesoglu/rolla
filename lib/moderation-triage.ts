@@ -14,6 +14,7 @@ import { questionStats, questions, rejectedAnswers } from "../db/schema";
 import { db } from "./db";
 import { TRIAGE_THRESHOLDS, type TriageThresholds } from "./moderation-thresholds";
 import type { QuestionStatus } from "./moderation-types";
+import { liveVerdictTallies } from "./review-queue";
 import { compareTriageRows, triageReasons, type TriageReason } from "./triage-rules";
 
 export type TriageRow = {
@@ -27,6 +28,8 @@ export type TriageRow = {
   instantPass: number;
   /** The most repeated rejected answer at or above the threshold; null when there is none. */
   hotRejected: { normalizedAnswer: string; count: number } | null;
+  /** Live `broken` verdicts from members; 0 when there is none. */
+  brokenVerdicts: number;
   /** At least one. */
   reasons: TriageReason[];
 };
@@ -56,6 +59,15 @@ export async function getSuspiciousQuestions(
   }
   const hotQuestionIds = [...hottest.keys()];
 
+  // Live member verdicts over the triage threshold — the only candidate arm
+  // that needs no play telemetry at all. Both broken and sound counts come
+  // along: the reason below is "below the consensus", and that is a rule,
+  // not a count.
+  const verdictTallies = await liveVerdictTallies();
+  const brokenQuestionIds = [...verdictTallies.entries()]
+    .filter(([, tally]) => tally.broken >= thresholds.brokenVerdicts)
+    .map(([questionId]) => questionId);
+
   // NULLIF: shown = 0 must never divide, whatever order the conditions run in.
   const correctRate = sql`${questionStats.correct}::float8 / nullif(${questionStats.shown}, 0)`;
   const instantPassRate = sql`${questionStats.instantPass}::float8 / nullif(${questionStats.shown}, 0)`;
@@ -78,6 +90,7 @@ export async function getSuspiciousQuestions(
         notInArray(questions.status, HANDLED_STATUSES),
         or(
           hotQuestionIds.length > 0 ? inArray(questions.id, hotQuestionIds) : undefined,
+          brokenQuestionIds.length > 0 ? inArray(questions.id, brokenQuestionIds) : undefined,
           and(
             gte(questionStats.shown, thresholds.minShown),
             or(
@@ -97,7 +110,14 @@ export async function getSuspiciousQuestions(
     const hotRejected = hottest.get(candidate.questionId) ?? null;
 
     const reasons = triageReasons(
-      { shown, correct, instantPass, topRejectedCount: hotRejected?.count ?? null },
+      {
+        shown,
+        correct,
+        instantPass,
+        topRejectedCount: hotRejected?.count ?? null,
+        brokenVerdicts: verdictTallies.get(candidate.questionId)?.broken ?? 0,
+        soundVerdicts: verdictTallies.get(candidate.questionId)?.sound ?? 0,
+      },
       thresholds,
     );
     if (reasons.length === 0) continue;
@@ -112,6 +132,7 @@ export async function getSuspiciousQuestions(
       correct,
       instantPass,
       hotRejected,
+      brokenVerdicts: verdictTallies.get(candidate.questionId)?.broken ?? 0,
       reasons,
     });
   }

@@ -4,17 +4,19 @@ import "../tests/support/require-local-database";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { questions } from "../db/schema";
+import { questions, questionReviews, users } from "../db/schema";
 import {
   addRejectedAnswer,
   cleanupFixtures,
   createQuestion,
+  createUser,
   setQuestionStats,
   warmPool,
 } from "../tests/support/db-fixtures";
 import { db } from "./db";
 import { TRIAGE_THRESHOLDS, type TriageThresholds } from "./moderation-thresholds";
 import { getSuspiciousQuestions, type TriageRow } from "./moderation-triage";
+import type { Verdict } from "./review-queue";
 
 beforeAll(warmPool);
 afterEach(cleanupFixtures);
@@ -29,7 +31,26 @@ const T: TriageThresholds = {
   lowCorrectRate: 0.5,
   highInstantPassRate: 0.4,
   hotRejectedCount: 3,
+  brokenVerdicts: 2,
 };
+
+/** A verdict row as the review mode leaves it; `live:false` simulates a revert or a revoked member. */
+async function verdictOn(
+  questionId: number,
+  verdict: Verdict,
+  live: "live" | "reverted" | "revoked" = "live",
+) {
+  const userId = await createUser();
+  await db.insert(questionReviews).values({
+    questionId,
+    userId,
+    verdict,
+    ...(live === "reverted" ? { revertedAt: new Date() } : {}),
+  });
+  if (live === "revoked") {
+    await db.update(users).set({ contributionsRevokedAt: new Date() }).where(eq(users.id, userId));
+  }
+}
 
 async function questionWith(
   stats: Parameters<typeof setQuestionStats>[1] | null,
@@ -134,6 +155,84 @@ describe("getSuspiciousQuestions — hot rejected answer", () => {
     await addRejectedAnswer(cold, "bahar", hotRejectedCount - 1);
 
     expect(only(await getSuspiciousQuestions(), [hot, cold]).map((r) => r.questionId)).toEqual([hot]);
+  });
+});
+
+describe("getSuspiciousQuestions — broken verdicts from members", () => {
+  it("lists a question on verdicts alone: no stats row, no rejected answers", async () => {
+    const flagged = await questionWith(null, "z");
+    await verdictOn(flagged, "broken");
+    await verdictOn(flagged, "broken");
+
+    const rows = only(await getSuspiciousQuestions(T), [flagged]);
+
+    expect(rows.map((r) => r.questionId)).toEqual([flagged]);
+    expect(rows[0]).toMatchObject({ reasons: ["broken_verdicts"], brokenVerdicts: 2, shown: 0 });
+  });
+
+  it("leaves out a question one verdict short", async () => {
+    const short = await questionWith(null, "z");
+    await verdictOn(short, "broken");
+
+    expect(only(await getSuspiciousQuestions(T), [short])).toEqual([]);
+  });
+
+  it("counts only live verdicts: reverted rows and revoked members do not flag", async () => {
+    const q = await questionWith(null, "z");
+    await verdictOn(q, "broken");
+    await verdictOn(q, "broken", "reverted");
+    await verdictOn(q, "broken", "revoked");
+
+    expect(only(await getSuspiciousQuestions(T), [q])).toEqual([]);
+  });
+
+  it("never counts a sound or unsure verdict towards the flag", async () => {
+    const q = await questionWith(null, "z");
+    await verdictOn(q, "sound");
+    await verdictOn(q, "unsure");
+    await verdictOn(q, "unsure");
+
+    expect(only(await getSuspiciousQuestions(T), [q])).toEqual([]);
+  });
+
+  it("below the consensus only: 3 broken + 2 sound listed, 3 broken + 1 sound not", async () => {
+    // Öyle bir aktif soru ancak bir yönetici geri getirerek ya da bir sağlam hükmü
+    // geri alarak oluşabilir; kural konsensüsle AYNI olduğundan böyle satır
+    // listenin işi değildir — konsensüs çoktan hükmetmiştir.
+    const unsettled = await questionWith(null, "z");
+    for (let i = 0; i < 3; i++) await verdictOn(unsettled, "broken");
+    for (let i = 0; i < 2; i++) await verdictOn(unsettled, "sound");
+
+    const settled = await questionWith(null, "y");
+    for (let i = 0; i < 3; i++) await verdictOn(settled, "broken");
+    await verdictOn(settled, "sound");
+
+    const rows = only(await getSuspiciousQuestions(T), [unsettled, settled]);
+
+    expect(rows.map((r) => r.questionId)).toEqual([unsettled]);
+    expect(rows[0]).toMatchObject({ reasons: ["broken_verdicts"], brokenVerdicts: 3 });
+  });
+
+  it("leaves out a question already pulled from play, however many verdicts it carries", async () => {
+    const quarantined = await questionWith(null, "z");
+    await verdictOn(quarantined, "broken");
+    await verdictOn(quarantined, "broken");
+    await verdictOn(quarantined, "broken");
+    await db.update(questions).set({ status: "quarantined" }).where(eq(questions.id, quarantined));
+
+    expect(only(await getSuspiciousQuestions(T), [quarantined])).toEqual([]);
+  });
+
+  it("uses the shared constants by default", async () => {
+    const { brokenVerdicts } = TRIAGE_THRESHOLDS;
+    const flagged = await questionWith(null, "z");
+    for (let i = 0; i < brokenVerdicts; i++) await verdictOn(flagged, "broken");
+    const short = await questionWith(null, "y");
+    for (let i = 0; i < brokenVerdicts - 1; i++) await verdictOn(short, "broken");
+
+    const rows = only(await getSuspiciousQuestions(), [flagged, short]);
+
+    expect(rows.map((r) => r.questionId)).toEqual([flagged]);
   });
 });
 
