@@ -27,11 +27,13 @@ export default async function ModerasyonPage({
   ]);
 
   return (
-    <main className="mx-auto flex max-w-text flex-col gap-lg p-lg">
+    <main className="mx-auto flex w-full max-w-5xl flex-col items-start gap-lg px-md py-lg sm:p-lg">
       {ModerationNav({ active: "reports", isAdmin: gate.role === "admin" })}
-      <h1 className="text-2xl font-bold">Moderasyon</h1>
-      <QueueSection groups={groups} activeType={type} />
-      <TriageSection rows={suspicious} thresholds={TRIAGE_THRESHOLDS} />
+      <h1 className="text-3xl leading-tight">Moderasyon</h1>
+      <div className="grid w-full grid-cols-1 gap-xl lg:grid-cols-2">
+        <QueueSection groups={groups} activeType={type} />
+        <TriageSection rows={suspicious} thresholds={TRIAGE_THRESHOLDS} />
+      </div>
     </main>
   );
 }

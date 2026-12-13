@@ -148,12 +148,12 @@ describe("/moderasyon — suspicious questions, at the production thresholds", (
     expect(await suspiciousText()).not.toContain(suspicious.clue);
   });
 
-  it("shows how often a listed question was shown, so a small sample can be weighed", async () => {
+  it("quotes how often a listed question was shown, so a small sample can be weighed", async () => {
     const listed = await question({ shown: minShown + 3, correct: 0 });
 
     const text = await suspiciousText();
 
     expect(text).toContain(listed.clue);
-    expect(text).toContain(`Gösterilme: ${minShown + 3}`);
+    expect(text).toContain(`${minShown + 3} oyunda 0 doğru`);
   });
 });

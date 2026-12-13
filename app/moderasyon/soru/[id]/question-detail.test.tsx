@@ -98,16 +98,11 @@ describe("QuestionDetailView", () => {
 
   it("shows every telemetry counter", () => {
     const tree = QuestionDetailView({ detail });
-    const counters = findAll(tree, (el) => el.type === "div" && findAll(el, (c) => c.type === "dt").length === 1)
-      .map((el) => [textOf(findAll(el, (c) => c.type === "dt")[0]), textOf(findAll(el, (c) => c.type === "dd")[0])]);
+    const heads = findAll(tree, (el) => el.type === "th").map((el) => textOf(el));
+    const values = findAll(tree, (el) => el.type === "td").map((el) => textOf(el));
 
-    expect(counters).toEqual([
-      ["Gösterilme", "40"],
-      ["Doğru", "25"],
-      ["Yanlış", "9"],
-      ["Pas", "6"],
-      ["Anında pas", "3"],
-    ]);
+    expect(heads).toEqual(["Gösterilme", "Doğru", "Yanlış", "Pas", "Anında pas"]);
+    expect(values).toEqual(["40", "25", "9", "6", "3"]);
   });
 
   it("shows the most repeated wrong answers with their counts, and the normalized form when it differs", () => {
@@ -124,10 +119,13 @@ describe("QuestionDetailView", () => {
   it("shows every report with its status, and the report counts by status", () => {
     const text = textOf(QuestionDetailView({ detail }));
 
-    expect(text).toContain("Benim cevabım da geçerli · Bekliyor");
-    expect(text).toContain("Bozuk ya da anlaşılmaz ipucu · Uygulandı");
+    expect(text).toContain("Benim cevabım da geçerliBekliyor");
+    expect(text).toContain("Bozuk ya da anlaşılmaz ipucuUygulandı");
     expect(text).toContain("unclear");
-    expect(text).toContain("Bekliyor 1 · Uygulandı 1 · Reddedildi 0 · Geri alındı 0");
+    for (const count of ["Bekliyor 1", "Uygulandı 1", "Reddedildi 0", "Geri alındı 0"]) {
+      expect(text).toContain(count);
+    }
+    expect(text).not.toContain("·");
     expect(text).toContain("Sonuçlandı:");
   });
 
@@ -145,7 +143,7 @@ describe("QuestionDetailView", () => {
     const text = textOf(QuestionDetailView({ detail }));
 
     expect(text).toContain("Otomatik");
-    expect(text).toContain("Cevap eklendi · geri alındı");
+    expect(text).toContain("Cevap eklendigeri alındı");
     expect(text).toContain("typed by three players");
   });
 
@@ -173,6 +171,39 @@ describe("QuestionDetailView", () => {
     const [actions] = findAll(QuestionDetailView({ detail }), (el) => el.type === ReportActions);
 
     expect(actions.props.question).toEqual({ letter: "i", clue: "Soğuk mevsim" });
+  });
+
+  it("lets long accepted and rejected answers shrink and wrap", () => {
+    const long = "b".repeat(100);
+    const tree = QuestionDetailView({
+      detail: {
+        ...detail,
+        answers: [{ id: 3, answerText: long, isCanonical: false, origin: "seed" }],
+        topRejected: [{ normalizedAnswer: long, displayText: long, count: 7 }],
+      },
+    });
+
+    const strongs = findAll(tree, (el) => el.type === "strong" && textOf(el) === long);
+
+    expect(strongs).toHaveLength(2);
+    for (const strong of strongs) {
+      const classes = String(strong.props.className).split(/\s+/);
+      expect(classes).toEqual(expect.arrayContaining(["min-w-0", "max-w-full", "[overflow-wrap:anywhere]"]));
+      // break-words (overflow-wrap: break-word) would override it and keep the long word unbreakable.
+      expect(classes).not.toContain("break-words");
+    }
+  });
+
+  it("makes the clue the page heading, above the section headings", () => {
+    const tree = QuestionDetailView({ detail });
+
+    const h1 = findAll(tree, (el) => el.type === "h1");
+    expect(h1.map((el) => textOf(el))).toEqual(["Soğuk mevsim"]);
+    expect(findAll(tree, (el) => el.type === "h2").length).toBeGreaterThan(0);
+  });
+
+  it("shows the reporter's trust with a decimal comma", () => {
+    expect(textOf(QuestionDetailView({ detail }))).toContain("Şikâyetçi güveni: 0,75");
   });
 
   it("links back to the queue", () => {

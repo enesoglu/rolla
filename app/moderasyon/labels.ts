@@ -43,12 +43,77 @@ export const REVISION_TYPE_LABELS: Record<RevisionType, string> = {
   status_changed: "Durum değişti",
 };
 
-export const TRIAGE_REASON_LABELS: Record<TriageReason, string> = {
-  low_correct_rate: "Düşük doğru bilme oranı",
-  high_instant_pass: "Yüksek anında pas oranı (tanım anlaşılmıyor olabilir)",
-  hot_rejected_answer: "Sık tekrar eden reddedilen cevap",
-  broken_verdicts: "Üyelerin “hatalı” hükümleri (konsensüsün altında)",
+/** The part of a triage row each reason's sentence quotes its numbers from. */
+export type TriageReasonFacts = {
+  shown: number;
+  correct: number;
+  instantPass: number;
+  hotRejected: { normalizedAnswer: string; count: number } | null;
+  brokenVerdicts: number;
 };
+
+/** One plain sentence per reason, with the numbers that put the question on the list. */
+export function describeTriageReason(
+  reason: TriageReason,
+  facts: TriageReasonFacts,
+): string {
+  switch (reason) {
+    case "low_correct_rate":
+      return `${facts.shown} oyunda ${facts.correct} doğru`;
+    case "high_instant_pass":
+      return `${facts.shown} oyunda ${facts.instantPass} anında pas`;
+    case "hot_rejected_answer":
+      return facts.hotRejected
+        ? `“${facts.hotRejected.normalizedAnswer}” cevabı ${facts.hotRejected.count} kez reddedildi`
+        : "Bir cevap sık sık reddedildi";
+    case "broken_verdicts":
+      return `${facts.brokenVerdicts} üye “hatalı” dedi`;
+  }
+}
+
+/** Short wording of a report type, for the one-line summary of a question's reports. */
+export const REPORT_TYPE_SHORT_LABELS: Record<ReportType, string> = {
+  wrong_answer: "cevap tanımla uyuşmuyor",
+  bad_clue: "ipucu bozuk",
+  alt_answer_valid: "başka cevap geçerli",
+  inappropriate: "uygunsuz içerik",
+};
+
+type SummarizedReport = { type: ReportType; userTypedAnswer: string | null };
+
+/**
+ * What the players reported about one question, in a few short sentences:
+ * "3 oyuncu “kütüphane” yazdı" for a valid-answer report that carries the typed
+ * answer (spellings that differ only in case count as one), "2 bildirim: ipucu
+ * bozuk" for every other report, grouped by type.
+ */
+export function summarizeReports(
+  reports: readonly SummarizedReport[],
+): string[] {
+  const typed = new Map<string, { text: string; count: number }>();
+  const byType = new Map<ReportType, number>();
+
+  for (const report of reports) {
+    const text = report.userTypedAnswer?.trim() ?? "";
+    if (report.type === "alt_answer_valid" && text !== "") {
+      const key = text.toLocaleLowerCase("tr-TR");
+      const entry = typed.get(key) ?? { text, count: 0 };
+      entry.count += 1;
+      typed.set(key, entry);
+    } else {
+      byType.set(report.type, (byType.get(report.type) ?? 0) + 1);
+    }
+  }
+
+  return [
+    ...[...typed.values()].map(
+      ({ text, count }) => `${count} oyuncu “${text}” yazdı`,
+    ),
+    ...[...byType].map(
+      ([type, count]) => `${count} bildirim: ${REPORT_TYPE_SHORT_LABELS[type]}`,
+    ),
+  ];
+}
 
 /** A whole-number percentage, "—" when there is nothing to divide by. */
 export function formatPercent(part: number, whole: number): string {

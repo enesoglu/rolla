@@ -2,45 +2,31 @@ import Link from "next/link";
 
 import type { TriageThresholds } from "../../lib/moderation-thresholds";
 import type { TriageRow } from "../../lib/moderation-triage";
-import { TOUCH_TARGET_CLASS } from "../play/touch-target";
-import { formatLetter, formatPercent, TRIAGE_REASON_LABELS } from "./labels";
+import { describeTriageReason } from "./labels";
+import { QuestionRow, ROW_LINK_CLASS } from "./question-row";
 
 function renderRow(row: TriageRow) {
-  return (
-    <li
-      key={row.questionId}
-      className="flex flex-col gap-xs rounded-md border border-border bg-surface p-md text-sm"
-    >
-      <header className="flex items-baseline gap-sm">
-        <strong className="text-xl">{formatLetter(row.letter)}</strong>
-        <span>{row.clue}</span>
-      </header>
-
-      <p>
-        Gösterilme: <strong>{row.shown}</strong> · Zorluk: {row.difficulty} · Doğru: {row.correct} (
-        {formatPercent(row.correct, row.shown)}) · Anında pas: {row.instantPass} (
-        {formatPercent(row.instantPass, row.shown)})
-      </p>
-
-      <ul className="flex flex-col gap-xs">
+  return QuestionRow({
+    questionId: row.questionId,
+    letter: row.letter,
+    clue: row.clue,
+    children: (
+      <>
         {row.reasons.map((reason) => (
-          <li key={reason} className="text-danger">
-            {TRIAGE_REASON_LABELS[reason]}
-            {reason === "hot_rejected_answer" && row.hotRejected
-              ? `: “${row.hotRejected.normalizedAnswer}” (${row.hotRejected.count} kez)`
-              : ""}
-          </li>
+          <p key={reason} className="text-sm break-words text-danger">
+            {describeTriageReason(reason, row)}
+          </p>
         ))}
-      </ul>
 
-      <Link
-        href={`/moderasyon/soru/${row.questionId}`}
-        className={`${TOUCH_TARGET_CLASS} inline-flex items-center text-sm underline`}
-      >
-        Soruyu incele
-      </Link>
-    </li>
-  );
+        <Link
+          href={`/moderasyon/soru/${row.questionId}`}
+          className={ROW_LINK_CLASS}
+        >
+          İncele
+        </Link>
+      </>
+    ),
+  });
 }
 
 const percent = (rate: number) => `%${Math.round(rate * 100)}`;
@@ -58,24 +44,28 @@ export function TriageSection({
   thresholds: Readonly<TriageThresholds>;
 }) {
   return (
-    <section aria-labelledby="triage-heading" className="flex flex-col gap-md">
-      <h2 id="triage-heading" className="text-xl font-bold">
+    <section
+      aria-labelledby="triage-heading"
+      className="flex min-w-0 flex-col gap-md"
+    >
+      <h2 id="triage-heading" className="text-2xl">
         Şüpheli sorular
       </h2>
-
-      <p className="text-sm text-muted">
-        Şikâyet olmasa da bakmaya değer sorular: en az {thresholds.minShown} kez gösterilip doğru
-        bilme oranı {percent(thresholds.lowCorrectRate)} altında kalanlar, anında pas oranı{" "}
-        {percent(thresholds.highInstantPassRate)} ve üzeri olanlar, ya da bir reddedilen cevabı{" "}
-        {thresholds.hotRejectedCount} veya daha çok kez yazılanlar. Küçük örneklemler gürültülüdür:
-        gösterilme sayısı yüksek satırlar üstte.
-      </p>
 
       {rows.length === 0 ? (
         <p className="text-sm text-muted">Şu an şüpheli soru yok.</p>
       ) : (
-        <ul className="flex flex-col gap-sm">{rows.map(renderRow)}</ul>
+        <ul className="flex flex-col">{rows.map(renderRow)}</ul>
       )}
+
+      <p className="border-t border-border pt-md text-sm text-muted">
+        En az {thresholds.minShown} kez gösterilen sorularda doğru oranı{" "}
+        {percent(thresholds.lowCorrectRate)} altındaysa ya da anında pas oranı{" "}
+        {percent(thresholds.highInstantPassRate)} ve üzeriyse listelenir. Bir
+        reddedilen cevap {thresholds.hotRejectedCount} veya daha çok kez
+        yazıldıysa ya da /kontrol’de en az {thresholds.brokenVerdicts} üye
+        “hatalı” dediyse, tek başına yeter.
+      </p>
     </section>
   );
 }

@@ -33,22 +33,33 @@ const group: QueueGroup = {
 
 describe("QueueSection", () => {
   it("shows the letter (Turkish uppercase), clue and canonical answer of each question", () => {
-    const text = textOf(QueueSection({ groups: [group] }));
+    const tree = QueueSection({ groups: [group] });
+    const text = textOf(tree);
 
-    expect(text).toContain("İ");
+    const plates = findAll(tree, (el) => el.props["data-state"] === "idle", { expand: true });
+    expect(plates.map((el) => textOf(el))).toEqual(["İ"]);
+    expect(findAll(tree, (el) => el.props.className === "sr-only").map((el) => textOf(el))).toEqual([
+      "İ harfi",
+    ]);
     expect(text).toContain("Soğuk mevsim");
     expect(text).toContain("ilkbahar");
   });
 
-  it("shows each report's type, note, typed answer and reporter weight", () => {
+  it("heads the list with the number of waiting questions", () => {
+    expect(textOf(QueueSection({ groups: [group] }))).toContain("1 soru bekliyor");
+    expect(textOf(QueueSection({ groups: [group, { ...group, questionId: 6 }] }))).toContain(
+      "2 soru bekliyor",
+    );
+  });
+
+  it("sums up what players reported in short sentences, and leaves notes to the question page", () => {
     const text = textOf(QueueSection({ groups: [group] }));
 
-    expect(text).toContain("Bozuk ya da anlaşılmaz ipucu");
-    expect(text).toContain("the clue is confusing");
-    expect(text).toContain("Benim cevabım da geçerli");
-    expect(text).toContain("bahar");
-    expect(text).toContain("0.50");
-    expect(text).toContain("0.75");
+    expect(text).toContain("1 oyuncu “bahar” yazdı");
+    expect(text).toContain("1 bildirim: ipucu bozuk");
+    expect(text).not.toContain("the clue is confusing");
+    expect(text).not.toContain("0.50");
+    expect(text).not.toContain("0,50");
   });
 
   it("links each question to its detail screen", () => {
@@ -56,22 +67,14 @@ describe("QueueSection", () => {
 
     const detailLinks = findAll(tree, (el) => el.props.href === "/moderasyon/soru/5");
     expect(detailLinks).toHaveLength(1);
-    expect(textOf(detailLinks[0])).toBe("Soruyu incele");
+    expect(textOf(detailLinks[0])).toBe("İncele");
   });
 
-  it("has no resolve actions in the queue, and nothing stray after each report", () => {
-    const tree = QueueSection({ groups: [group] });
+  it("has no resolve actions in the queue and one row per question", () => {
+    const tree = QueueSection({ groups: [group, { ...group, questionId: 6 }] });
 
     expect(findAll(tree, (el) => el.type === "button")).toEqual([]);
-
-    // A report's `actions` slot stays empty here. `.map(renderReportItem)` would put the array
-    // index in it, and React would print a stray 0 or 1 under each report.
-    const items = findAll(tree, (el) => el.type === "li");
-    expect(items).toHaveLength(group.reports.length);
-    for (const item of items) {
-      const children = item.props.children as unknown[];
-      expect(children[children.length - 1]).toBeUndefined();
-    }
+    expect(findAll(tree, (el) => el.type === "li")).toHaveLength(2);
   });
 
   it("says so when there is nothing to review", () => {

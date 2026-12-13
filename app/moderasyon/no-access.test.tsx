@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { byTag, findAll, textOf } from "../../tests/support/element-tree";
+import { Wordmark } from "../wordmark";
 import { ADMIN_ONLY_TEXT, NoAccess } from "./no-access";
 
 describe("NoAccess", () => {
@@ -29,5 +30,11 @@ describe("NoAccess", () => {
     expect(textOf(tree)).not.toContain("moderatörlere ve yöneticilere açık");
     const links = findAll(tree, (el) => el.props.href === "/moderasyon");
     expect(links).toHaveLength(1);
+  });
+
+  it("looks like the sign-in page: the wordmark above the heading", () => {
+    for (const tree of [NoAccess(), NoAccess({ adminOnly: true })]) {
+      expect(findAll(tree, (el) => el.type === Wordmark)).toHaveLength(1);
+    }
   });
 });

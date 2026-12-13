@@ -3,34 +3,35 @@ import Link from "next/link";
 import { REPORT_TYPES, type ReportType } from "../../lib/moderation-types";
 import type { QueueGroup } from "../../lib/queue-grouping";
 import { TOUCH_TARGET_CLASS } from "../play/touch-target";
-import { formatLetter, REPORT_TYPE_LABELS } from "./labels";
-import { renderReportItem } from "./report-item";
+import { REPORT_TYPE_LABELS, summarizeReports } from "./labels";
+import { QuestionRow, ROW_LINK_CLASS } from "./question-row";
 
 function renderGroup(group: QueueGroup) {
-  return (
-    <article
-      key={group.questionId}
-      className="flex flex-col gap-sm rounded-md border border-border bg-surface p-md"
-    >
-      <header className="flex items-baseline gap-sm">
-        <strong className="text-xl">{formatLetter(group.letter)}</strong>
-        <span>{group.clue}</span>
-      </header>
+  return QuestionRow({
+    questionId: group.questionId,
+    letter: group.letter,
+    clue: group.clue,
+    children: (
+      <>
+        <p className="text-sm break-words">
+          Cevap: <strong>{group.canonicalAnswer ?? "—"}</strong>
+        </p>
 
-      <p className="text-sm">
-        Kanonik cevap: <strong>{group.canonicalAnswer ?? "—"}</strong>
-      </p>
+        {summarizeReports(group.reports).map((sentence) => (
+          <p key={sentence} className="text-sm break-words text-muted">
+            {sentence}
+          </p>
+        ))}
 
-      <ul className="flex flex-col gap-xs">{group.reports.map((report) => renderReportItem(report))}</ul>
-
-      <Link
-        href={`/moderasyon/soru/${group.questionId}`}
-        className={`${TOUCH_TARGET_CLASS} inline-flex items-center text-sm underline`}
-      >
-        Soruyu incele
-      </Link>
-    </article>
-  );
+        <Link
+          href={`/moderasyon/soru/${group.questionId}`}
+          className={ROW_LINK_CLASS}
+        >
+          İncele
+        </Link>
+      </>
+    ),
+  });
 }
 
 /** One link per report type plus "all"; the active one is marked. */
@@ -45,7 +46,10 @@ function renderFilter(activeType: ReportType | null) {
   ];
 
   return (
-    <nav aria-label="Şikâyet türüne göre filtrele" className="flex flex-wrap gap-sm">
+    <nav
+      aria-label="Şikâyet türüne göre filtrele"
+      className="flex flex-wrap gap-sm"
+    >
       {items.map((item) => {
         const active = item.type === activeType;
         return (
@@ -53,8 +57,10 @@ function renderFilter(activeType: ReportType | null) {
             key={item.type ?? "all"}
             href={item.href}
             aria-current={active ? "page" : undefined}
-            className={`${TOUCH_TARGET_CLASS} inline-flex items-center rounded-md border px-md text-sm ${
-              active ? "border-accent bg-accent text-accent-foreground" : "border-border"
+            className={`${TOUCH_TARGET_CLASS} inline-flex items-center rounded-plate border px-md py-xs text-sm ${
+              active
+                ? "border-cobalt bg-cobalt font-bold text-enamel"
+                : "border-border font-semibold text-accent"
             }`}
           >
             {item.label}
@@ -79,19 +85,24 @@ export function QueueSection({
   activeType?: ReportType | null;
 }) {
   return (
-    <section aria-labelledby="queue-heading" className="flex flex-col gap-md">
-      <h2 id="queue-heading" className="text-xl font-bold">
-        Şikâyet kuyruğu
+    <section
+      aria-labelledby="queue-heading"
+      className="flex min-w-0 flex-col gap-md"
+    >
+      <h2 id="queue-heading" className="text-2xl">
+        {groups.length} soru bekliyor
       </h2>
 
       {renderFilter(activeType)}
 
       {groups.length === 0 ? (
         <p className="text-sm text-muted">
-          {activeType ? "Bu türde bekleyen şikâyet yok." : "Bekleyen şikâyet yok."}
+          {activeType
+            ? "Bu türde bekleyen şikâyet yok."
+            : "Bekleyen şikâyet yok."}
         </p>
       ) : (
-        groups.map(renderGroup)
+        <ul className="flex flex-col">{groups.map(renderGroup)}</ul>
       )}
     </section>
   );

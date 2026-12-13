@@ -17,7 +17,12 @@ export type ModerationNavProps = {
  * tree tests without a DOM.
  */
 export function ModerationNav({ active, isAdmin }: ModerationNavProps) {
-  const items: { key: string; label: string; href: string; isCurrent: boolean }[] = [
+  const items: {
+    key: string;
+    label: string;
+    href: string;
+    isCurrent: boolean;
+  }[] = [
     {
       key: "reports",
       label: "Şikâyetler",
@@ -45,17 +50,17 @@ export function ModerationNav({ active, isAdmin }: ModerationNavProps) {
   return (
     <nav
       aria-label="Moderasyon menüsü"
-      className="flex flex-wrap items-center gap-x-lg gap-y-xs"
+      className="flex w-full flex-wrap items-center gap-x-lg gap-y-xs border-b border-border"
     >
       {items.map((item) => (
         <Link
           key={item.key}
           href={item.href}
           aria-current={item.isCurrent ? "page" : undefined}
-          className={`${TOUCH_TARGET_CLASS} inline-flex items-center text-sm font-bold ${
+          className={`${TOUCH_TARGET_CLASS} inline-flex items-center border-b-4 font-bold ${
             item.isCurrent
-              ? "text-foreground underline underline-offset-4"
-              : "text-accent hover:underline"
+              ? "border-accent text-foreground"
+              : "border-transparent text-accent hover:underline"
           }`}
         >
           {item.label}

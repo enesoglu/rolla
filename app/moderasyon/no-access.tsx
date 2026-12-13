@@ -1,12 +1,14 @@
 import Link from "next/link";
 
 import { TOUCH_TARGET_CLASS } from "../play/touch-target";
+import { Wordmark } from "../wordmark";
 
 export const ADMIN_ONLY_TEXT = "Bu sayfa yalnız yöneticilere açık.";
 
 /**
  * Shown to a signed-in user whose role is not enough for the moderation panel.
  * Deliberately static: it must not load or reveal anything about the panel.
+ * It looks like the sign-in page: wordmark, heading, one sentence, one link.
  *
  * `adminOnly` is for a moderator who reached an admin page: the panel itself
  * is theirs, this page is not, so the text says so and the link leads back to
@@ -14,38 +16,26 @@ export const ADMIN_ONLY_TEXT = "Bu sayfa yalnız yöneticilere açık.";
  * keeps pages free of auth interrupts and refuses at the endpoints instead.)
  */
 export function NoAccess({ adminOnly = false }: { adminOnly?: boolean } = {}) {
-  if (adminOnly) {
-    return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-md p-lg text-center">
-        <h1 className="text-2xl font-bold">Yetkiniz yok</h1>
-
-        <p className="max-w-text text-sm">{ADMIN_ONLY_TEXT}</p>
-
-        <Link
-          href="/moderasyon"
-          className={`${TOUCH_TARGET_CLASS} inline-flex items-center text-sm underline`}
-        >
-          Moderasyona dön
-        </Link>
-      </main>
-    );
-  }
+  const body = adminOnly
+    ? ADMIN_ONLY_TEXT
+    : "Moderasyon paneli yalnızca moderatörlere ve yöneticilere açık. Hesabına bu yetkinin verilmesi gerekiyorsa bir yöneticiye başvur.";
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-md p-lg text-center">
-      <h1 className="text-2xl font-bold">Yetkiniz yok</h1>
+    <main className="mx-auto flex min-h-dvh w-full max-w-text flex-col items-start gap-lg px-md py-lg sm:p-lg">
+      <div className="flex w-full flex-col items-start gap-md pt-md sm:pt-xl">
+        <Wordmark />
 
-      <p className="max-w-text text-sm">
-        Moderasyon paneli yalnızca moderatörlere ve yöneticilere açık. Hesabına bu yetkinin
-        verilmesi gerekiyorsa bir yöneticiye başvur.
-      </p>
+        <h2 className="text-3xl leading-tight sm:text-4xl">Yetkiniz yok</h2>
 
-      <Link
-        href="/"
-        className={`${TOUCH_TARGET_CLASS} inline-flex items-center text-sm underline`}
-      >
-        Ana sayfaya dön
-      </Link>
+        <p className="text-base leading-relaxed text-foreground">{body}</p>
+
+        <Link
+          href={adminOnly ? "/moderasyon" : "/"}
+          className={`${TOUCH_TARGET_CLASS} inline-flex items-center font-bold text-accent hover:underline`}
+        >
+          {adminOnly ? "Moderasyona dön" : "Ana sayfaya dön"}
+        </Link>
+      </div>
     </main>
   );
 }

@@ -10,7 +10,8 @@ import {
   REPORT_STATUS_LABELS,
   REPORT_TYPE_LABELS,
   REVISION_TYPE_LABELS,
-  TRIAGE_REASON_LABELS,
+  describeTriageReason,
+  summarizeReports,
 } from "./labels";
 
 describe("formatLetter", () => {
@@ -38,15 +39,56 @@ describe("status and origin labels", () => {
   });
 });
 
-describe("TRIAGE_REASON_LABELS", () => {
-  it("has a label for every triage reason", () => {
-    expect(Object.keys(TRIAGE_REASON_LABELS).sort()).toEqual(
-      ["broken_verdicts", "high_instant_pass", "hot_rejected_answer", "low_correct_rate"],
-    );
+describe("describeTriageReason", () => {
+  const facts = {
+    shown: 42,
+    correct: 3,
+    instantPass: 15,
+    hotRejected: { normalizedAnswer: "yaz", count: 14 },
+    brokenVerdicts: 5,
+  };
+
+  it("gives one plain sentence per reason with its numbers", () => {
+    expect(describeTriageReason("low_correct_rate", facts)).toBe("42 oyunda 3 doğru");
+    expect(describeTriageReason("high_instant_pass", facts)).toBe("42 oyunda 15 anında pas");
+    expect(describeTriageReason("hot_rejected_answer", facts)).toBe("“yaz” cevabı 14 kez reddedildi");
+    expect(describeTriageReason("broken_verdicts", facts)).toBe("5 üye “hatalı” dedi");
   });
 
-  it("says what the verdict reason means, in the panel's own words", () => {
-    expect(TRIAGE_REASON_LABELS.broken_verdicts).toContain("hatalı");
+  it("still says something when the rejected answer is unknown", () => {
+    expect(describeTriageReason("hot_rejected_answer", { ...facts, hotRejected: null })).toContain(
+      "reddedildi",
+    );
+  });
+});
+
+describe("summarizeReports", () => {
+  const report = (type: "wrong_answer" | "bad_clue" | "alt_answer_valid" | "inappropriate", typed: string | null = null) => ({
+    type,
+    userTypedAnswer: typed,
+  });
+
+  it("sums up players who typed the same answer, ignoring case", () => {
+    expect(
+      summarizeReports([
+        report("alt_answer_valid", "kütüphane"),
+        report("alt_answer_valid", "Kütüphane"),
+        report("alt_answer_valid", " kütüphane "),
+      ]),
+    ).toEqual(["3 oyuncu “kütüphane” yazdı"]);
+  });
+
+  it("counts the other reports by type", () => {
+    expect(summarizeReports([report("bad_clue"), report("bad_clue"), report("inappropriate")])).toEqual([
+      "2 bildirim: ipucu bozuk",
+      "1 bildirim: uygunsuz içerik",
+    ]);
+  });
+
+  it("counts a valid-answer report without a typed answer by type", () => {
+    expect(summarizeReports([report("alt_answer_valid")])).toEqual([
+      "1 bildirim: başka cevap geçerli",
+    ]);
   });
 });
 

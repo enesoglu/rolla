@@ -37,7 +37,7 @@ describe("TriageSection", () => {
     const links = findAll(tree, (el) => typeof el.props.href === "string");
 
     expect(links.map((el) => el.props.href)).toEqual(["/moderasyon/soru/4", "/moderasyon/soru/8"]);
-    for (const link of links) expect(textOf(link)).toBe("Soruyu incele");
+    for (const link of links) expect(textOf(link)).toBe("İncele");
   });
 
   it("has no links when there are no rows", () => {
@@ -45,32 +45,23 @@ describe("TriageSection", () => {
   });
 
   it("shows the letter (Turkish uppercase) and the clue", () => {
-    const text = textOf(TriageSection({ rows: [row], thresholds }));
+    const tree = TriageSection({ rows: [row], thresholds });
+    const text = textOf(tree);
 
-    expect(text).toContain("İ");
+    const plates = findAll(tree, (el) => el.props["data-state"] === "idle", { expand: true });
+    expect(plates.map((el) => textOf(el))).toEqual(["İ"]);
+    expect(findAll(tree, (el) => el.props.className === "sr-only").map((el) => textOf(el))).toEqual([
+      "İ harfi",
+    ]);
     expect(text).toContain("Soğuk mevsim");
   });
 
-  it("shows how many times the question was shown and its difficulty, so a small sample can be weighed", () => {
+  it("says why each row is listed, one sentence per reason with its numbers", () => {
     const text = textOf(TriageSection({ rows: [row], thresholds }));
 
-    expect(text).toContain("Gösterilme: 12");
-    expect(text).toContain("Zorluk: 2");
-  });
-
-  it("shows the counters with their percentages", () => {
-    const text = textOf(TriageSection({ rows: [row], thresholds }));
-
-    expect(text).toContain("Doğru: 3 (%25)");
-    expect(text).toContain("Anında pas: 6 (%50)");
-  });
-
-  it("says why each row is listed, naming the hot rejected answer", () => {
-    const text = textOf(TriageSection({ rows: [row], thresholds }));
-
-    expect(text).toContain("Düşük doğru bilme oranı");
-    expect(text).toContain("Yüksek anında pas oranı");
-    expect(text).toContain("Sık tekrar eden reddedilen cevap: “yaz” (14 kez)");
+    expect(text).toContain("12 oyunda 3 doğru");
+    expect(text).toContain("12 oyunda 6 anında pas");
+    expect(text).toContain("“yaz” cevabı 14 kez reddedildi");
   });
 
   it("renders the member-verdicts reason like any other", () => {
@@ -78,8 +69,8 @@ describe("TriageSection", () => {
       TriageSection({ rows: [{ ...row, reasons: ["broken_verdicts"] }], thresholds }),
     );
 
-    expect(text).toContain("Üyelerin “hatalı” hükümleri (konsensüsün altında)");
-    expect(text).not.toContain("Düşük doğru bilme oranı");
+    expect(text).toContain("5 üye “hatalı” dedi");
+    expect(text).not.toContain("12 oyunda 3 doğru");
   });
 
   it("lists only the reasons that apply", () => {
@@ -90,9 +81,9 @@ describe("TriageSection", () => {
       }),
     );
 
-    expect(text).toContain("Düşük doğru bilme oranı");
-    expect(text).not.toContain("Yüksek anında pas oranı");
-    expect(text).not.toContain("Sık tekrar eden");
+    expect(text).toContain("12 oyunda 3 doğru");
+    expect(text).not.toContain("12 oyunda 6 anında pas");
+    expect(text).not.toContain("kez reddedildi");
   });
 
   it("keeps the order it is given, so the most shown stay on top", () => {
@@ -112,19 +103,20 @@ describe("TriageSection", () => {
   it("explains the criteria with the thresholds it was given, not with numbers of its own", () => {
     const text = textOf(TriageSection({ rows: [], thresholds }));
 
-    expect(text).toContain("en az 7 kez");
-    expect(text).toContain("%20 altında");
-    expect(text).toContain("%35 ve üzeri");
+    expect(text).toContain("En az 7 kez gösterilen");
+    expect(text).toContain("%20 altındaysa");
+    expect(text).toContain("%35 ve üzeriyse");
     expect(text).toContain("9 veya daha çok kez");
+  });
+
+  it("names the member verdicts of /kontrol among the reasons, with their threshold", () => {
+    const text = textOf(TriageSection({ rows: [], thresholds }));
+
+    expect(text).toContain("/kontrol");
+    expect(text).toContain("en az 4 üye “hatalı” dediyse");
   });
 
   it("says so when there is nothing suspicious", () => {
     expect(textOf(TriageSection({ rows: [], thresholds }))).toContain("Şu an şüpheli soru yok.");
-  });
-
-  it("shows a dash instead of a percentage for a question with no showings", () => {
-    const text = textOf(TriageSection({ rows: [{ ...row, shown: 0, correct: 0, instantPass: 0 }], thresholds }));
-
-    expect(text).toContain("Doğru: 0 (—)");
   });
 });

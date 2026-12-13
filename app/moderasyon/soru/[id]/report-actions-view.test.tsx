@@ -348,3 +348,23 @@ describe("ReportActionsView with the real flow — nothing is sent until Onayla 
     expect(findAll(render(), buttonLabelled("Onayla"))).toEqual([]);
   });
 });
+
+describe("ReportActionsView — long answers", () => {
+  it("lets the answer buttons shrink and wrap a long unbroken answer", () => {
+    const long = "a".repeat(100);
+    const { tree } = setup({
+      typedAnswer: long,
+      rejectedAnswers: [{ normalizedAnswer: long, displayText: long, count: 3 }],
+    });
+
+    const buttons = findAll(tree, (el) => el.type === "button" && textOf(el).includes(long));
+
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) {
+      const classes = String(button.props.className).split(/\s+/);
+      expect(classes).toEqual(expect.arrayContaining(["min-w-0", "max-w-full", "[overflow-wrap:anywhere]"]));
+      // break-words (overflow-wrap: break-word) would override it and keep the long word unbreakable.
+      expect(classes).not.toContain("break-words");
+    }
+  });
+});

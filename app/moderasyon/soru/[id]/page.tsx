@@ -25,7 +25,7 @@ export default async function QuestionDetailPage({
   if (!detail) notFound();
 
   return (
-    <main className="mx-auto flex max-w-text flex-col gap-lg p-lg">
+    <main className="mx-auto flex w-full max-w-text flex-col items-start gap-lg px-md py-lg sm:p-lg">
       {ModerationNav({ isAdmin: gate.role === "admin" })}
       <QuestionDetailView detail={detail} />
     </main>

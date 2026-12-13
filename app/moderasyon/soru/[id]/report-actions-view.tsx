@@ -1,10 +1,17 @@
 import type { DetailRejectedAnswer } from "../../../../lib/moderation-question";
-import type { ResolveFlow, ResolveFlowState } from "../../../../lib/resolve-flow";
+import type {
+  ResolveFlow,
+  ResolveFlowState,
+} from "../../../../lib/resolve-flow";
 import { TOUCH_TARGET_CLASS } from "../../../play/touch-target";
 import { addAnswerConfirmation, pullConfirmation } from "../../confirmations";
 import { resolveMessage } from "../../resolve-messages";
 
-const BUTTON_CLASS = `${TOUCH_TARGET_CLASS} inline-flex items-center rounded-md border px-md text-sm aria-disabled:opacity-50`;
+/** A typed or rejected answer can be one long word: the button shrinks and wraps it. */
+const ANSWER_BUTTON_WRAP =
+  "min-w-0 max-w-full text-left [overflow-wrap:anywhere]";
+
+const BUTTON_CLASS = `${TOUCH_TARGET_CLASS} inline-flex items-center rounded-plate border px-md py-xs text-sm font-semibold aria-disabled:opacity-50`;
 
 export type ReportActionsViewProps = {
   state: ResolveFlowState;
@@ -40,10 +47,12 @@ export function ReportActionsView({
   const confirming = state.confirming;
 
   return (
-    <div className="flex flex-col gap-sm border-t border-border pt-sm">
+    <div className="flex flex-col gap-sm pt-sm">
       {hasAnswerSource ? (
         <div className="flex flex-col gap-xs">
-          <span className="text-xs text-muted">Cevap olarak ekle ve şikâyeti sonuçlandır:</span>
+          <span className="text-sm text-muted">
+            Cevap olarak ekle ve şikâyeti sonuçlandır:
+          </span>
           <div className="flex flex-wrap gap-sm">
             {typedAnswer !== null ? (
               <button
@@ -57,7 +66,7 @@ export function ReportActionsView({
                     text: typedAnswer.trim(),
                   })
                 }
-                className={`${BUTTON_CLASS} border-success text-success`}
+                className={`${BUTTON_CLASS} ${ANSWER_BUTTON_WRAP} border-success text-success`}
               >
                 “{typedAnswer}” (oyuncunun yazdığı)
               </button>
@@ -71,11 +80,14 @@ export function ReportActionsView({
                 onClick={() =>
                   flow.ask({
                     kind: "add-answer",
-                    source: { source: "rejected", normalizedAnswer: rejected.normalizedAnswer },
+                    source: {
+                      source: "rejected",
+                      normalizedAnswer: rejected.normalizedAnswer,
+                    },
                     text: rejected.displayText,
                   })
                 }
-                className={`${BUTTON_CLASS} border-success text-success`}
+                className={`${BUTTON_CLASS} ${ANSWER_BUTTON_WRAP} border-success text-success`}
               >
                 “{rejected.displayText}” ({rejected.count} kez reddedildi)
               </button>
@@ -97,7 +109,13 @@ export function ReportActionsView({
         <button
           type="button"
           aria-disabled={state.busy}
-          onClick={() => flow.ask({ kind: "pull", target: "quarantined", closeCount: pendingCount })}
+          onClick={() =>
+            flow.ask({
+              kind: "pull",
+              target: "quarantined",
+              closeCount: pendingCount,
+            })
+          }
           className={`${BUTTON_CLASS} border-border`}
         >
           Soruyu karantinaya al
@@ -106,22 +124,29 @@ export function ReportActionsView({
         <button
           type="button"
           aria-disabled={state.busy}
-          onClick={() => flow.ask({ kind: "pull", target: "retired", closeCount: pendingCount })}
+          onClick={() =>
+            flow.ask({
+              kind: "pull",
+              target: "retired",
+              closeCount: pendingCount,
+            })
+          }
           className={`${BUTTON_CLASS} border-border`}
         >
           Soruyu emekli et
         </button>
       </div>
 
-      <p className="text-xs text-muted">
-        Soruyu çekmek, bu sorunun bekleyen {pendingCount} şikâyetinin hepsini sonuçlandırır.
+      <p className="text-sm text-muted">
+        Soruyu çekmek, bu sorunun bekleyen {pendingCount} şikâyetinin hepsini
+        sonuçlandırır.
       </p>
 
       {confirming ? (
         <div
           role="group"
           aria-label="Onay"
-          className="flex flex-col gap-sm rounded-md border border-danger bg-background p-sm text-sm"
+          className="flex flex-col gap-sm border-l-4 border-danger pl-md text-sm"
         >
           {confirming.kind === "pull" ? (
             <p>
@@ -136,7 +161,7 @@ export function ReportActionsView({
             <>
               <p>{addAnswerConfirmation()}</p>
               {/* Whitespace is kept as it will be stored: nothing is collapsed or trimmed for show. */}
-              <code className="whitespace-pre-wrap break-words rounded-sm border border-border bg-surface p-sm text-base">
+              <code className="whitespace-pre-wrap break-words font-sans text-base font-bold">
                 {confirming.text}
               </code>
             </>
@@ -162,7 +187,10 @@ export function ReportActionsView({
       ) : null}
 
       {message ? (
-        <p role="status" className={`text-sm ${message.kind === "error" ? "text-danger" : ""}`}>
+        <p
+          role="status"
+          className={`text-sm ${message.kind === "error" ? "text-danger" : ""}`}
+        >
           {message.text}
         </p>
       ) : null}
