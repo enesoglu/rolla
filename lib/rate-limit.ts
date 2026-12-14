@@ -29,6 +29,10 @@ export const RATE_LIMIT_ACTIONS = [
   "moderation",
   "review",
   "admin-members",
+  "guest-game-start",
+  "guest-answer",
+  "guest-finish",
+  "site-mode",
 ] as const;
 
 export type RateLimitAction = (typeof RATE_LIMIT_ACTIONS)[number];
@@ -55,6 +59,12 @@ export const RATE_LIMITS_PER_MINUTE: Record<RateLimitAction, number> = {
    * yönetici kovasını paylaşır: dakikada 30 istek = 15 tam önizleme+onay.
    */
   "admin-members": 30,
+  /** Guests are counted per client IP, not per user (lib/guest.ts clientIp). */
+  "guest-game-start": 5,
+  "guest-answer": 180,
+  "guest-finish": 20,
+  /** Admin site-mode switch. */
+  "site-mode": 30,
 };
 
 /** Pencere uzunluğu; limitlerin birimi de bu. */

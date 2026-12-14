@@ -124,6 +124,10 @@ describe("limits — tek tablo", () => {
       moderation: 60,
       review: 60,
       "admin-members": 30,
+      "guest-game-start": 5,
+      "guest-answer": 180,
+      "guest-finish": 20,
+      "site-mode": 30,
     });
   });
 
