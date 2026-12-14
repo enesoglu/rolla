@@ -32,6 +32,7 @@ import {
   resolveOutcome,
   type GameAnswerOutcome,
 } from "./answer";
+import { ownsSession } from "./create-game";
 import { db } from "./db";
 
 /**
@@ -52,8 +53,10 @@ import { db } from "./db";
 const ELAPSED_SINCE_PREVIOUS_TOUCH_MS = sql<number>`greatest(0, round(extract(epoch from (now() - coalesce(${gameAnswers.answeredAt}, (select ${gameSessions.startedAt} from ${gameSessions} where ${gameSessions.id} = ${gameAnswers.sessionId})))) * 1000))::int`;
 
 export type RecordAnswerInput = {
-  /** Auth'tan gelen, doğrulanmış kullanıcı. */
-  userId: string;
+  /** Auth'tan gelen, doğrulanmış kullanıcı; misafirde null. */
+  userId: string | null;
+  /** Misafirin anahtar özeti (lib/guest.ts); giriş yapmış oyuncuda yok. */
+  guestKeyHash?: string | null;
   sessionId: number;
   questionId: number;
   /** Ham cevap; boş ya da yalnızca boşluk pas demektir. */
@@ -78,6 +81,7 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
       id: gameAnswers.id,
       outcome: gameAnswers.outcome,
       sessionUserId: gameSessions.userId,
+      sessionGuestKeyHash: gameSessions.guestKeyHash,
     })
     .from(gameAnswers)
     .innerJoin(gameSessions, eq(gameAnswers.sessionId, gameSessions.id))
@@ -88,7 +92,9 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
 
   // Oturum sahipliği: sessionId tahmin edilebilir bir sayı, sahibini
   // doğrulamazsak herkes başkasının oyununa cevap yazabilir.
-  if (current.sessionUserId !== input.userId) return { status: "forbidden" };
+  const owner = { userId: input.userId, guestKeyHash: input.guestKeyHash ?? null };
+  const session = { userId: current.sessionUserId, guestKeyHash: current.sessionGuestKeyHash };
+  if (!ownsSession(owner, session)) return { status: "forbidden" };
 
   let isCorrect = false;
   if (!isPass) {

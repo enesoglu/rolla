@@ -10,6 +10,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 
 import { acceptedAnswers, gameAnswers, gameSessions, questions } from "../db/schema";
 import { ALPHABETS } from "./alphabet";
+import { ownsSession } from "./create-game";
 import { db } from "./db";
 import {
   buildAnswerKey,
@@ -31,13 +32,20 @@ export type FinishGameResult =
   | { status: "forbidden" };
 
 export async function finishGame(input: {
-  userId: string;
+  /** Signed-in user, or null for a guest. */
+  userId: string | null;
+  /** The guest's key hash (lib/guest.ts); absent for signed-in players. */
+  guestKeyHash?: string | null;
   sessionId: number;
 }): Promise<FinishGameResult> {
   const { sessionId } = input;
 
   const [session] = await db
-    .select({ userId: gameSessions.userId, locale: gameSessions.locale })
+    .select({
+      userId: gameSessions.userId,
+      guestKeyHash: gameSessions.guestKeyHash,
+      locale: gameSessions.locale,
+    })
     .from(gameSessions)
     .where(eq(gameSessions.id, sessionId))
     .limit(1);
@@ -46,7 +54,8 @@ export async function finishGame(input: {
 
   // Cevap anahtarını döndüren uç bu — sahiplik doğrulanmazsa biri sıradaki
   // oturum numarasını deneyerek başkasının sorularının cevaplarını okuyabilir.
-  if (session.userId !== input.userId) return { status: "forbidden" };
+  const owner = { userId: input.userId, guestKeyHash: input.guestKeyHash ?? null };
+  if (!ownsSession(owner, session)) return { status: "forbidden" };
 
   const rows = await db
     .select({

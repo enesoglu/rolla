@@ -17,15 +17,40 @@ export type SelectedQuestion = { id: number; letter: string };
 /** Havuzun dili; DB enum'undan gelir, olası değerler şemayla aynı kalır. */
 export type GameLocale = (typeof localeEnum.enumValues)[number];
 
+/**
+ * Who a game belongs to: a signed-in user (`userId`) or a guest
+ * (`guestKeyHash`, SHA-256 of the guest cookie; see lib/guest.ts).
+ */
+export type GameOwner = { userId: string | null; guestKeyHash: string | null };
+
+/**
+ * Session ownership. Session ids are guessable numbers and finishing a game
+ * returns its answer key, so every read or write of a game checks this.
+ * A user owns only their own games; a guest owns only guest games (no user)
+ * with the same key hash.
+ */
+export function ownsSession(
+  owner: GameOwner,
+  session: { userId: string | null; guestKeyHash: string | null },
+): boolean {
+  if (owner.userId !== null) return session.userId === owner.userId;
+  return (
+    owner.guestKeyHash !== null &&
+    session.userId === null &&
+    session.guestKeyHash === owner.guestKeyHash
+  );
+}
+
 export async function createGameSession(
-  userId: string,
+  userId: string | null,
   selected: readonly SelectedQuestion[],
   gameLocale: GameLocale = "tr",
+  guestKeyHash: string | null = null,
 ): Promise<number> {
   return db.transaction(async (tx) => {
     const [gameSession] = await tx
       .insert(gameSessions)
-      .values({ userId, locale: gameLocale })
+      .values({ userId, locale: gameLocale, guestKeyHash: userId === null ? guestKeyHash : null })
       .returning({ id: gameSessions.id });
 
     if (selected.length > 0) {
