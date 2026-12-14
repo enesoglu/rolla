@@ -8,11 +8,6 @@ import { ModerationNav } from "../moderation-nav";
 import { SiteModeForm } from "./site-mode-form";
 import { SiteModeView } from "./site-mode-view";
 
-async function displayNameOf(userId: string): Promise<string | null> {
-  const [row] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId)).limit(1);
-  return row?.name ?? null;
-}
-
 /**
  * Admin-only site-mode page (/moderasyon/site). Not affected by the site mode:
  * an admin can reopen a closed site from here.
@@ -34,4 +29,9 @@ export default async function SiteModePage() {
       />
     </main>
   );
+}
+
+async function displayNameOf(userId: string): Promise<string | null> {
+  const [row] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId)).limit(1);
+  return row?.name ?? null;
 }

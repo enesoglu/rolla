@@ -48,8 +48,9 @@ export default function PrivacyPolicyPage() {
         <h2 className="text-3xl leading-tight sm:text-4xl">Gizlilik politikası</h2>
         <p className="text-muted">Son güncelleme: {UPDATED_TR}</p>
         <p>
-          rolla, davetle oynanan bir Türkçe kelime oyunudur ve kişisel olarak işletilir. Bu sayfa
-          hangi verileri neden tuttuğumuzu anlatır. Sorularınız için: {mail}
+          rolla, bir Türkçe kelime oyunudur ve kişisel olarak işletilir. Giriş yapmadan misafir
+          olarak ya da Google hesabınızla oynayabilirsiniz. Bu sayfa hangi verileri neden
+          tuttuğumuzu anlatır. Sorularınız için: {mail}
         </p>
 
         <Section title="Topladığımız veriler">
@@ -66,8 +67,15 @@ export default function PrivacyPolicyPage() {
                 geçtiğiniz harfler, süreler ve skorlar.
               </>,
               <>
+                <strong>Misafir oyunları:</strong> giriş yapmadan oynadığınızda oyununuz hiçbir
+                hesaba bağlanmadan saklanır. Tarayıcınıza rastgele bir anahtar içeren bir çerez
+                konur; sunucuda bu anahtarın kendisi değil, yalnızca geri çevrilemeyen özeti
+                tutulur. Bu çerez yalnızca oyununuzun size ait olduğunu doğrulamak içindir.
+              </>,
+              <>
                 <strong>Katkılarınız:</strong> hatalı bulduğunuz ipuçları için gönderdiğiniz
-                bildirimler ve notlar, &quot;Sözlük kontrolü&quot; bölümünde verdiğiniz kararlar.
+                bildirimler ve notlar; moderatörler için &quot;Sözlük kontrolü&quot; bölümünde
+                verilen kararlar.
               </>,
               <>
                 <strong>Yanlış cevap istatistiği:</strong> bir soruya verilen yanlış cevaplar
@@ -80,8 +88,8 @@ export default function PrivacyPolicyPage() {
 
         <Section title="Çerezler ve tarayıcı depolaması">
           <p>
-            Yalnızca oturumunuzu açık tutmak ve giriş işlemini güvenli yapmak için zorunlu çerezler
-            kullanılır. Ses ayarınız tarayıcınızın yerel depolamasında tutulur. Reklam, analiz ya
+            Yalnızca oturumunuzu açık tutmak, giriş işlemini güvenli yapmak ve misafir oyununuzu
+            size bağlamak için zorunlu çerezler kullanılır. Ses ayarınız tarayıcınızın yerel depolamasında tutulur. Reklam, analiz ya
             da izleme çerezi yoktur.
           </p>
         </Section>
@@ -89,10 +97,10 @@ export default function PrivacyPolicyPage() {
         <Section title="Verileri nasıl kullanıyoruz">
           <List
             items={[
-              "Giriş yapmanızı sağlamak ve davet listesini uygulamak.",
+              "Google ile giriş yapmanızı sağlamak.",
               "Oyunu oynatmak, cevaplarınızı kontrol etmek ve sonuçlarınızı göstermek.",
               "Hatalı ipuçlarını bulup düzeltmek; bunun için bildirimleriniz ve kararlarınız moderatörler tarafından görülebilir.",
-              "Kötüye kullanımı önlemek (ör. istek sınırları).",
+              "Kötüye kullanımı önlemek: istek sınırları için IP adresiniz kısa süreliğine yalnızca sunucu belleğinde tutulur; veritabanına ya da kayıtlara yazılmaz.",
             ]}
           />
           <p>
@@ -156,8 +164,9 @@ export default function PrivacyPolicyPage() {
         <h2 className="text-3xl leading-tight sm:text-4xl">Privacy policy</h2>
         <p className="text-muted">Last updated: {UPDATED_EN}</p>
         <p>
-          rolla is an invitation-only Turkish word game run by an individual. This page explains
-          what data we keep and why. Questions: {mail}
+          rolla is a Turkish word game run by an individual. You can play as a guest without
+          signing in, or with your Google account. This page explains what data we keep and why.
+          Questions: {mail}
         </p>
 
         <Section title="Data we collect">
@@ -174,8 +183,14 @@ export default function PrivacyPolicyPage() {
                 letters you pass, times and scores.
               </>,
               <>
+                <strong>Guest games:</strong> when you play without signing in, your game is stored
+                without any account. Your browser gets a cookie holding a random key; the server
+                keeps only a one-way hash of it, never the key itself. The cookie only proves the
+                game is yours.
+              </>,
+              <>
                 <strong>Your contributions:</strong> reports and notes you send about clues you
-                think are wrong, and verdicts you give in the clue review section.
+                think are wrong; for moderators, verdicts given in the clue review section.
               </>,
               <>
                 <strong>Wrong-answer statistics:</strong> wrong answers to a clue are counted as
@@ -187,7 +202,8 @@ export default function PrivacyPolicyPage() {
 
         <Section title="Cookies and browser storage">
           <p>
-            We only use cookies that are needed to keep you signed in and to make sign-in secure.
+            We only use cookies that are needed to keep you signed in, to make sign-in secure and
+            to tie a guest game to your browser.
             Your sound setting is kept in your browser&apos;s local storage. There are no
             advertising, analytics or tracking cookies.
           </p>
@@ -196,10 +212,10 @@ export default function PrivacyPolicyPage() {
         <Section title="How we use data">
           <List
             items={[
-              "To sign you in and enforce the invitation list.",
+              "To sign you in with Google.",
               "To run the game, check your answers and show your results.",
               "To find and fix wrong clues; moderators can see your reports and verdicts for this.",
-              "To prevent abuse (for example, request rate limits).",
+              "To prevent abuse: for request rate limits your IP address is held briefly in server memory only; it is never written to the database or to logs.",
             ]}
           />
           <p>

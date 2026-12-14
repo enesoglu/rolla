@@ -12,6 +12,8 @@ services:
       POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=tr-TR --encoding=UTF8 --locale=C.UTF-8"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    # Caps rolla under load so it cannot starve the other sites on the server.
+    mem_limit: 512m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
@@ -35,6 +37,7 @@ services:
       # in the admin panel (the way back in if the panel is unreachable).
       ROLLA_SITE_MODE: ${ROLLA_SITE_MODE:-}
       AUTH_TRUST_HOST: "true"
+    mem_limit: 512m
     # A host reverse proxy terminates TLS and proxies to this port.
     ports:
       - "127.0.0.1:${ROLLA_HOST_PORT:-8080}:3000"

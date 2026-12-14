@@ -101,14 +101,16 @@ describe("moderation route handlers", () => {
         "reports/[id]/pull/route.ts",
         "reports/[id]/reject/route.ts",
         "members/[id]/revoke/route.ts",
+        "site-mode/route.ts",
       ]),
     );
   });
 
   it("each one awaits requireModerator() before anything else", () => {
-    // Üye paneli yalnız yöneticiye açık: orada ilk await requireAdmin() olmalı.
+    // Üye paneli ve site modu yalnız yöneticiye açık: orada ilk await requireAdmin() olmalı.
     const offenders = routes.flatMap((file) => {
-      const check = file.includes("/members/") ? "requireAdmin()" : "requireModerator()";
+      const adminOnly = file.includes("/members/") || file.includes("/site-mode/");
+      const check = adminOnly ? "requireAdmin()" : "requireModerator()";
       const handlers = exportedHandlers(readFileSync(file, "utf-8"));
       if (handlers.size === 0) return [`${file} (no exported handler found)`];
       return [...handlers]
@@ -131,6 +133,7 @@ describe("moderation pages", () => {
         "app/moderasyon/page.tsx",
         "app/moderasyon/soru/[id]/page.tsx",
         "app/moderasyon/uyeler/page.tsx",
+        "app/moderasyon/site/page.tsx",
       ]),
     );
   });
@@ -138,7 +141,9 @@ describe("moderation pages", () => {
   it("each one awaits denyUnlessModerator() before anything else", () => {
     const offenders = pages.filter((file) => {
       const source = readFileSync(file, "utf-8");
-      if (file.includes("/uyeler/")) return !awaitsFirst(source, "denyUnlessAdmin()");
+      if (file.includes("/uyeler/") || file.includes("/moderasyon/site/")) {
+        return !awaitsFirst(source, "denyUnlessAdmin()");
+      }
       // gateModeratorPage() aynı denetimdir; ayrıca rolü de döndürür (yönetici menüsü için).
       return !awaitsFirst(source, "denyUnlessModerator()") && !awaitsFirst(source, "gateModeratorPage()");
     });
