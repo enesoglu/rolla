@@ -79,6 +79,9 @@ export const answerOrigin = pgEnum("answer_origin", [
  * (süre bitti, oyuncu o harfe hiç uğramadı), "passed" en az bir kez pas
  * geçilmiş ama süre bitene kadar cevaplanmamış.
  */
+/** Who may play: guests too, signed-in players only, or nobody but staff. */
+export const siteMode = pgEnum("site_mode", ["open", "login", "closed"]);
+
 export const gameAnswerOutcome = pgEnum("game_answer_outcome", [
   "correct", "wrong", "passed", "unanswered",
 ]);
@@ -270,6 +273,27 @@ export const gameSessions = pgTable("game_sessions", {
   correctCount: integer("correct_count").notNull().default(0),
   wrongCount: integer("wrong_count").notNull().default(0),
   passCount: integer("pass_count").notNull().default(0),
+
+  /**
+   * SHA-256 (hex) of the guest's browser key; set only on guest games
+   * (user_id null). The raw key lives only in the guest's cookie.
+   */
+  guestKeyHash: text("guest_key_hash"),
+}, (t) => ({
+  guestIdx: index("game_sessions_guest_idx").on(t.guestKeyHash).where(sql`${t.guestKeyHash} IS NOT NULL`),
+}));
+
+/**
+ * Site-wide settings. The app uses one row, key 'site'; the key column exists
+ * so tests can work on rows of their own without touching the live one.
+ */
+export const siteSettings = pgTable("site_settings", {
+  key: text("key").primaryKey(),
+  mode: siteMode("mode").notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+  /** null = changed automatically (the guest fuse). */
+  changedBy: text("changed_by").references(() => users.id, { onDelete: "set null" }),
+  reason: text("reason").notNull(),
 });
 
 /**

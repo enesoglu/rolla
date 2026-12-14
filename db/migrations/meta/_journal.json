@@ -50,6 +50,13 @@
       "when": 1797101329358,
       "tag": "0006_conscious_slyde",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797252517046,
+      "tag": "0007_ambiguous_black_bolt",
+      "breakpoints": true
     }
   ]
 }
