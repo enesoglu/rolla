@@ -55,5 +55,33 @@ export function guestCookie(key: string) {
  * set it. Without it (local development) every guest shares one key.
  */
 export function clientIp(request: Request): string {
-  return request.headers.get("x-rolla-client-ip")?.trim() || "unknown";
+  const ip = request.headers.get("x-rolla-client-ip")?.trim();
+  if (!ip) {
+    warnMissingHeaderOnce();
+    return "unknown";
+  }
+  return ip.includes(":") ? ipv6Slash64(ip) : ip;
+}
+
+let warnedMissingHeader = false;
+
+/** In production a missing header means the proxy is misconfigured: every guest would share one bucket. */
+function warnMissingHeaderOnce(): void {
+  if (warnedMissingHeader || process.env.NODE_ENV !== "production") return;
+  warnedMissingHeader = true;
+  console.warn("[guest] x-rolla-client-ip header missing: all guests share one rate-limit bucket. Check the reverse proxy config.");
+}
+
+/**
+ * One IPv6 host usually owns a whole /64, so keying by the full address would
+ * give it 2^64 buckets. The first four groups, expanded, are the key.
+ */
+function ipv6Slash64(ip: string): string {
+  const [head, tail] = ip.split("::");
+  const headGroups = head ? head.split(":") : [];
+  const tailGroups = tail === undefined ? [] : tail ? tail.split(":") : [];
+  const missing = tail === undefined ? 0 : 8 - headGroups.length - tailGroups.length;
+  const groups = [...headGroups, ...Array(Math.max(0, missing)).fill("0"), ...tailGroups];
+  const prefix = groups.slice(0, 4).map((g) => (g.replace(/^0+(?=.)/, "") || "0").toLocaleLowerCase("tr-TR"));
+  return `${prefix.join(":")}::/64`;
 }

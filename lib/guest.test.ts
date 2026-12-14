@@ -64,3 +64,39 @@ describe("clientIp", () => {
     expect(clientIp(withCookie(null))).toBe("unknown");
   });
 });
+
+describe("clientIp — IPv6 is keyed by its /64", () => {
+  const ipOf = (value: string) => clientIp(withCookie(null, { "x-rolla-client-ip": value }));
+
+  it("puts two addresses from one /64 in the same bucket", () => {
+    expect(ipOf("2001:db8:1:2:aaaa::1")).toBe(ipOf("2001:db8:1:2:ffff:ffff:ffff:ffff"));
+    expect(ipOf("2001:db8:1:2::5")).toBe("2001:db8:1:2::/64");
+  });
+
+  it("separates different /64s, including compressed forms", () => {
+    expect(ipOf("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(ipOf("2001:db8:0:1::1")).not.toBe(ipOf("2001:db8::1"));
+    expect(ipOf("::1")).toBe("0:0:0:0::/64");
+  });
+
+  it("leaves IPv4 alone", () => {
+    expect(ipOf("203.0.113.7")).toBe("203.0.113.7");
+  });
+});
+
+describe("clientIp — missing header in production", () => {
+  it("warns once so a broken proxy setup is visible", async () => {
+    const { vi } = await import("vitest");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      clientIp(withCookie(null));
+      clientIp(withCookie(null));
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain("x-rolla-client-ip");
+    } finally {
+      vi.unstubAllEnvs();
+      warn.mockRestore();
+    }
+  });
+});
