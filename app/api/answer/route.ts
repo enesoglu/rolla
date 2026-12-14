@@ -54,6 +54,9 @@ export async function POST(request: Request) {
   if (result.status === "forbidden") {
     return NextResponse.json({ error: "Bu oturum size ait değil" }, { status: 403 });
   }
+  if (result.status === "finished") {
+    return NextResponse.json({ error: "Oyun sona erdi" }, { status: 409 });
+  }
 
   return NextResponse.json({ outcome: result.outcome });
 }

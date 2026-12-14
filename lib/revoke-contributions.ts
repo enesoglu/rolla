@@ -154,10 +154,10 @@ type LiveRevisionRow = {
 };
 
 type PlannedWrite =
-  | { kind: "set_status"; questionId: number; status: QuestionStatus; revisionId: number }
-  | { kind: "set_clue"; questionId: number; clue: string; revisionId: number }
-  | { kind: "set_difficulty"; questionId: number; difficulty: number; revisionId: number }
-  | { kind: "remove_answer"; answerId: number; revisionId: number }
+  | { kind: "set_status"; questionId: number; status: QuestionStatus }
+  | { kind: "set_clue"; questionId: number; clue: string }
+  | { kind: "set_difficulty"; questionId: number; difficulty: number }
+  | { kind: "remove_answer"; answerId: number }
   | {
       kind: "restore_answer";
       questionId: number;
@@ -165,7 +165,6 @@ type PlannedWrite =
       normalizedAnswer: string;
       isCanonical: boolean;
       origin: AnswerOrigin;
-      revisionId: number;
     };
 
 type RevocationPlan = {
@@ -417,7 +416,6 @@ function planRevocation(input: {
             kind: "set_status",
             questionId,
             status: beforeStatus,
-            revisionId: rev.id,
           });
           revertedRevisionIds.push(rev.id);
           changesUndone += 1;
@@ -443,7 +441,6 @@ function planRevocation(input: {
             kind: "set_clue",
             questionId,
             clue: beforeClue,
-            revisionId: rev.id,
           });
           revertedRevisionIds.push(rev.id);
           changesUndone += 1;
@@ -469,7 +466,6 @@ function planRevocation(input: {
             kind: "set_difficulty",
             questionId,
             difficulty: beforeDifficulty,
-            revisionId: rev.id,
           });
           revertedRevisionIds.push(rev.id);
           changesUndone += 1;
@@ -507,7 +503,6 @@ function planRevocation(input: {
           writes.push({
             kind: "remove_answer",
             answerId: match.id,
-            revisionId: rev.id,
           });
           revertedRevisionIds.push(rev.id);
           changesUndone += 1;
@@ -558,7 +553,6 @@ function planRevocation(input: {
             normalizedAnswer: normalized,
             isCanonical: beforeCanonical,
             origin,
-            revisionId: rev.id,
           });
           revertedRevisionIds.push(rev.id);
           changesUndone += 1;

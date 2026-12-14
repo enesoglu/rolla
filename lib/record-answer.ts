@@ -52,6 +52,15 @@ import { db } from "./db";
  */
 const ELAPSED_SINCE_PREVIOUS_TOUCH_MS = sql<number>`greatest(0, round(extract(epoch from (now() - coalesce(${gameAnswers.answeredAt}, (select ${gameSessions.startedAt} from ${gameSessions} where ${gameSessions.id} = ${gameAnswers.sessionId})))) * 1000))::int`;
 
+/**
+ * "Anında pas" eşiği (ms): bir harfe ilk dokunuşta bu süreden kısa sürede pas
+ * geçilirse oyuncu ipucunu hiç okumadı sayılır. `question_stats.instant_pass`
+ * bundan beslenir ve triyajın "yüksek anında pas oranı" kuralı onu okur
+ * (lib/moderation-thresholds.ts). Sezgisel bir eşik: bir cümlelik ipucunu
+ * okuyup düşünmek 2 sn'den uzun sürer.
+ */
+export const INSTANT_PASS_MS = 2_000;
+
 export type RecordAnswerInput = {
   /** Auth'tan gelen, doğrulanmış kullanıcı; misafirde null. */
   userId: string | null;
@@ -68,7 +77,9 @@ export type RecordAnswerInput = {
 export type RecordAnswerResult =
   | { status: "ok"; outcome: GameAnswerOutcome }
   | { status: "not_found" }
-  | { status: "forbidden" };
+  | { status: "forbidden" }
+  /** The session was finished already: its answer key is out, no answer is taken. */
+  | { status: "finished" };
 
 export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnswerResult> {
   const { sessionId, questionId } = input;
@@ -82,6 +93,7 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
       outcome: gameAnswers.outcome,
       sessionUserId: gameSessions.userId,
       sessionGuestKeyHash: gameSessions.guestKeyHash,
+      sessionEndedAt: gameSessions.endedAt,
     })
     .from(gameAnswers)
     .innerJoin(gameSessions, eq(gameAnswers.sessionId, gameSessions.id))
@@ -95,6 +107,12 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
   const owner = { userId: input.userId, guestKeyHash: input.guestKeyHash ?? null };
   const session = { userId: current.sessionUserId, guestKeyHash: current.sessionGuestKeyHash };
   if (!ownsSession(owner, session)) return { status: "forbidden" };
+
+  // Oyun bitti: bitirme cevap anahtarını döndürdü, sonrası yok. Bu kontrol
+  // olmadan bitir → anahtarı oku → cevapla diyen bir istemci her soruyu doğru
+  // saydırır (sayaçlar ve kişisel skor şişer). Sahiplikten SONRA: yabancı hâlâ
+  // 403 görür.
+  if (current.sessionEndedAt !== null) return { status: "finished" };
 
   let isCorrect = false;
   if (!isPass) {
@@ -177,20 +195,6 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
     const shownDelta = claimedFrom === "unanswered" ? 1 : 0;
 
     if (result.outcome === "correct" || result.outcome === "wrong") {
-      const [stats] = await tx
-        .select({
-          correct: questionStats.correct,
-          wrong: questionStats.wrong,
-          avgAnswerMs: questionStats.avgAnswerMs,
-        })
-        .from(questionStats)
-        .where(eq(questionStats.questionId, questionId))
-        .limit(1);
-
-      const priorAnswered = (stats?.correct ?? 0) + (stats?.wrong ?? 0);
-      const priorAvg = stats?.avgAnswerMs ?? elapsedMs;
-      const newAvg = Math.round((priorAvg * priorAnswered + elapsedMs) / (priorAnswered + 1));
-
       await tx
         .insert(questionStats)
         .values({
@@ -206,7 +210,14 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
             shown: sql`${questionStats.shown} + ${shownDelta}`,
             correct: sql`${questionStats.correct} + ${result.outcome === "correct" ? 1 : 0}`,
             wrong: sql`${questionStats.wrong} + ${result.outcome === "wrong" ? 1 : 0}`,
-            avgAnswerMs: newAvg,
+            // Ortalama, satırın KENDİ değerlerinden SQL'de hesaplanır: SET
+            // ifadesi güncelleme öncesi satırı görür ve yazma satır kilidinin
+            // altında bittiği için eşzamanlı iki cevap birbirinin örneklemini
+            // ezemez. JS'te okuyup yazmak (eski hâl) iki işlemin aynı eski
+            // satırı okumasına, ikincinin ortalamayı kendi hesabıyla üstüne
+            // yazmasına açıktı. coalesce: yalnız pas almış satırda ortalama
+            // null'dır ve orada correct + wrong zaten 0'dır.
+            avgAnswerMs: sql`(round((coalesce(${questionStats.avgAnswerMs}, 0) * (${questionStats.correct} + ${questionStats.wrong}) + ${elapsedMs})::numeric / (${questionStats.correct} + ${questionStats.wrong} + 1)))::int`,
             updatedAt: new Date(),
           },
         });
@@ -227,14 +238,19 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
         }
       }
     } else {
+      // Anında pas: harfe ilk dokunuşta eşiğin altında pas geçildiyse ipucu
+      // okunmadı sayılır. İkinci tur pas (refresh yolu) buraya hiç gelmez.
+      const instantPassDelta =
+        claimedFrom === "unanswered" && elapsedMs <= INSTANT_PASS_MS ? 1 : 0;
       await tx
         .insert(questionStats)
-        .values({ questionId, passed: 1, shown: shownDelta })
+        .values({ questionId, passed: 1, shown: shownDelta, instantPass: instantPassDelta })
         .onConflictDoUpdate({
           target: questionStats.questionId,
           set: {
             shown: sql`${questionStats.shown} + ${shownDelta}`,
             passed: sql`${questionStats.passed} + 1`,
+            instantPass: sql`${questionStats.instantPass} + ${instantPassDelta}`,
             updatedAt: new Date(),
           },
         });

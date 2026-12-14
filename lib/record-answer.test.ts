@@ -19,6 +19,7 @@ import {
   WRONG,
 } from "../tests/support/db-fixtures";
 import { db } from "./db";
+import { finishGame } from "./finish-game";
 import { recordAnswer } from "./record-answer";
 
 beforeAll(warmPool);
@@ -482,5 +483,86 @@ describe("recordAnswer — geçen süre tek saatten (veritabanı) gelir", () => 
 
     expect(after.elapsedMs).toBe(before.elapsedMs);
     expect(after.answeredAt!.getTime()).toBe(before.answeredAt!.getTime());
+  });
+});
+
+describe("recordAnswer — ortalama süre eşzamanlı cevaplarda kaybolmaz", () => {
+  it("aynı soruya eşzamanlı iki oturumdan cevap: ortalama iki örneğin ortasıdır", async () => {
+    const first = await createFixture();
+    const secondSessionId = await createSession(first.userId, [
+      { questionId: first.questionId, letter: "z" },
+    ]);
+    const second: Fixture = { ...first, sessionId: secondSessionId };
+
+    // Oturumlar farklı sürelerde başlamış: iki örnek birbirinden açıkça ayrılır.
+    await db
+      .update(gameSessions)
+      .set({ startedAt: sql`now() - interval '8 seconds'` })
+      .where(eq(gameSessions.id, first.sessionId));
+    await db
+      .update(gameSessions)
+      .set({ startedAt: sql`now() - interval '24 seconds'` })
+      .where(eq(gameSessions.id, second.sessionId));
+
+    // Eşzamanlı: ikisi de aynı question_stats satırına yazar. Ortalama
+    // okuma-yazma ile JS'te hesaplanırsa ikincisi birincinin örneğini ezer.
+    await Promise.all([submit(first, WRONG), submit(second, WRONG)]);
+
+    const firstElapsed = (await storedRow(first)).elapsedMs!;
+    const secondElapsed = (await storedRow(second)).elapsedMs!;
+    expect(await avgAnswerMs(first.questionId)).toBe(
+      Math.round((firstElapsed + secondElapsed) / 2),
+    );
+  });
+});
+
+describe("recordAnswer — bitmiş oturum", () => {
+  it("oyun bitince cevap da pas da alınmaz; sayaçlar ve satır değişmez", async () => {
+    const f = await createFixture();
+    await finishGame({ userId: f.userId, sessionId: f.sessionId });
+
+    expect(await submit(f, RIGHT)).toEqual({ status: "finished" });
+    expect(await pass(f)).toEqual({ status: "finished" });
+
+    expect(await counters(f.questionId)).toEqual({
+      shown: 0,
+      correct: 0,
+      wrong: 0,
+      passed: 0,
+      rejectedTotal: 0,
+    });
+    expect((await storedRow(f)).outcome).toBe("unanswered");
+  });
+});
+
+describe("recordAnswer — anında pas sinyali", () => {
+  const instantPass = async (questionId: number) => {
+    const [row] = await db
+      .select({ instantPass: questionStats.instantPass })
+      .from(questionStats)
+      .where(eq(questionStats.questionId, questionId));
+    return row?.instantPass ?? 0;
+  };
+
+  it("hemen pas: instant_pass bir artar; ikinci pas tekrar saymaz", async () => {
+    const f = await createFixture();
+
+    await pass(f);
+    await pass(f);
+
+    expect(await instantPass(f.questionId)).toBe(1);
+  });
+
+  it("ipucunu okuyup geç pas geçmek instant_pass saymaz", async () => {
+    const f = await createFixture();
+    // Oturum DB saatiyle 10 sn önce başlamış: pas "anında" değil.
+    await db
+      .update(gameSessions)
+      .set({ startedAt: sql`now() - interval '10 seconds'` })
+      .where(eq(gameSessions.id, f.sessionId));
+
+    await pass(f);
+
+    expect(await instantPass(f.questionId)).toBe(0);
   });
 });
