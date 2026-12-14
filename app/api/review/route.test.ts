@@ -60,12 +60,12 @@ async function finishedSession(userId: string, questionId: number, letter = "z")
   return sessionId;
 }
 
-/** Kapıdan geçebilen, yani bitmiş oyununda incelecek sorusu olan üye. */
+/** Kapıdan geçebilen moderatör (inceleme moderasyona özel): bitmiş oyununda incelecek sorusu var. */
 async function memberWithQuestion(letter = "z") {
   const userId = await createUser();
   const questionId = await activeQuestion(letter);
   await finishedSession(userId, questionId, letter);
-  authMock.mockResolvedValue({ user: { id: userId, role: "user" } });
+  authMock.mockResolvedValue({ user: { id: userId, role: "moderator" } });
   return { userId, questionId };
 }
 
@@ -195,7 +195,7 @@ describe("POST /api/review — kapılar", () => {
     const userId = await createUser();
     const questionId = await activeQuestion("z");
     await createSession(userId, [{ questionId, letter: "z" }]); // ended_at yok
-    authMock.mockResolvedValue({ user: { id: userId, role: "user" } });
+    authMock.mockResolvedValue({ user: { id: userId, role: "moderator" } });
 
     const response = await post({ questionId, verdict: "broken" });
 
@@ -220,7 +220,7 @@ describe("POST /api/review — kapılar", () => {
     const questionId = await activeQuestion("z");
     await finishedSession(userId, questionId, "z");
     await db.update(questions).set({ status: "quarantined" }).where(eq(questions.id, questionId));
-    authMock.mockResolvedValue({ user: { id: userId, role: "user" } });
+    authMock.mockResolvedValue({ user: { id: userId, role: "moderator" } });
 
     const response = await post({ questionId, verdict: "broken" });
 
@@ -393,7 +393,7 @@ describe("POST /api/review — hüküm", () => {
     );
 
     for (const [index, userId] of members.entries()) {
-      authMock.mockResolvedValue({ user: { id: userId, role: "user" } });
+      authMock.mockResolvedValue({ user: { id: userId, role: "moderator" } });
       const response = await post({ questionId, verdict: "broken" });
       expect(response.status, `üye ${index}`).toBe(200);
     }

@@ -1,20 +1,18 @@
 import { NextResponse } from "next/server";
 
-import { auth } from "../../../auth";
 import { ANSWER_MAX_LENGTH, isAnswerTooLong } from "../../../lib/answer-length";
+import { gatePlayer } from "../../../lib/player-gate";
 import { recordAnswer } from "../../../lib/record-answer";
 import { rateLimiter, rateLimitResponse } from "../../../lib/rate-limit";
 import { parseBodyId, readJsonBody } from "../../../lib/read-json-body";
 
 export async function POST(request: Request) {
-  const authSession = await auth();
-  if (!authSession?.user?.id) {
-    return NextResponse.json({ error: "Giriş gerekli" }, { status: 401 });
-  }
+  const gate = await gatePlayer(request, { allowGuest: true, issueGuestKey: false });
+  if (!gate.ok) return gate.response;
 
-  // Sıra: giriş (401) → limit (429) → gövde (400/413). 429 hiçbir şey
-  // yazmadan döner; limiter'e girişli istek dışında kimse uğramaz.
-  const limit = rateLimiter.check("answer", authSession.user.id);
+  // Sıra: kapı (401/503) → limit (429) → gövde (400/413). 429 hiçbir şey
+  // yazmadan döner. Misafirler IP başına sayılır.
+  const limit = rateLimiter.check(gate.guest ? "guest-answer" : "answer", gate.rateKey);
   if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
 
   const parsed = await readJsonBody(request);
@@ -42,7 +40,8 @@ export async function POST(request: Request) {
   }
 
   const result = await recordAnswer({
-    userId: authSession.user.id,
+    userId: gate.owner.userId,
+    guestKeyHash: gate.owner.guestKeyHash,
     sessionId,
     questionId,
     answer,

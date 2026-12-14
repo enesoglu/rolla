@@ -1,20 +1,18 @@
 import { NextResponse } from "next/server";
 
-import { auth } from "../../../../auth";
 import { finishGame } from "../../../../lib/finish-game";
+import { gatePlayer } from "../../../../lib/player-gate";
 import { rateLimiter, rateLimitResponse } from "../../../../lib/rate-limit";
 import { parseBodyId, readJsonBody } from "../../../../lib/read-json-body";
 
 export async function POST(request: Request) {
-  const authSession = await auth();
-  if (!authSession?.user?.id) {
-    return NextResponse.json({ error: "Giriş gerekli" }, { status: 401 });
-  }
+  const gate = await gatePlayer(request, { allowGuest: true, issueGuestKey: false });
+  if (!gate.ok) return gate.response;
 
-  // Sıra: giriş (401) → limit (429) → gövde (400/413). Süre dolunca otomatik
+  // Sıra: kapı (401/503) → limit (429) → gövde (400/413). Süre dolunca otomatik
   // bitirme denemesi İLK başarısızlıktan sonra susar; tekrar deneme elle kalır
   // (lib/finish-flow.ts). Limit, işte o elle hızlı tekrarları dizginler.
-  const limit = rateLimiter.check("finish", authSession.user.id);
+  const limit = rateLimiter.check(gate.guest ? "guest-finish" : "finish", gate.rateKey);
   if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
 
   const parsed = await readJsonBody(request);
@@ -25,7 +23,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "sessionId zorunlu" }, { status: 400 });
   }
 
-  const outcome = await finishGame({ userId: authSession.user.id, sessionId });
+  const outcome = await finishGame({
+    userId: gate.owner.userId,
+    guestKeyHash: gate.owner.guestKeyHash,
+    sessionId,
+  });
 
   if (outcome.status === "not_found") {
     return NextResponse.json({ error: "oturum bulunamadı" }, { status: 404 });

@@ -1,11 +1,11 @@
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
-import { auth } from "../../../auth";
 import { users } from "../../../db/schema";
 import { db } from "../../../lib/db";
 import { parseBodyId, readJsonBody } from "../../../lib/read-json-body";
 import { rateLimiter, rateLimitResponse } from "../../../lib/rate-limit";
+import { requireModerator } from "../../../lib/require-moderator";
 import {
   canReviewQuestion,
   countJudgedToday,
@@ -37,22 +37,22 @@ async function isContributionsRevoked(userId: string): Promise<boolean> {
 }
 
 export async function GET() {
-  const authSession = await auth();
-  if (!authSession?.user?.id) {
-    return NextResponse.json({ error: "Giriş gerekli" }, { status: 401 });
-  }
+  // Clue review is for moderators and admins only (401 / 403 otherwise).
+  const gate = await requireModerator();
+  if (!gate.ok) return gate.response;
+  const userId = gate.userId;
 
-  // Sıra: giriş (401) → limit (429) → yetki (403). GET'te gövde yoktur.
-  const limit = rateLimiter.check("review", authSession.user.id);
+  // Sıra: rol (401/403) → limit (429) → yetki (403). GET'te gövde yoktur.
+  const limit = rateLimiter.check("review", userId);
   if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
 
-  if (await isContributionsRevoked(authSession.user.id)) {
+  if (await isContributionsRevoked(userId)) {
     return NextResponse.json({ error: REVOKED_MEMBER_MESSAGE }, { status: 403 });
   }
 
   const [question, judgedToday] = await Promise.all([
-    pickReviewQuestion(authSession.user.id),
-    countJudgedToday(authSession.user.id),
+    pickReviewQuestion(userId),
+    countJudgedToday(userId),
   ]);
 
   return NextResponse.json({
@@ -68,14 +68,13 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const authSession = await auth();
-  if (!authSession?.user?.id) {
-    return NextResponse.json({ error: "Giriş gerekli" }, { status: 401 });
-  }
+  const gate = await requireModerator();
+  if (!gate.ok) return gate.response;
+  const userId = gate.userId;
 
-  // Sıra: giriş (401) → limit (429) → gövde (400/413) → kapılar (403).
+  // Sıra: rol (401/403) → limit (429) → gövde (400/413) → kapılar (403).
   // Kuyruğu hükümle sel basmak, kotasını yakmadan mümkün olmamalı.
-  const limit = rateLimiter.check("review", authSession.user.id);
+  const limit = rateLimiter.check("review", userId);
   if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
 
   const parsed = await readJsonBody(request);
@@ -90,7 +89,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (await isContributionsRevoked(authSession.user.id)) {
+  if (await isContributionsRevoked(userId)) {
     return NextResponse.json({ error: REVOKED_MEMBER_MESSAGE }, { status: 403 });
   }
 
@@ -103,7 +102,7 @@ export async function POST(request: Request) {
    * altındadır (aşağıda, recordReview'de): bekleyiş sırasında soru
    * çekilmiş ya da üyenin katkıları geri alınmışsa hiçbir şey yazılmaz.
    */
-  if (!(await canReviewQuestion(authSession.user.id, questionId))) {
+  if (!(await canReviewQuestion(userId, questionId))) {
     return NextResponse.json(
       { error: "Bu soru senin bitmiş bir oyununda yer almadı" },
       { status: 403 },
@@ -111,7 +110,7 @@ export async function POST(request: Request) {
   }
 
   const result = await recordReview({
-    userId: authSession.user.id,
+    userId: userId,
     questionId,
     verdict: body.verdict,
   });

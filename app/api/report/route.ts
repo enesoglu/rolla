@@ -1,9 +1,9 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
-import { auth } from "../../../auth";
 import { gameAnswers, gameSessions, questionReports, users } from "../../../db/schema";
 import { db } from "../../../lib/db";
+import { gateSignedIn } from "../../../lib/player-gate";
 import { parseReportNote } from "../../../lib/report-note";
 import { rateLimiter, rateLimitResponse } from "../../../lib/rate-limit";
 import { parseBodyId, readJsonBody } from "../../../lib/read-json-body";
@@ -30,14 +30,14 @@ function revokedResponse() {
 }
 
 export async function POST(request: Request) {
-  const authSession = await auth();
-  if (!authSession?.user?.id) {
-    return NextResponse.json({ error: "Giriş gerekli" }, { status: 401 });
-  }
+  // Members only, never guests; closed site → 503 (lib/player-gate.ts).
+  const gate = await gateSignedIn();
+  if (!gate.ok) return gate.response;
+  const userId = gate.userId;
 
   // Sıra: giriş (401) → limit (429) → gövde (400/413). Şikâyet kuyruğunu
   // tek başına doldurmak, kotasını yakmadan mümkün olmamalı.
-  const limit = rateLimiter.check("report", authSession.user.id);
+  const limit = rateLimiter.check("report", userId);
   if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
 
   const parsed = await readJsonBody(request);
@@ -69,7 +69,7 @@ export async function POST(request: Request) {
       contributionsRevokedAt: users.contributionsRevokedAt,
     })
     .from(users)
-    .where(eq(users.id, authSession.user.id))
+    .where(eq(users.id, userId))
     .limit(1);
 
   if ((reporter?.contributionsRevokedAt ?? null) !== null) return revokedResponse();
@@ -90,7 +90,7 @@ export async function POST(request: Request) {
       and(
         eq(gameAnswers.sessionId, sessionId),
         eq(gameAnswers.questionId, questionId),
-        eq(gameSessions.userId, authSession.user.id),
+        eq(gameSessions.userId, userId),
       ),
     )
     .limit(1);
@@ -116,7 +116,7 @@ export async function POST(request: Request) {
     const [locked] = await tx
       .select({ contributionsRevokedAt: users.contributionsRevokedAt })
       .from(users)
-      .where(eq(users.id, authSession.user.id))
+      .where(eq(users.id, userId))
       .for("key share");
     if ((locked?.contributionsRevokedAt ?? null) !== null) return null;
 
@@ -124,7 +124,7 @@ export async function POST(request: Request) {
       .insert(questionReports)
       .values({
         questionId,
-        userId: authSession.user.id,
+        userId: userId,
         type: reportKind,
         userTypedAnswer: played.submittedAnswer,
         sessionId,

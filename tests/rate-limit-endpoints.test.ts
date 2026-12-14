@@ -167,7 +167,11 @@ const ENDPOINTS: Endpoint[] = [
   playerEndpoint("answer", "answer", "answer", "http://localhost/api/answer", answerRoute),
   playerEndpoint("finish", "game/finish", "finish", "http://localhost/api/game/finish", finishRoute),
   playerEndpoint("report", "report", "report", "http://localhost/api/report", reportRoute),
-  playerEndpoint("review", "review", "review", "http://localhost/api/review", reviewRoute),
+  {
+    // Clue review is moderator-only: the requester signs in as a moderator.
+    ...playerEndpoint("review", "review", "review", "http://localhost/api/review", reviewRoute),
+    signIn: (userId) => authMock.mockResolvedValue({ user: { id: userId, role: "moderator" } }),
+  },
   ...MODERATION,
   revokeMemberEndpoint,
 ];
@@ -362,7 +366,8 @@ describe("429 veritabanına hiçbir şey yazmaz", () => {
 
   it("review: limit sonrası geçerli hüküm bile yazmaz", async () => {
     const userId = await createUser();
-    asPlayer(userId);
+    // Clue review is moderator-only.
+    authMock.mockResolvedValue({ user: { id: userId, role: "moderator" } });
     // Kapı tamamen açık olsun: yayında soru, bitmiş kendi oturumu.
     const questionId = await createQuestion("z", { status: "active" });
     const sessionId = await createSession(userId, [{ questionId, letter: "z" }]);
