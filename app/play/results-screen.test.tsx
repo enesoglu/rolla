@@ -364,3 +364,24 @@ describe("ResultsScreen — satır altı 'Bildir' formu", () => {
     expect(textOf(doneColumn)).toContain(REPORT_DONE_MESSAGE);
   });
 });
+
+describe("ResultsScreen — guests", () => {
+  it("shows no report buttons and one sign-in link instead", () => {
+    const { tree } = renderResults({ canReport: false });
+    expect(findAll(tree, (el) => typeof el.props["aria-label"] === "string" && String(el.props["aria-label"]).startsWith("Bildir"), { expand: true })).toEqual([]);
+    const signIn = findAll(tree, (el) => el.props.href === "/giris", { expand: true });
+    expect(signIn).toHaveLength(1);
+    expect(textOf(signIn[0])).toBe("Bildirmek için giriş yap");
+  });
+
+  it("says it in English in the English game", () => {
+    const { tree } = renderResults({ canReport: false, locale: "en" });
+    const signIn = findAll(tree, (el) => el.props.href === "/giris", { expand: true });
+    expect(textOf(signIn[0])).toBe("Sign in to report a clue");
+  });
+
+  it("keeps the report buttons for signed-in players", () => {
+    const { tree } = renderResults();
+    expect(findAll(tree, (el) => el.props.href === "/giris", { expand: true })).toEqual([]);
+  });
+});

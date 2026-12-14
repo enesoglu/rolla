@@ -411,7 +411,7 @@ describe("oyun başlatma", () => {
     const dir = __dirname;
     const page = readFileSync(join(dir, "page.tsx"), "utf8");
     expect(page).toContain("const locale = parseLocale(dil);");
-    expect(page).toContain("<PlayClient key={locale} locale={locale} />");
+    expect(page).toContain("<PlayClient key={locale} locale={locale} signedIn={signedIn} />");
     const client = readFileSync(join(dir, "play-client.tsx"), "utf8");
     expect(client).toMatch(/createPlayWiring\(\{\s+locale,/);
     expect(client).toContain("fetchGame: fetchGameFor(locale),");

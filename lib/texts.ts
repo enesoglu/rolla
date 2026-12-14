@@ -73,6 +73,8 @@ export type Texts = {
     unansweredNote: string;
     report: string;
     reportLabel: (letter: string) => string;
+    /** Guests cannot report: the link that takes them to sign-in. */
+    signInToReport: string;
   };
   report: {
     labels: Record<ReportTypeKey, string>;
@@ -134,6 +136,7 @@ const tr: Texts = {
     unansweredNote: "Cevapsız",
     report: "Bildir",
     reportLabel: (letter) => `Bildir: ${letter}`,
+    signInToReport: "Bildirmek için giriş yap",
   },
   report: {
     labels: {
@@ -209,6 +212,7 @@ const en: Texts = {
     unansweredNote: "Unanswered",
     report: "Report",
     reportLabel: (letter) => `Report: ${letter}`,
+    signInToReport: "Sign in to report a clue",
   },
   report: {
     labels: {

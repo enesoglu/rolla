@@ -16,6 +16,8 @@ export type HomeScreenProps =
     }
   | {
       signedIn: false;
+      /** Site mode is open: guests may play without signing in. */
+      guestCanPlay: boolean;
     };
 
 /**
@@ -32,9 +34,10 @@ export function homeScreenPropsForSession(
   session: SessionLike,
   signOutAction: () => Promise<void>,
   englishReady = false,
+  guestCanPlay = false,
 ): HomeScreenProps {
   if (!session?.user) {
-    return { signedIn: false };
+    return { signedIn: false, guestCanPlay };
   }
   return {
     signedIn: true,
@@ -78,18 +81,40 @@ export function HomeScreen(props: HomeScreenProps) {
                 </Link>
               ) : null}
             </div>
-            {/* Oynadığı soruları denetleme kapısı: her giriş yapmış üyede. */}
-            <Link
-              href="/kontrol"
-              className={`inline-flex items-center font-bold text-accent hover:underline ${TOUCH_TARGET_CLASS}`}
-            >
-              Soruları kontrol et
-            </Link>
+            {/* Sözlük kontrolü moderasyona özel. */}
+            {props.canModerate ? (
+              <Link
+                href="/kontrol"
+                className={`inline-flex items-center font-bold text-accent hover:underline ${TOUCH_TARGET_CLASS}`}
+              >
+                Soruları kontrol et
+              </Link>
+            ) : null}
+          </>
+        ) : props.guestCanPlay ? (
+          <>
+            <p className="text-base leading-relaxed text-foreground">
+              Her harf için bir tanım. Bildiğini yaz, bilmediğini pas geç, süre bitmeden geri dön.
+            </p>
+            <div className="flex flex-wrap items-center gap-md pt-xs">
+              <Link
+                href="/play"
+                className={`inline-flex items-center justify-center rounded-plate border border-border bg-cobalt px-lg py-sm font-semibold text-enamel ${TOUCH_TARGET_CLASS}`}
+              >
+                Oyna
+              </Link>
+              <Link
+                href="/giris"
+                className={`inline-flex items-center font-bold text-accent hover:underline ${TOUCH_TARGET_CLASS}`}
+              >
+                Google ile giriş yap
+              </Link>
+            </div>
           </>
         ) : (
           <>
             <p className="text-base leading-relaxed text-foreground">
-              rolla şimdilik davetlilere açık. Davet edilen hesabınla giriş yap.
+              Oynamak için Google hesabınla giriş yap.
             </p>
             <div className="flex flex-wrap items-center gap-md pt-xs">
               <Link

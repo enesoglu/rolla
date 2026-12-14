@@ -106,6 +106,8 @@ export type ResultsScreenProps = {
   reportRefs?: ReportRowRefs;
   /** Oyunun dili; verilmezse Türkçe. */
   locale?: Locale;
+  /** False for guests: no report buttons, one sign-in link instead. */
+  canReport?: boolean;
 };
 
 /**
@@ -126,6 +128,7 @@ export function ResultsScreen({
   reportHandlers = NOOP_REPORT_HANDLERS,
   reportRefs = NOOP_REPORT_ROW_REFS,
   locale = DEFAULT_LOCALE,
+  canReport = true,
 }: ResultsScreenProps) {
   const t = TEXTS[locale].results;
   function handlePlayAgain() {
@@ -177,9 +180,19 @@ export function ResultsScreen({
             reportHandlers,
             reportRefs,
             locale,
+            canReport,
           ),
         )}
       </ul>
+
+      {canReport ? null : (
+        <Link
+          href="/giris"
+          className={`inline-flex items-center text-sm font-bold text-accent hover:underline ${TOUCH_TARGET_CLASS}`}
+        >
+          {t.signInToReport}
+        </Link>
+      )}
     </main>
   );
 }
@@ -190,6 +203,7 @@ function renderResultRow(
   handlers: ReportHandlers,
   refs: ReportRowRefs,
   locale: Locale,
+  canReport: boolean,
 ) {
   const t = TEXTS[locale].results;
   const note = rowOutcomeNote(item, locale);
@@ -240,7 +254,7 @@ function renderResultRow(
           ) : null}
         </div>
 
-        {!rowReport.open && !rowReport.done ? (
+        {canReport && !rowReport.open && !rowReport.done ? (
           <button
             type="button"
             onClick={() => handlers.onOpen(item.questionId)}

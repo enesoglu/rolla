@@ -25,8 +25,14 @@ describe("/kontrol page", () => {
     await expect(KontrolPage()).rejects.toThrow("NEXT_REDIRECT:/giris");
   });
 
-  it("giriş yapmış üyeye kontrol istemcisini çizer", async () => {
+  it("sözlük kontrolü moderasyona özel: normal üyeyi ana sayfaya yollar", async () => {
     authMock.mockResolvedValue({ user: { id: "u1", role: "user" } });
+
+    await expect(KontrolPage()).rejects.toThrow("NEXT_REDIRECT:/");
+  });
+
+  it.each(["moderator", "admin"])("%s için kontrol istemcisini çizer", async (role) => {
+    authMock.mockResolvedValue({ user: { id: "u1", role } });
 
     const page = await KontrolPage();
 

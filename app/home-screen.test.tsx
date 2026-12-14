@@ -32,8 +32,8 @@ function belowTouchFloor(tree: Parameters<typeof findAll>[0]): string[] {
 }
 
 describe("HomeScreen", () => {
-  it("giriş yapılmamışken davet metnini ve 'Giriş yap' bağlantısını gösterir", () => {
-    const tree = HomeScreen({ signedIn: false });
+  it("giriş yapılmamışken, site kapalı devreyse giriş bağlantısını gösterir, oyunu değil", () => {
+    const tree = HomeScreen({ signedIn: false, guestCanPlay: false });
     const text = textOf(tree);
 
     const h1s = findAll(tree, byTag("h1"), { expand: true });
@@ -41,7 +41,7 @@ describe("HomeScreen", () => {
     expect(h1s[0].props["aria-label"]).toBe("rolla");
 
     expect(text).toContain("26 harf, 5 dakika");
-    expect(text).toContain("rolla şimdilik davetlilere açık. Davet edilen hesabınla giriş yap.");
+    expect(text).toContain("Oynamak için Google hesabınla giriş yap.");
 
     const signInLinks = findAll(tree, (el) => el.props.href === "/giris", { expand: true });
     expect(signInLinks).toHaveLength(1);
@@ -51,6 +51,24 @@ describe("HomeScreen", () => {
     expect(findAll(tree, (el) => el.props.href === "/moderasyon", { expand: true })).toEqual([]);
     expect(findAll(tree, (el) => el.props.href === "/kontrol", { expand: true })).toEqual([]);
     expect(findAll(tree, buttonLabelled("Çıkış yap"), { expand: true })).toEqual([]);
+    expect(belowTouchFloor(tree)).toEqual([]);
+  });
+
+  it("giriş yapılmamışken, site açıksa misafire 'Oyna' ve ikincil giriş bağlantısı gösterir", () => {
+    const tree = HomeScreen({ signedIn: false, guestCanPlay: true });
+    const text = textOf(tree);
+
+    expect(text).toContain(
+      "Her harf için bir tanım. Bildiğini yaz, bilmediğini pas geç, süre bitmeden geri dön.",
+    );
+    const playLinks = findAll(tree, (el) => el.props.href === "/play", { expand: true });
+    expect(playLinks).toHaveLength(1);
+    expect(textOf(playLinks[0])).toBe("Oyna");
+    const signInLinks = findAll(tree, (el) => el.props.href === "/giris", { expand: true });
+    expect(signInLinks).toHaveLength(1);
+    expect(textOf(signInLinks[0])).toBe("Google ile giriş yap");
+    expect(text.indexOf("Oyna")).toBeLessThan(text.indexOf("Google ile giriş yap"));
+    expect(findAll(tree, (el) => el.props.href === "/kontrol", { expand: true })).toEqual([]);
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
@@ -79,25 +97,18 @@ describe("HomeScreen", () => {
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
-  it("giriş yapmış üyeye oyun düğmesinin altında 'Soruları kontrol et' kapısı görünür", () => {
+  it("sözlük kontrolü moderasyona özel: normal üyeye 'Soruları kontrol et' görünmez", () => {
     const tree = HomeScreen({
       signedIn: true,
       canModerate: false,
       signOutAction: vi.fn(async () => {}),
     });
 
-    const controlLinks = findAll(tree, (el) => el.props.href === "/kontrol", { expand: true });
-    expect(controlLinks).toHaveLength(1);
-    expect(textOf(controlLinks[0])).toBe("Soruları kontrol et");
-
-    // Oyna düğmesinin ALTINDA: metin sırasında düğmeden sonra gelir.
-    expect(textOf(tree).indexOf("Oyna")).toBeLessThan(textOf(tree).indexOf("Soruları kontrol et"));
-
-    expect(belowTouchFloor(tree)).toEqual([]);
+    expect(findAll(tree, (el) => el.props.href === "/kontrol", { expand: true })).toEqual([]);
   });
 
   it("giriş yapmamış üyeye 'Soruları kontrol et' görünmez", () => {
-    const tree = HomeScreen({ signedIn: false });
+    const tree = HomeScreen({ signedIn: false, guestCanPlay: true });
 
     expect(findAll(tree, (el) => el.props.href === "/kontrol", { expand: true })).toEqual([]);
   });
@@ -112,8 +123,10 @@ describe("HomeScreen", () => {
     const modLinks = findAll(tree, (el) => el.props.href === "/moderasyon", { expand: true });
     expect(modLinks).toHaveLength(1);
     expect(textOf(modLinks[0])).toBe("Moderasyon");
-    // Moderatör de üyedir: kontrol kapısı onda da açıktır.
-    expect(findAll(tree, (el) => el.props.href === "/kontrol", { expand: true })).toHaveLength(1);
+    // Sözlük kontrolü moderasyona özel: kapı yalnız moderatör/adminde.
+    const controlLinks = findAll(tree, (el) => el.props.href === "/kontrol", { expand: true });
+    expect(controlLinks).toHaveLength(1);
+    expect(textOf(controlLinks[0])).toBe("Soruları kontrol et");
     expect(findAll(tree, buttonLabelled("Çıkış yap"), { expand: true })).toHaveLength(1);
     expect(belowTouchFloor(tree)).toEqual([]);
   });
@@ -123,8 +136,12 @@ describe("homeScreenPropsForSession — oturum ve moderasyon erişimi", () => {
   const signOutAction = vi.fn(async () => {});
 
   it("oturum yokken signedIn=false üretir", () => {
-    expect(homeScreenPropsForSession(null, signOutAction)).toEqual({ signedIn: false });
-    expect(homeScreenPropsForSession({}, signOutAction)).toEqual({ signedIn: false });
+    expect(homeScreenPropsForSession(null, signOutAction)).toEqual({ signedIn: false, guestCanPlay: false });
+    expect(homeScreenPropsForSession({}, signOutAction)).toEqual({ signedIn: false, guestCanPlay: false });
+    expect(homeScreenPropsForSession(null, signOutAction, false, true)).toEqual({
+      signedIn: false,
+      guestCanPlay: true,
+    });
   });
 
   it("e-posta adresini ekrana taşımaz ve yalnızca checkModerationAccess izin verdiğinde 'Moderasyon' açar", () => {

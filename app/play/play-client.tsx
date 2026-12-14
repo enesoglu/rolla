@@ -23,7 +23,14 @@ import { LoadingScreen, PlayLiveRegion, StartErrorScreen } from "./start-screens
  * `locale` oyun boyunca sabittir (Yeniden oyna da aynı dille başlar); dil
  * değişirse sayfa bu bileşeni `key` ile yeniden kurar.
  */
-export default function PlayClient({ locale = DEFAULT_LOCALE }: { locale?: Locale }) {
+export default function PlayClient({
+  locale = DEFAULT_LOCALE,
+  signedIn = true,
+}: {
+  locale?: Locale;
+  /** Guests cannot report clues: the results screen shows a sign-in link instead. */
+  signedIn?: boolean;
+}) {
   const router = useRouter();
   const [phase, setPhase] = useState<PlayPhase>("loading");
   const [sessionId, setSessionId] = useState<number | null>(null);
@@ -157,6 +164,7 @@ export default function PlayClient({ locale = DEFAULT_LOCALE }: { locale?: Local
         reportHandlers={wiring.reportManager.handlers}
         reportRefs={wiring.reportRowRefs}
         locale={locale}
+        canReport={signedIn}
       />
     ) : (
       <GameScreen
