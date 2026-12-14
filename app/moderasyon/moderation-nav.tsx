@@ -2,18 +2,18 @@ import Link from "next/link";
 
 import { TOUCH_TARGET_CLASS } from "../play/touch-target";
 
-export type ModerationNavItem = "reports" | "members";
+export type ModerationNavItem = "reports" | "members" | "site";
 
 export type ModerationNavProps = {
   /** Which moderation page is currently open, if either. */
   active?: ModerationNavItem;
-  /** Only admins see the "Üyeler" link. */
+  /** Only admins see the "Üyeler" and "Site modu" links. */
   isAdmin: boolean;
 };
 
 /**
- * Top navigation of every moderation page ("Şikâyetler", admin-only "Üyeler",
- * "Oyuna dön"). Hook-free so it can be called as a plain function in element
+ * Top navigation of every moderation page ("Şikâyetler", admin-only "Üyeler"
+ * and "Site modu", "Oyuna dön"). Hook-free so it can be called as a plain function in element
  * tree tests without a DOM.
  */
 export function ModerationNav({ active, isAdmin }: ModerationNavProps) {
@@ -36,6 +36,12 @@ export function ModerationNav({ active, isAdmin }: ModerationNavProps) {
             label: "Üyeler",
             href: "/moderasyon/uyeler",
             isCurrent: active === "members",
+          },
+          {
+            key: "site",
+            label: "Site modu",
+            href: "/moderasyon/site",
+            isCurrent: active === "site",
           },
         ]
       : []),

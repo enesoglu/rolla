@@ -31,6 +31,7 @@ import { POST as addAnswerRoute } from "../app/api/moderasyon/reports/[id]/add-a
 import { POST as pullRoute } from "../app/api/moderasyon/reports/[id]/pull/route";
 import { POST as rejectRoute } from "../app/api/moderasyon/reports/[id]/reject/route";
 import { POST as revokeMemberRoute } from "../app/api/moderasyon/members/[id]/revoke/route";
+import { POST as siteModeRoute } from "../app/api/moderasyon/site-mode/route";
 import { auth } from "../auth";
 import { TURKISH_ALPHABET } from "../lib/alphabet";
 import { acceptedAnswers, gameAnswers, gameSessions, questionReports, questionReviews, questions, users } from "../db/schema";
@@ -161,6 +162,15 @@ const revokeMemberEndpoint: Endpoint = {
   signIn: (userId) => authMock.mockResolvedValue({ user: { id: userId, role: "admin" } }),
 };
 
+const siteModeEndpoint: Endpoint = {
+  name: "site-mode",
+  folder: "moderasyon/site-mode",
+  action: "site-mode",
+  // Bodies sent by the shared tests are never a valid mode, so the live row is never written.
+  call: (raw) => siteModeRoute(requestWith("http://localhost/api/moderasyon/site-mode", raw)),
+  signIn: (userId) => authMock.mockResolvedValue({ user: { id: userId, role: "admin" } }),
+};
+
 /** Hız limiti kapsamındaki her uç nokta (auth hariç) — kaplama testi bunu denetler. */
 const ENDPOINTS: Endpoint[] = [
   playerEndpoint("game", "game", "game-start", "http://localhost/api/game", startGame),
@@ -174,6 +184,7 @@ const ENDPOINTS: Endpoint[] = [
   },
   ...MODERATION,
   revokeMemberEndpoint,
+  siteModeEndpoint,
 ];
 
 /** Bozuk JSON: gövde okuma 400'ü, başka hiçbir kat tetiklenmeden verir. */

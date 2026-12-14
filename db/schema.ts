@@ -14,6 +14,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { ENGLISH_ALPHABET, TURKISH_ALPHABET } from "../lib/alphabet";
+import { SITE_MODES } from "../lib/site-mode-values";
 
 // ---------------------------------------------------------------------------
 // Yardımcılar
@@ -80,7 +81,7 @@ export const answerOrigin = pgEnum("answer_origin", [
  * geçilmiş ama süre bitene kadar cevaplanmamış.
  */
 /** Who may play: guests too, signed-in players only, or nobody but staff. */
-export const siteMode = pgEnum("site_mode", ["open", "login", "closed"]);
+export const siteMode = pgEnum("site_mode", SITE_MODES);
 
 export const gameAnswerOutcome = pgEnum("game_answer_outcome", [
   "correct", "wrong", "passed", "unanswered",

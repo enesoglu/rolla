@@ -12,11 +12,11 @@
  */
 import { and, eq, sql } from "drizzle-orm";
 
-import { siteMode, siteSettings } from "../db/schema";
+import { siteSettings } from "../db/schema";
 import { db } from "./db";
+import { isSiteMode, type SiteMode } from "./site-mode-values";
 
-export type SiteMode = (typeof siteMode.enumValues)[number];
-export const SITE_MODES: readonly SiteMode[] = siteMode.enumValues;
+export { isSiteMode, SITE_MODES, type SiteMode } from "./site-mode-values";
 
 export type SiteModeState = {
   mode: SiteMode;
@@ -29,10 +29,6 @@ export type SiteModeState = {
 
 /** The row the app uses. Tests pass their own key. */
 export const SITE_SETTINGS_KEY = "site";
-
-export function isSiteMode(value: unknown): value is SiteMode {
-  return typeof value === "string" && (SITE_MODES as readonly string[]).includes(value);
-}
 
 let warnedValue: string | undefined;
 
