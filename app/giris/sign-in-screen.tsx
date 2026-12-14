@@ -58,6 +58,13 @@ export function SignInScreen({
             {actionLabel}
           </button>
         </form>
+
+        <a
+          href="/privacy-policy"
+          className={`inline-flex items-center text-sm text-muted hover:underline ${TOUCH_TARGET_CLASS}`}
+        >
+          Gizlilik politikası
+        </a>
       </div>
 
       {devSignInAction ? (

@@ -103,16 +103,16 @@ export function HomeScreen(props: HomeScreenProps) {
         )}
       </div>
 
-      {props.signedIn ? (
-        <div className="mt-auto flex flex-wrap items-center gap-x-lg gap-y-xs pt-lg">
-          {props.canModerate ? (
-            <Link
-              href="/moderasyon"
-              className={`inline-flex items-center font-bold text-accent hover:underline ${TOUCH_TARGET_CLASS}`}
-            >
-              Moderasyon
-            </Link>
-          ) : null}
+      <div className="mt-auto flex flex-wrap items-center gap-x-lg gap-y-xs pt-lg">
+        {props.signedIn && props.canModerate ? (
+          <Link
+            href="/moderasyon"
+            className={`inline-flex items-center font-bold text-accent hover:underline ${TOUCH_TARGET_CLASS}`}
+          >
+            Moderasyon
+          </Link>
+        ) : null}
+        {props.signedIn ? (
           <form action={props.signOutAction}>
             <button
               type="submit"
@@ -121,8 +121,14 @@ export function HomeScreen(props: HomeScreenProps) {
               Çıkış yap
             </button>
           </form>
-        </div>
-      ) : null}
+        ) : null}
+        <Link
+          href="/privacy-policy"
+          className={`inline-flex items-center text-sm text-muted hover:underline ${TOUCH_TARGET_CLASS}`}
+        >
+          Gizlilik politikası
+        </Link>
+      </div>
     </main>
   );
 }
