@@ -13,21 +13,7 @@ import Google from "next-auth/providers/google";
 
 import { adapter } from "./lib/auth-adapter";
 import { DEV_SESSION_COOKIE, isDevLoginEnabled } from "./lib/dev-login";
-
-/**
- * Kapalı devre pilot listesi. Google ile giriş tek başına HERKESE kapı açar —
- * dünyadaki her Google hesabı geçerli bir kimliktir. Pilotun "sadece
- * arkadaşlarım" olması bu listeye bağlı.
- *
- * Liste boşsa kimse giremez. Bu bilinçli: yanlış yapılandırmada kapıyı açık
- * bırakmaktansa kapalı bırakmak yeğdir.
- */
-function allowedEmails(): string[] {
-  return (process.env.AUTH_ALLOWED_EMAILS ?? "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-}
+import { canSignIn } from "./lib/sign-in-policy";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter,
@@ -48,17 +34,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
 
   callbacks: {
-    /** Davetli olmayanı içeri alma. */
+    /** Any Google account with an e-mail address (lib/sign-in-policy.ts). */
     signIn({ user }) {
-      const list = allowedEmails();
-      if (list.length === 0) {
-        console.warn(
-          "[auth] AUTH_ALLOWED_EMAILS boş — kapalı devre pilotta kimse giriş yapamaz.",
-        );
-        return false;
-      }
-      const email = user.email?.toLowerCase();
-      return Boolean(email && list.includes(email));
+      return canSignIn(user);
     },
 
     /**

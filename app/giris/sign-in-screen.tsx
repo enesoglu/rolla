@@ -2,7 +2,7 @@ import { TOUCH_TARGET_CLASS } from "../play/touch-target";
 import { Wordmark } from "../wordmark";
 
 export type SignInScreenProps = {
-  notInvited: boolean;
+  refused: boolean;
   googleSignInAction: () => Promise<void>;
   devSignInAction?: (() => Promise<void>) | null;
 };
@@ -14,10 +14,10 @@ export function buildSignInScreenProps(input: {
   signInWithAnotherAccount: () => Promise<void>;
   signInAsDeveloper: () => Promise<void>;
 }): SignInScreenProps {
-  const notInvited = input.error === "AccessDenied";
+  const refused = input.error === "AccessDenied";
   return {
-    notInvited,
-    googleSignInAction: notInvited
+    refused,
+    googleSignInAction: refused
       ? input.signInWithAnotherAccount
       : input.signInWithGoogle,
     devSignInAction: input.devLoginEnabled ? input.signInAsDeveloper : null,
@@ -25,21 +25,21 @@ export function buildSignInScreenProps(input: {
 }
 
 /**
- * Giriş ve "Bu hesap davetli değil" ekranı. Hook içermez; düz fonksiyon olarak
+ * Giriş ve "Giriş yapılamadı" ekranı. Hook içermez; düz fonksiyon olarak
  * çağrılabilir. Yerel geliştirici girişi yalnızca üst sayfa dev koşullarını
  * doğrulayıp `devSignInAction` verdiğinde, gerçek butondan belirgin biçimde
  * ayrı olarak çizilir.
  */
 export function SignInScreen({
-  notInvited,
+  refused,
   googleSignInAction,
   devSignInAction = null,
 }: SignInScreenProps) {
-  const heading = notInvited ? "Bu hesap davetli değil" : "26 harf, 5 dakika";
-  const body = notInvited
-    ? "Davetin başka bir Google hesabına gelmiş olabilir. O hesapla yeniden dene."
-    : "rolla şimdilik davetlilere açık. Davet edilen hesabınla giriş yap.";
-  const actionLabel = notInvited ? "Başka hesapla giriş yap" : "Google ile giriş yap";
+  const heading = refused ? "Giriş yapılamadı" : "26 harf, 5 dakika";
+  const body = refused
+    ? "Bu hesapla giriş yapılamadı. Başka bir Google hesabıyla yeniden dene."
+    : "Google hesabınla giriş yap. Skorların ve bildirimlerin hesabına kaydolur.";
+  const actionLabel = refused ? "Başka hesapla giriş yap" : "Google ile giriş yap";
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-text flex-col items-start gap-lg px-md py-lg sm:p-lg">

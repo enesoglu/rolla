@@ -7,9 +7,10 @@ rolla is a 26-letter word game in the style of the classic Turkish quiz "Pasapar
 - Game with a Turkish pool (26 letters) and an English pool (25 letters, no X).
 - Players can report a clue they think is wrong, with an optional note.
 - Moderation panel: a triage list of suspicious clues (built from reports, rejected-answer telemetry and member verdicts), a report queue, and a clue editor with a revision history.
-- Member review mode ("Sözlük kontrolü", at `/kontrol`): members who finished a game can judge clues from that game as sound or broken. Enough broken verdicts quarantine a clue without a moderator.
+- Clue review ("Sözlük kontrolü", at `/kontrol`, moderators and admins only): reviewers judge clues from games they finished as sound or broken. Enough broken verdicts quarantine a clue.
 - Admin members panel: member list with report accuracy, a preview of one member's contributions, and revocation of all of them in a single transaction. Revoked members can no longer report or review.
-- Per-user, per-action rate limits on every API endpoint.
+- Per-user, per-action rate limits on every API endpoint; guests are limited per IP.
+- Three site modes, switched by an admin at `/moderasyon/site`: `open` (guests play without signing in), `login` (Google sign-in required) and `closed` (maintenance screen; moderators and admins still get in). A fuse flips `open` to `login` when more than 60 guest games start in one minute. `ROLLA_SITE_MODE` overrides the stored mode. A fresh database starts in `login`.
 - Sound effects generated with the Web Audio API; no audio files.
 
 ## How answers are matched
@@ -26,7 +27,7 @@ Each question has one canonical answer plus a list of accepted answers (table `a
 
 - Next.js 16 (App Router), React 19, TypeScript
 - PostgreSQL 16 with Drizzle ORM and drizzle-kit migrations
-- Auth.js v5 (next-auth) with database sessions, Google sign-in and an invite list (`AUTH_ALLOWED_EMAILS`)
+- Auth.js v5 (next-auth) with database sessions and Google sign-in (any Google account)
 - Tailwind CSS v4
 - Vitest
 - Web Audio for sounds
@@ -54,7 +55,7 @@ Requirements: Node.js 24, Docker.
 5. Load the sample clues: `npm run db:seed` (reads `data/c_pilot_clues.jsonl`; see the header of `db/seed.ts` for other files, `draft` status and `--locale en`)
 6. Start the app: `npm run dev` and open http://localhost:3000
 
-Sign-in uses Google and only admits addresses listed in `AUTH_ALLOWED_EMAILS`; an empty list admits nobody. To skip Google locally, set `ALLOW_DEV_LOGIN=1` in `.env`. The sign-in page then offers a passwordless developer login. It is disabled when `NODE_ENV=production`. Moderator and admin rights are the `role` column of the `users` table (`user`, `moderator`, `admin`); set it with SQL.
+Sign-in uses Google and admits any Google account. Who may play is the site mode (see below). To skip Google locally, set `ALLOW_DEV_LOGIN=1` in `.env`. The sign-in page then offers a passwordless developer login. It is disabled when `NODE_ENV=production`. Moderator and admin rights are the `role` column of the `users` table (`user`, `moderator`, `admin`); set it with SQL.
 
 Other scripts: `npm run build`, `npm start`, `npm run db:generate` (new migration from the schema), `npm run db:studio`, `npm run db:sync-clues` (dry run by default) and `npm run db:reset-pilot` (dry run by default). On PowerShell, pass options after `--` as `npm run db:seed '--' file.jsonl`.
 

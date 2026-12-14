@@ -26,9 +26,9 @@ async function signInAsDeveloper() {
 }
 
 /**
- * Giriş sayfası. Pilot kapalı devre olduğu için tek bir sağlayıcı var ve
- * davetli olmayan biri girdiğinde Auth.js buraya `?error=AccessDenied` ile
- * geri döner — o durumu sessizce yutmak yerine açıkça söylüyoruz.
+ * Giriş sayfası. Tek sağlayıcı Google. Giriş reddedilirse (ör. e-postası
+ * olmayan hesap) Auth.js buraya `?error=AccessDenied` ile geri döner — o
+ * durumu sessizce yutmak yerine açıkça söylüyoruz.
  */
 export default async function GirisPage({
   searchParams,

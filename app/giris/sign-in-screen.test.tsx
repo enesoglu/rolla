@@ -32,15 +32,16 @@ function belowTouchFloor(tree: Parameters<typeof findAll>[0]): string[] {
 }
 
 describe("SignInScreen", () => {
-  it("normal giriş ekranında wordmark, '26 harf, 5 dakika', davet metni ve Google butonunu gösterir", () => {
+  it("normal giriş ekranında wordmark, '26 harf, 5 dakika', giriş metni ve Google butonunu gösterir", () => {
     const googleSignInAction = vi.fn(async () => {});
-    const tree = SignInScreen({ notInvited: false, googleSignInAction });
+    const tree = SignInScreen({ refused: false, googleSignInAction });
     const text = textOf(tree);
 
     const [h1] = findAll(tree, byTag("h1"), { expand: true });
     expect(h1.props["aria-label"]).toBe("rolla");
     expect(text).toContain("26 harf, 5 dakika");
-    expect(text).toContain("rolla şimdilik davetlilere açık. Davet edilen hesabınla giriş yap.");
+    expect(text).toContain("Google hesabınla giriş yap. Skorların ve bildirimlerin hesabına kaydolur.");
+    expect(text).not.toContain("davet");
 
     const googleButtons = findAll(tree, buttonLabelled("Google ile giriş yap"), { expand: true });
     expect(googleButtons).toHaveLength(1);
@@ -52,16 +53,16 @@ describe("SignInScreen", () => {
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
-  it("davetli olmayan hesapta 'Bu hesap davetli değil' metnini ve 'Başka hesapla giriş yap' butonunu gösterir", () => {
+  it("reddedilen girişte 'Giriş yapılamadı' metnini ve 'Başka hesapla giriş yap' butonunu gösterir", () => {
     const tree = SignInScreen({
-      notInvited: true,
+      refused: true,
       googleSignInAction: vi.fn(async () => {}),
     });
     const text = textOf(tree);
 
-    expect(text).toContain("Bu hesap davetli değil");
+    expect(text).toContain("Giriş yapılamadı");
     expect(text).toContain(
-      "Davetin başka bir Google hesabına gelmiş olabilir. O hesapla yeniden dene.",
+      "Bu hesapla giriş yapılamadı. Başka bir Google hesabıyla yeniden dene.",
     );
     expect(
       findAll(tree, buttonLabelled("Başka hesapla giriş yap"), { expand: true }),
@@ -74,7 +75,7 @@ describe("SignInScreen", () => {
     const googleSignInAction = vi.fn(async () => {});
     const devSignInAction = vi.fn(async () => {});
     const tree = SignInScreen({
-      notInvited: false,
+      refused: false,
       googleSignInAction,
       devSignInAction,
     });
@@ -102,7 +103,7 @@ describe("buildSignInScreenProps", () => {
   const signInWithAnotherAccount = vi.fn(async () => {});
   const signInAsDeveloper = vi.fn(async () => {});
 
-  it("AccessDenied hatasını davetli değil ekranına ve hesap seçtiren aksiyona eşler", () => {
+  it("AccessDenied hatasını reddedildi ekranına ve hesap seçtiren aksiyona eşler", () => {
     const denied = buildSignInScreenProps({
       error: "AccessDenied",
       devLoginEnabled: false,
@@ -111,7 +112,7 @@ describe("buildSignInScreenProps", () => {
       signInAsDeveloper,
     });
     expect(denied).toEqual({
-      notInvited: true,
+      refused: true,
       googleSignInAction: signInWithAnotherAccount,
       devSignInAction: null,
     });
@@ -124,7 +125,7 @@ describe("buildSignInScreenProps", () => {
       signInAsDeveloper,
     });
     expect(normal).toEqual({
-      notInvited: false,
+      refused: false,
       googleSignInAction: signInWithGoogle,
       devSignInAction: signInAsDeveloper,
     });
