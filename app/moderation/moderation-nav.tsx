@@ -26,7 +26,7 @@ export function ModerationNav({ active, isAdmin }: ModerationNavProps) {
     {
       key: "reports",
       label: "Şikâyetler",
-      href: "/moderasyon",
+      href: "/moderation",
       isCurrent: active === "reports",
     },
     ...(isAdmin
@@ -34,13 +34,13 @@ export function ModerationNav({ active, isAdmin }: ModerationNavProps) {
           {
             key: "members",
             label: "Üyeler",
-            href: "/moderasyon/uyeler",
+            href: "/moderation/members",
             isCurrent: active === "members",
           },
           {
             key: "site",
             label: "Site modu",
-            href: "/moderasyon/site",
+            href: "/moderation/site",
             isCurrent: active === "site",
           },
         ]

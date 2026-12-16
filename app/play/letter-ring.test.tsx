@@ -13,8 +13,8 @@ import {
 import { LetterRing } from "./letter-ring";
 
 /**
- * Halkada sadece 7 harf oynanıyor; her durumdan bir örnek var, alfabenin
- * kalanı halkada olmadığı için pasif (disabled) çiziliyor.
+ * Only 7 letters are in play; each state has an example, and the rest of the
+ * alphabet is rendered disabled because it is not in the ring.
  */
 function buildRing(): RingState {
   let ring = createRing(["a", "b", "c", "ç", "d", "e", "i"]);
@@ -33,8 +33,8 @@ function render(onSelectLetter = vi.fn()) {
 const classesOf = (el: { props: { className?: string } }) =>
   (el.props.className ?? "").split(/\s+/);
 
-describe("LetterRing — dokunma hedefleri", () => {
-  it("alfabedeki 26 harfin her biri için bir buton çiziyor, alfabe sırasında", () => {
+describe("LetterRing — touch targets", () => {
+  it("renders a button for each of the 26 letters in alphabetical order", () => {
     const { buttons } = render();
 
     expect(buttons).toHaveLength(26);
@@ -43,10 +43,10 @@ describe("LetterRing — dokunma hedefleri", () => {
     );
   });
 
-  it("her buton, her durumda en az 44×44 (min-h-11 / min-w-11 = 2.75rem)", () => {
+  it("meets at least 44×44 on every button in every state (min-h-11 / min-w-11 = 2.75rem)", () => {
     const { buttons } = render();
 
-    // Hem oynanabilir (idle/active/correct/wrong/passed) hem pasif harfler.
+    // Both playable (idle/active/correct/wrong/passed) and disabled letters.
     expect(buttons.some((b) => b.props.disabled === true)).toBe(true);
     expect(buttons.some((b) => b.props.disabled === false)).toBe(true);
 
@@ -57,7 +57,7 @@ describe("LetterRing — dokunma hedefleri", () => {
     }
   });
 
-  it("8 × 7 CSS grid halkasında plakaları kenara, 12 kelimelik ipucunu ortaya yerleştirir", () => {
+  it("places plates on the 8 × 7 CSS grid perimeter and a 12-word clue in the center", () => {
     const longClue =
       "Bir iki üç dört beş altı yedi sekiz dokuz on onbir oniki";
     const tree = LetterRing({
@@ -74,7 +74,7 @@ describe("LetterRing — dokunma hedefleri", () => {
     expect(textOf(clueBox)).toBe(longClue);
   });
 
-  it("25 harfli alfabede 25 harf düğmesi ve son yuvada tek bir boş plaka çizer", () => {
+  it("renders 25 letter buttons and one empty plate in the last slot for a 25-letter alphabet", () => {
     const alphabet25 = TURKISH_ALPHABET.slice(0, 25);
     const tree = LetterRing({
       ring: buildRing(),
@@ -89,8 +89,8 @@ describe("LetterRing — dokunma hedefleri", () => {
   });
 });
 
-describe("LetterRing — davranış taşınırken korundu", () => {
-  it("dokunulan harf onSelectLetter'a iletiliyor", () => {
+describe("LetterRing — behavior preserved during migration", () => {
+  it("forwards clicked letter to onSelectLetter", () => {
     const { tree, onSelectLetter } = render();
 
     handler(findOne(tree, buttonLabelled("Ç")), "onClick")();
@@ -99,14 +99,14 @@ describe("LetterRing — davranış taşınırken korundu", () => {
     expect(onSelectLetter).toHaveBeenCalledWith("ç");
   });
 
-  it("Türkçe büyük harf: i noktalı İ olarak görünüyor", () => {
+  it("uses Turkish uppercase: i renders as dotted İ", () => {
     const { buttons } = render();
 
     expect(buttons.map((b) => textOf(b.props.children))).toContain("İ");
     expect(buttons.map((b) => textOf(b.props.children))).not.toContain("I");
   });
 
-  it("halkada olmayan harf pasif, sadece aktif harf aria-current", () => {
+  it("disables letters not in the ring and marks only the active letter aria-current", () => {
     const { buttons } = render();
     const byLetter = Object.fromEntries(buttons.map((b) => [textOf(b.props.children), b]));
 
@@ -118,8 +118,8 @@ describe("LetterRing — davranış taşınırken korundu", () => {
   });
 });
 
-describe("LetterRing — dar ekran (~400px) düzeni", () => {
-  it("sabit piksel genişliği yok: tek meşru sabit 44px dokunma tabanı", () => {
+describe("LetterRing — narrow screen (~400px) layout", () => {
+  it("uses no fixed pixel widths other than the 44px touch target floor", () => {
     const { tree } = render();
 
     const fixedWidths = findAll(tree, () => true)

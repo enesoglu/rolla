@@ -9,7 +9,7 @@ import { ScoreLine } from "./score-line";
 import { TOUCH_TARGET_CLASS } from "./touch-target";
 
 type GameScreenProps = {
-  /** Oyunun dili; verilmezse Türkçe. Alan `lang` ile işaretlenir. */
+  /** Game locale; defaults to Turkish. Sets `lang` on the main area. */
   locale?: Locale;
   minutes: string;
   seconds: string;
@@ -17,24 +17,23 @@ type GameScreenProps = {
   onToggleMuted: () => void;
   ring: RingState;
   onSelectLetter: (letter: string) => void;
-  /** Klavye açık: halka yerine tek satırlık şerit (bkz. compact-view.ts). */
+  /** Keyboard open: single-row strip instead of loop (see compact-view.ts). */
   compact?: boolean;
   trackRef?: Ref<HTMLDivElement>;
-  /** null: oynanacak harf kalmadı. */
+  /** null: no letters left to play. */
   answerForm: AnswerFormProps | null;
   /**
-   * Oyunu bitirme isteği başarısız olduysa (bkz. lib/finish-flow.ts): mesaj ve
-   * elle tekrar deneme; yoksa null. `busy`: tekrar deneme uçuyor.
+   * When finishing the game fails (see lib/finish-flow.ts): message and manual
+   * retry; null otherwise. `busy`: retry is in flight.
    */
   finishFailure: { message: string; busy: boolean; onRetry: () => void } | null;
 };
 
 /**
- * Oyun sırasındaki ekranın TÜM işaretlemesi tek yerde. State PlayClient'ta;
- * bu bileşen hook içermiyor ve alt bileşenleri de öyle, bu yüzden testte
- * bütün ekran açılıp içindeki her interaktif öğe bir arada denetlenebiliyor
- * (bkz. game-screen.test.tsx). Ekrana yeni bir buton eklenecekse buraya ya da
- * alt bileşenlerden birine eklenir ve dokunma hedefi tabanını taşımalıdır.
+ * All markup for the in-game screen in one place. State lives in PlayClient;
+ * this component and its children are hook-free so tests can render the full
+ * screen and audit every interactive element together (see game-screen.test.tsx).
+ * Any new button added here or in child components must meet the touch target floor.
  */
 export function GameScreen({
   locale = DEFAULT_LOCALE,
@@ -84,9 +83,9 @@ export function GameScreen({
             {finishFailure.message}
           </p>
           {/*
-            Aynı kalıp: gerçek `disabled` değil aria-disabled (kilit finish-flow'da).
-            Otomatik (süre dolunca) denemeler başarısız olduktan sonra susar; bu
-            düğme oyuncunun elle tekrar denemesi.
+            Same pattern: aria-disabled instead of native disabled (lock in finish-flow).
+            Auto-finish (on timer expiry) stops after one failure; this button
+            lets the player retry manually.
           */}
           <button
             type="button"

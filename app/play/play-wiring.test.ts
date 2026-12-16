@@ -167,7 +167,7 @@ function createWiringHarness(options: {
 }
 
 describe("resolveElapsedSeconds", () => {
-  it("istemci saatinden hesaplar ve 0..300 aralığına sıkıştırır", () => {
+  it("computes seconds from the client clock and clamps to 0..300", () => {
     expect(resolveElapsedSeconds(10_000, 286_000)).toBe(276);
     expect(resolveElapsedSeconds(10_000, 500_000)).toBe(300);
     expect(resolveElapsedSeconds(null, 286_000)).toBe(0);
@@ -187,7 +187,7 @@ describe("guardResolveActions", () => {
     };
   }
 
-  it("oyun hâlâ sürüyorsa sonucu olduğu gibi uygular", () => {
+  it("applies the result normally while the game is still live", () => {
     const actions = makeActions();
     const guarded = guardResolveActions(actions, () => true);
 
@@ -206,7 +206,7 @@ describe("guardResolveActions", () => {
     expect(actions.finishGame).toHaveBeenCalledTimes(1);
   });
 
-  it("oyun bittiğinde eski cevabın geç gelen sonucunu yutar: halka, harf, metin, hata, ses ve bitirme hiç değişmez", () => {
+  it("swallows a late result from an old answer after the game ends: ring, letter, text, error, sound and finish stay untouched", () => {
     const actions = makeActions();
     const guarded = guardResolveActions(actions, () => false);
 
@@ -225,7 +225,7 @@ describe("guardResolveActions", () => {
     expect(actions.finishGame).not.toHaveBeenCalled();
   });
 
-  it("submit'i her durumda iletir: istek çoktan atılmıştır", () => {
+  it("still forwards submit in all cases: the request was already sent", () => {
     const actions = makeActions();
     const guarded = guardResolveActions(actions, () => false);
     const request: SubmitAnswerRequest = { sessionId: 10, questionId: 1, answer: "elma" };
@@ -236,8 +236,8 @@ describe("guardResolveActions", () => {
   });
 });
 
-describe("createPlayWiring — üretim akışı: uçarken kalan cevap", () => {
-  it("cevap uçarken süre dolup 'Yeniden oyna' açılırsa eski cevap hiçbir şeyi değiştirmez: ses yok, durum yok, odak geri gelmez", async () => {
+describe("createPlayWiring — production flow: in-flight answer", () => {
+  it("if timer expires while an answer is in flight and 'Play again' starts, the old answer changes nothing: no sound, no state, no focus return", async () => {
     let releaseAnswer!: (result: SubmitResult) => void;
     const submitAnswer = vi.fn(
       () => new Promise<SubmitResult>((resolve) => {
@@ -253,7 +253,7 @@ describe("createPlayWiring — üretim akışı: uçarken kalan cevap", () => {
       now: () => clock,
     });
 
-    // 1. oyun başlar, cevap uçarken süre dolar
+    // Game 1 starts; timer expires while an answer is in flight
     await h.wiring.starter.start();
     expect(h.state.phase).toBe("playing");
     expect(h.state.selectedLetter).toBe("a");
@@ -265,13 +265,13 @@ describe("createPlayWiring — üretim akışı: uçarken kalan cevap", () => {
     await h.wiring.handleTick();
     expect(h.state.phase).toBe("finished");
 
-    // "Yeniden oyna": yeni oyun, yeni harf
+    // "Play again": new game, new letter
     await h.wiring.starter.start();
     expect(h.state.phase).toBe("playing");
     expect(h.state.selectedLetter).toBe("ç");
     const freshRing = { ...h.state.ring };
 
-    // Eski oyunun cevabı ŞİMDİ dönüyor
+    // Old game's answer returns NOW
     releaseAnswer({ ok: true, outcome: "correct" });
     await expect(lateAnswer).resolves.toBe(false);
 
@@ -282,7 +282,7 @@ describe("createPlayWiring — üretim akışı: uçarken kalan cevap", () => {
     expect(h.state.errorMessage).toBeNull();
   });
 
-  it("sonuç ekranı gösterildikten sonra gelen cevap da (oturum aynı kalsa bile) yok sayılır", async () => {
+  it("an answer arriving after the results screen is shown is also ignored (even with the same session)", async () => {
     let releaseAnswer!: (result: SubmitResult) => void;
     const submitAnswer = vi.fn(
       () => new Promise<SubmitResult>((resolve) => {
@@ -294,7 +294,7 @@ describe("createPlayWiring — üretim akışı: uçarken kalan cevap", () => {
     await h.wiring.starter.start();
     const lateAnswer = h.wiring.resolveCurrent("elma", h.state.ring);
 
-    // Oyuncu oyunu elle bitirdi, sonuçlar görünüyor
+    // Player finished the game manually, results are shown
     await h.wiring.finishGame("manual");
     expect(h.state.phase).toBe("finished");
 
@@ -303,7 +303,7 @@ describe("createPlayWiring — üretim akışı: uçarken kalan cevap", () => {
     expect(h.playOutcomeSound).not.toHaveBeenCalled();
   });
 
-  it("sayfa gidince (unmount) geç gelen cevap yine yok sayılır", async () => {
+  it("a late answer arriving after unmount is ignored as well", async () => {
     let releaseAnswer!: (result: SubmitResult) => void;
     const submitAnswer = vi.fn(
       () => new Promise<SubmitResult>((resolve) => {
@@ -321,7 +321,7 @@ describe("createPlayWiring — üretim akışı: uçarken kalan cevap", () => {
     expect(h.playOutcomeSound).not.toHaveBeenCalled();
   });
 
-  it("oyun sürerken cevap normal uygulanır ve odak geri verilebilir", async () => {
+  it("while the game is live, answer applies normally and focus can return", async () => {
     const submitAnswer = vi.fn(
       async (): Promise<SubmitResult> => ({ ok: true, outcome: "correct" }),
     );
@@ -336,18 +336,18 @@ describe("createPlayWiring — üretim akışı: uçarken kalan cevap", () => {
   });
 });
 
-describe("createPlayWiring — ekran henüz yetişmemişken gelen cevap", () => {
-  it("PlayClient forma bu fabrikanın işleyicisini, ekrandaki halkayla verir", () => {
+describe("createPlayWiring — answer arriving before screen catches up", () => {
+  it("PlayClient passes this factory's handler with the currently rendered ring to the form", () => {
     const source = readFileSync(join(__dirname, "play-client.tsx"), "utf8");
     expect(source).toContain("onResolve: wiring.answerHandler(ring),");
     expect(source).not.toMatch(/resolveCurrent\(/);
   });
 
-  it("son kalan soru pas geçilince harf aynı kalsa da ikinci Enter istek atmaz", async () => {
+  it("if the last remaining question is passed and stays on the same letter, a second Enter sends no request", async () => {
     const submitAnswer = vi.fn(async (): Promise<SubmitResult> => ({ ok: true, outcome: "passed" }));
     const h = createWiringHarness({ submitAnswer });
     await h.wiring.starter.start();
-    // Yalnız "a" kalmış: pas geçince halka "a"ya döner.
+    // Only "a" remains: passing cycles back to "a".
     for (const letter of Object.keys(h.state.ring)) {
       if (letter !== "a") h.state.ring[letter] = "correct";
     }
@@ -360,7 +360,7 @@ describe("createPlayWiring — ekran henüz yetişmemişken gelen cevap", () => 
     expect(submitAnswer).toHaveBeenCalledTimes(1);
   });
 
-  it("eski oyunun işleyicisi, yeni oyun aynı harfle açılınca istek atmaz", async () => {
+  it("old game's handler sends no request when a new game starts on the same letter", async () => {
     const submitAnswer = vi.fn(async (): Promise<SubmitResult> => ({ ok: true, outcome: "correct" }));
     const games = [GAME_ONE, { ...GAME_ONE, sessionId: 30 }];
     const h = createWiringHarness({ fetchGame: async () => ({ ok: true, game: games.shift()! }), submitAnswer });
@@ -374,7 +374,7 @@ describe("createPlayWiring — ekran henüz yetişmemişken gelen cevap", () => 
     expect(submitAnswer).not.toHaveBeenCalled();
   });
 
-  it("harf ilerledi ama form eskisini gösteriyorsa ikinci Enter istek atmaz", async () => {
+  it("if the letter advanced while the form still shows the old one, a second Enter sends no request", async () => {
     const submitAnswer = vi.fn(async (): Promise<SubmitResult> => ({ ok: true, outcome: "wrong" }));
     const h = createWiringHarness({ submitAnswer });
     await h.wiring.starter.start();
@@ -388,7 +388,7 @@ describe("createPlayWiring — ekran henüz yetişmemişken gelen cevap", () => 
     expect(h.state.selectedLetter).toBe("b");
   });
 
-  it("oyun bitti ama form hâlâ ekrandaysa cevap gönderilmez", async () => {
+  it("no answer is sent if the game ended while the form is still on screen", async () => {
     const submitAnswer = vi.fn(async (): Promise<SubmitResult> => ({ ok: true, outcome: "correct" }));
     const h = createWiringHarness({ submitAnswer });
     await h.wiring.starter.start();
@@ -400,7 +400,7 @@ describe("createPlayWiring — ekran henüz yetişmemişken gelen cevap", () => 
     expect(h.playOutcomeSound).not.toHaveBeenCalled();
   });
 
-  it("form üzerinden: süre dolup yeni oyun açılınca geç cevap yeni kutuya odak vermez", async () => {
+  it("through AnswerForm: when timer expires and a new game starts, a late answer does not steal focus from the new box", async () => {
     let releaseAnswer!: (result: SubmitResult) => void;
     const submitAnswer = () => new Promise<SubmitResult>((resolve) => (releaseAnswer = resolve));
     const games = [GAME_ONE, GAME_TWO];
@@ -412,7 +412,7 @@ describe("createPlayWiring — ekran henüz yetişmemişken gelen cevap", () => 
     });
     await h.wiring.starter.start();
 
-    // PlayClient'ın forma verdiği işleyici: `wiring.answerHandler(ring)`.
+    // Handler PlayClient passes to the form: `wiring.answerHandler(ring)`.
     const focus = vi.fn();
     const inputRef = { current: { focus } as unknown as HTMLInputElement };
     const form = AnswerForm({
@@ -430,7 +430,7 @@ describe("createPlayWiring — ekran henüz yetişmemişken gelen cevap", () => 
     clock += GAME_DURATION_MS;
     await h.wiring.handleTick();
     await h.wiring.starter.start();
-    // Yeni oyunun kutusu aynı ref'e oturur.
+    // New game's input mounts onto the same ref.
     const newFocus = vi.fn();
     inputRef.current = { focus: newFocus } as unknown as HTMLInputElement;
     releaseAnswer({ ok: true, outcome: "correct" });
@@ -442,8 +442,8 @@ describe("createPlayWiring — ekran henüz yetişmemişken gelen cevap", () => 
   });
 });
 
-describe("createPlayWiring — bitiş anı ve gösterilen süre", () => {
-  it("süre oyuncunun bitirdiği anda kapanır, yanıtın beklemez; elle tekrar ilk anı korur", async () => {
+describe("createPlayWiring — end timestamp and displayed duration", () => {
+  it("time stops when the player finishes rather than waiting for the response; manual retry preserves first timestamp", async () => {
     let clock = 10_000;
     let attempt = 0;
     const submitFinish = vi.fn(async (): Promise<SubmitFinishResult> => {
@@ -457,20 +457,20 @@ describe("createPlayWiring — bitiş anı ve gösterilen süre", () => {
     await h.wiring.starter.start();
     expect(h.state.startedAt).toBe(10_000);
 
-    // Oyuncu 120. saniyede bitirir; istek başarısız olur, oyun sürer
+    // Player finishes at 120 s; request fails, game continues
     clock = 130_000;
     await h.wiring.finishGame("manual");
     expect(h.state.finishState.failed).toBe(true);
     expect(h.state.phase).toBe("playing");
 
-    // Elle tekrar 180. saniyede gelir: gösterilen süre İLK bitiş anından
+    // Manual retry comes at 180 s: displayed duration uses the FIRST finish time
     clock = 190_000;
     await h.wiring.finishGame("manual");
     expect(h.state.phase).toBe("finished");
     expect(h.state.elapsedSeconds).toBe(120);
   });
 
-  it("başarısız bitirmeden sonra başka bir harf cevaplanırsa bitiş anı tazelenir", async () => {
+  it("if another letter is answered after a failed finish, the end timestamp is refreshed", async () => {
     let clock = 10_000;
     const finishResults: SubmitFinishResult[] = [
       { ok: false, reason: "network" },
@@ -488,7 +488,7 @@ describe("createPlayWiring — bitiş anı ve gösterilen süre", () => {
     await h.wiring.finishGame("manual");
     expect(h.state.finishState.failed).toBe(true);
 
-    // Oyuncu başka bir harfe cevap yazar: oyun sürüyor, bitiş anı silinir
+    // Player answers another letter: game continues, saved end timestamp cleared
     clock = 150_000;
     await h.wiring.resolveCurrent("yanlış cevap", h.state.ring);
     expect(h.state.selectedLetter).toBe("b");
@@ -498,7 +498,7 @@ describe("createPlayWiring — bitiş anı ve gösterilen süre", () => {
     expect(h.state.elapsedSeconds).toBe(180);
   });
 
-  it("bitirme uçarken dönen cevap gösterilen süreyi değiştirmez", async () => {
+  it("an answer returning while finish is in flight does not alter displayed duration", async () => {
     let clock = 10_000;
     let releaseFinish!: (result: SubmitFinishResult) => void;
     const submitFinish = () => new Promise<SubmitFinishResult>((resolve) => (releaseFinish = resolve));
@@ -515,7 +515,7 @@ describe("createPlayWiring — bitiş anı ve gösterilen süre", () => {
     expect(h.state.elapsedSeconds).toBe(120);
   });
 
-  it("bitirme uçarken dönen cevap, o bitirme başarısız olursa tekrar denemenin anını da silmez", async () => {
+  it("an answer returning while finish is in flight does not clear the retry timestamp if that finish fails", async () => {
     let clock = 10_000;
     let releaseFinish!: (result: SubmitFinishResult) => void;
     const submitFinish = vi.fn(
@@ -539,7 +539,7 @@ describe("createPlayWiring — bitiş anı ve gösterilen süre", () => {
     expect(h.state.elapsedSeconds).toBe(120);
   });
 
-  it("saat doldurunca otomatik bitirme aynı anı kullanır", async () => {
+  it("auto-finish when clock expires uses the exact expiry timestamp", async () => {
     let clock = 10_000;
     const h = createWiringHarness({ now: () => clock });
 
@@ -558,7 +558,7 @@ describe("reportFocusTargets", () => {
     ...patch,
   });
 
-  it("açılınca ilk seçenek, iptal edince düğme, gönderilince teşekkür metni hedeflenir", () => {
+  it("targets firstOption on open, trigger on cancel, thanks on submit", () => {
     expect(reportFocusTargets({}, { 7: row({ open: true }) })).toEqual([
       { questionId: 7, part: "firstOption" },
     ]);
@@ -570,25 +570,25 @@ describe("reportFocusTargets", () => {
     ).toEqual([{ questionId: 7, part: "thanks" }]);
   });
 
-  it("durum değişmedikçe hedef yoktur", () => {
+  it("produces no targets when state has not changed", () => {
     expect(reportFocusTargets({}, {})).toEqual([]);
     expect(reportFocusTargets({ 7: row({ open: true }) }, { 7: row({ open: true }) })).toEqual([]);
     expect(reportFocusTargets({ 7: row({ done: true }) }, { 7: row({ done: true }) })).toEqual([]);
   });
 });
 
-describe("createPlayWiring — şikâyet odak geçişleri", () => {
+describe("createPlayWiring — report focus transitions", () => {
   const row = (patch: Partial<RowReportState>): RowReportState => ({
     ...INITIAL_ROW_REPORT_STATE,
     ...patch,
   });
 
-  it("satır açılınca ilk radyoya, iptal edilince 'Bildir' düğmesine, gönderilince teşekkür metnine odak verir", () => {
+  it("focuses first radio on open, report button on cancel, thank-you text on submit", () => {
     const h = createWiringHarness();
     const questionId = 1;
 
-    // Fabrikanın kayıt defteri her zaman nesne ref döndürür (tip sözleşmesi
-    // ResultsScreen için `Ref | undefined` dediği için burada daraltıyoruz).
+    // The factory's registry always returns object refs (narrowed here because
+    // the type contract for ResultsScreen allows `Ref | undefined`).
     const refs = h.wiring.reportRowRefs as {
       trigger: (id: number) => { current: HTMLButtonElement | null };
       firstOption: (id: number) => { current: HTMLInputElement | null };
@@ -601,16 +601,16 @@ describe("createPlayWiring — şikâyet odak geçişleri", () => {
     refs.trigger(questionId).current = trigger as unknown as HTMLButtonElement;
     refs.thanks(questionId).current = thanks as unknown as HTMLParagraphElement;
 
-    // Açılış
+    // Open
     h.wiring.syncReportsFocus({ [questionId]: row({ open: true }) });
     expect(firstOption.focus).toHaveBeenCalledTimes(1);
     expect(trigger.focus).not.toHaveBeenCalled();
 
-    // İptal
+    // Cancel
     h.wiring.syncReportsFocus({});
     expect(trigger.focus).toHaveBeenCalledTimes(1);
 
-    // Yeniden açıp gönderme
+    // Reopen and submit
     h.wiring.syncReportsFocus({ [questionId]: row({ open: true, type: "bad_clue" }) });
     h.wiring.syncReportsFocus({ [questionId]: row({ done: true }) });
     expect(firstOption.focus).toHaveBeenCalledTimes(2);
@@ -618,8 +618,8 @@ describe("createPlayWiring — şikâyet odak geçişleri", () => {
   });
 });
 
-describe("createPlayWiring — oyun başlatmada 401", () => {
-  it("başlatma 401 ile reddedilirse bağlantı onUnauthorized'a gider (PlayClient /giris'e yönlendirir)", async () => {
+describe("createPlayWiring — 401 on game start", () => {
+  it("calls onUnauthorized when start is rejected with 401 (PlayClient redirects to /login)", async () => {
     const h = createWiringHarness({
       fetchGame: async () => ({ ok: false, unauthorized: true }),
     });
@@ -628,8 +628,8 @@ describe("createPlayWiring — oyun başlatmada 401", () => {
   });
 });
 
-describe("createPlayWiring — hız limitleri (429)", () => {
-  it("başlatma 429 ile reddedilirse beklenecek saniye okunur; başka başarısızlıkta ve başarıda null", async () => {
+describe("createPlayWiring — rate limits (429)", () => {
+  it("reads wait seconds when start is rejected with 429; null on other failures and success", async () => {
     const limited = createWiringHarness({
       fetchGame: async () => ({ ok: false, unauthorized: false, retryAfterSeconds: 17 }),
     });
@@ -648,7 +648,7 @@ describe("createPlayWiring — hız limitleri (429)", () => {
     expect(ok.wiring.startRateLimitSeconds).toBeNull();
   });
 
-  it("bitirme 429 ile reddedilirse FinishState süreyi taşır; mesaj onu söyler, tekrar temizler", async () => {
+  it("FinishState carries wait seconds when finish gets 429; message reports it and retry clears it", async () => {
     let attempt = 0;
     const submitFinish = vi.fn(async (): Promise<SubmitFinishResult> => {
       attempt += 1;
@@ -667,7 +667,7 @@ describe("createPlayWiring — hız limitleri (429)", () => {
       "Çok hızlı gittin. 30 saniye sonra tekrar dene.",
     );
 
-    // Elle tekrar başarılı olur: süre temizlenir, genel mesaja dönülür.
+    // Manual retry succeeds: wait seconds cleared, returns to generic message.
     await h.wiring.finishGame("manual");
     expect(h.state.finishState.failed).toBe(false);
     expect(h.state.finishState.retryAfterSeconds).toBeNull();
@@ -676,7 +676,7 @@ describe("createPlayWiring — hız limitleri (429)", () => {
 });
 
 describe("finishFailureMessage", () => {
-  it("429'da beklenecek süreyi, başka başarısızlıkta genel cümleyi söyler", () => {
+  it("states wait seconds on 429 and generic copy on any other failure", () => {
     expect(finishFailureMessage({ busy: false, failed: true, retryAfterSeconds: 30 })).toBe(
       "Çok hızlı gittin. 30 saniye sonra tekrar dene.",
     );

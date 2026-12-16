@@ -6,7 +6,7 @@ import { byTag, findAll, textOf } from "../tests/support/element-tree";
 import { Wordmark } from "./wordmark";
 
 describe("Wordmark", () => {
-  it("ekran okuyucu için 'rolla' adlı tek bir h1 ve ondan gizli R O L L A plakaları çizer", () => {
+  it("renders a single h1 named 'rolla' for screen readers with hidden R O L L A plates", () => {
     const tree = Wordmark();
 
     expect(tree.type).toBe("h1");
@@ -31,7 +31,7 @@ describe("Wordmark", () => {
     expect(findAll(tree, byTag("button"))).toEqual([]);
   });
 
-  it("ilk plaka (R) kobalt 'current' işaretini taşır, diğerleri idle kalır", () => {
+  it("gives the first plate (R) the cobalt 'current' mark while the rest stay idle", () => {
     const tree = Wordmark();
     const plates = findAll(tree, (el) => el.props["data-state"] !== undefined);
 
@@ -48,7 +48,7 @@ describe("Wordmark", () => {
 describe("app/icon.svg", () => {
   const svg = readFileSync(join(process.cwd(), "app", "icon.svg"), "utf-8");
 
-  it("kobalt plaka üzerinde beyaz R harfini font kullanmadan path olarak çizer", () => {
+  it("draws a white R letter on a cobalt plate as a path without any font", () => {
     expect(svg).toContain("<svg");
     expect(svg.toLocaleLowerCase("tr-TR")).toContain("#1d3fa6");
     expect(svg.toLocaleLowerCase("tr-TR")).toContain("#fbfcfa");

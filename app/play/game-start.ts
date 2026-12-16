@@ -1,7 +1,7 @@
 /**
- * Oyun başlatma akışı: isteği at, sonucu phase'e ve oyun durumuna yaz.
- * PlayClient hook kullandığı için düz testte çalıştırılamıyor; akış burada,
- * state ayarlayıcıları `actions` ile enjekte ediliyor (bkz. lib/resolve-answer.ts).
+ * Game start flow: send the request, write the result to phase and game state.
+ * PlayClient uses hooks so it cannot run in plain tests; the flow lives here
+ * with state setters injected via `actions` (see lib/resolve-answer.ts).
  */
 import { TURKISH_ALPHABET as ALPHABET } from "../../lib/alphabet";
 import type { FinishState } from "../../lib/finish-flow";
@@ -40,12 +40,12 @@ function parseStartedGame(json: unknown): StartedGame | null {
 }
 
 /**
- * Yeni oyun başlatma isteği. Cevap ve bitirme istekleriyle AYNI hata yolunu
- * kullanır (bkz. lib/post-json.ts): ağ hatası, 10 sn zaman aşımı, bozuk gövde
- * ve OK olmayan HTTP fırlatmadan tek sonuca iner. 401 ayrı işaretlenir ki
- * istemci hata ekranı yerine `/giris`e yönlendirebilsin; 429'da sunucunun
- * söylediği bekleme süresi failure ile taşınır. `locale` havuzu seçer; yeniden
- * oyna da aynı dille çağırır.
+ * New game request. Uses the SAME error path as answer and finish requests
+ * (see lib/post-json.ts): network error, 10 s timeout, malformed body and
+ * non-OK HTTP collapse to a single result without throwing. 401 is flagged
+ * separately so the client can redirect to `/login` instead of showing the error
+ * screen; on 429 the server's wait time is carried along. `locale` selects the
+ * question pool; "Play again" uses the same locale.
  */
 export async function fetchNewGame(
   fetchImpl: typeof fetch = fetch,
@@ -68,7 +68,7 @@ export async function fetchNewGame(
   };
 }
 
-/** PlayClient'ın yeni oyun isteği: oyunun dili sabit, "Yeniden oyna" da bundan geçer. */
+/** PlayClient's new-game fetcher: game locale stays fixed across "Play again". */
 export function fetchGameFor(locale: Locale): () => Promise<StartGameResult> {
   return () => fetchNewGame(undefined, {}, locale);
 }
@@ -91,9 +91,9 @@ export type ClearableGameSetters = {
 };
 
 /**
- * Yeni oyun başlarken önceki oyundan kalan her durumu temizler:
- * halka, seçili harf, cevap metni, hatalar, sayaç, bitirme ve cevap akışları
- * ve açık/dolu tüm şikâyet formları.
+ * Clears all state left over from a previous game when starting a new one:
+ * ring, selected letter, answer text, errors, timer, finish & answer flows,
+ * and all open/filled report forms.
  */
 export function clearGameState(s: ClearableGameSetters): void {
   s.resetFinishFlow();
@@ -134,8 +134,8 @@ export type GameStarter = {
 };
 
 /**
- * Başlat / yeniden dene / yeniden oyna akışı. Tek uçan istek kilidi taşır:
- * çift dokunuşta ikinci istek hiç başlamaz.
+ * Start / retry / play-again flow. Holds a single-flight lock so a double tap
+ * never starts a second request.
  */
 export function createGameStarter(
   actions: GameStartActions,

@@ -23,7 +23,7 @@ export const metadata: Metadata = {
   description: "Türkçe pasaparola oyunu",
 };
 
-// Android Chrome: klavye açılınca sayfa da küçülsün, oyun ekranı altında kalmasın.
+// Android Chrome: shrink the page when the keyboard opens so the game screen is not covered.
 export const viewport: Viewport = { interactiveWidget: "resizes-content" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

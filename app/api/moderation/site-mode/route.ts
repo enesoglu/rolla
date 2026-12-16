@@ -27,6 +27,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "mode must be open, login or closed" }, { status: 400 });
   }
 
-  await setSiteMode(mode, gate.userId, "Yönetici değiştirdi");
+  await setSiteMode(mode, gate.userId, "Changed by admin");
   return NextResponse.json({ mode });
 }

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 
 import type { ReviewQuestionPayload, ReviewRequestResult } from "../../lib/submit-review";
-import type { KontrolActions, KontrolState } from "./kontrol-flow";
-import { createKontrolWiring } from "./kontrol-wiring";
+import type { ReviewActions, ReviewState } from "./review-flow";
+import { createReviewWiring } from "./review-wiring";
 
 const QUESTION: ReviewQuestionPayload = {
   questionId: 7,
@@ -23,7 +23,7 @@ const queueWith = (value: ReviewQuestionPayload | null): ReviewRequestResult => 
   value: { question: value, judgedToday: value ? 0 : 1 },
 });
 
-const state = (over: Partial<KontrolState>): KontrolState => ({
+const state = (over: Partial<ReviewState>): ReviewState => ({
   phase: "question",
   question: QUESTION,
   judgedToday: 0,
@@ -32,7 +32,7 @@ const state = (over: Partial<KontrolState>): KontrolState => ({
   ...over,
 });
 
-const LOADING: KontrolState = {
+const LOADING: ReviewState = {
   phase: "loading",
   question: null,
   judgedToday: 0,
@@ -41,30 +41,30 @@ const LOADING: KontrolState = {
 };
 
 type WiringHarness = {
-  wiring: ReturnType<typeof createKontrolWiring>;
+  wiring: ReturnType<typeof createReviewWiring>;
   fetchQueue: Mock;
   submit: Mock;
   focusHeading: Mock;
   focusNextQuestion: Mock;
-  states: KontrolState[];
+  states: ReviewState[];
 };
 
-/** Üretim istemcisiyle AYNI bağımlılıklarla örneklenir; yalnız uçlar sahte. */
+/** Instantiated with the SAME dependencies as the production client; only endpoints are mocked. */
 function harness(
   overrides: {
     fetchQueue?: () => Promise<ReviewRequestResult>;
     submit?: (request: unknown) => Promise<unknown>;
   } = {},
 ): WiringHarness {
-  const states: KontrolState[] = [];
+  const states: ReviewState[] = [];
   const fetchQueue = vi.fn(overrides.fetchQueue ?? (async () => queueWith(QUESTION)));
   const submit = vi.fn(overrides.submit ?? (async () => ({ ok: true as const })));
   const focusHeading = vi.fn();
   const focusNextQuestion = vi.fn();
 
-  const wiring = createKontrolWiring({
+  const wiring = createReviewWiring({
     fetchQueue: fetchQueue as unknown as () => Promise<ReviewRequestResult>,
-    submit: submit as unknown as KontrolActions["submit"],
+    submit: submit as unknown as ReviewActions["submit"],
     isMounted: () => true,
     onUnauthorized: () => {},
     setState: (next) => states.push(next),
@@ -73,16 +73,16 @@ function harness(
   return { wiring, fetchQueue, submit, focusHeading, focusNextQuestion, states };
 }
 
-/** İstemcinin render etkisi: wiring'e aynı hedeflerle odağı uygula. */
-function syncFocus(h: WiringHarness, next: KontrolState): void {
+/** Client's render effect: apply focus to the same targets via wiring. */
+function syncFocus(h: WiringHarness, next: ReviewState): void {
   h.wiring.syncFocus(next, {
     heading: h.focusHeading,
     nextQuestionButton: h.focusNextQuestion,
   });
 }
 
-describe("createKontrolWiring — kuyruk ve bağlantı", () => {
-  it("kuyruk geldiğinde state'i taşır ve başlığı odaklar", async () => {
+describe("createReviewWiring — queue and wiring", () => {
+  it("commits state and focuses the heading when the queue arrives", async () => {
     const h = harness();
 
     await h.wiring.load();
@@ -93,7 +93,7 @@ describe("createKontrolWiring — kuyruk ve bağlantı", () => {
     expect(h.focusNextQuestion).not.toHaveBeenCalled();
   });
 
-  it("görülen sorunun işleyicisi o soruya hüküm gönderir", async () => {
+  it("handler for the shown question submits a verdict for that question", async () => {
     const h = harness();
     await h.wiring.load();
 
@@ -102,7 +102,7 @@ describe("createKontrolWiring — kuyruk ve bağlantı", () => {
     expect(h.submit).toHaveBeenCalledWith({ questionId: QUESTION.questionId, verdict: "broken" });
   });
 
-  it("soru yokken işleyici hiçbir şey yapmaz", async () => {
+  it("handler does nothing when there is no question", async () => {
     const h = harness({ fetchQueue: async () => queueWith(null) });
     await h.wiring.load();
 
@@ -112,8 +112,8 @@ describe("createKontrolWiring — kuyruk ve bağlantı", () => {
   });
 });
 
-describe("createKontrolWiring — eski çizim, yeni soru", () => {
-  it("eski bir çizimin işleyicisi yeni soruya hükmedemez", async () => {
+describe("createReviewWiring — stale render, new question", () => {
+  it("an older render's handler cannot judge a new question", async () => {
     const h = harness({
       fetchQueue: vi.fn()
         .mockResolvedValueOnce(queueWith(QUESTION))
@@ -122,12 +122,12 @@ describe("createKontrolWiring — eski çizim, yeni soru", () => {
     await h.wiring.load();
     await h.wiring.verdictHandler(QUESTION.questionId)("broken");
 
-    // İlk hüküm tamamlanınca sıradaki soru GERÇEKTEN ekrana gelmiş olmalı:
-    // kilit hâlâ ilk işteyken gönderilen ikinci olay, soru bağlantısını değil
-    // yalnızca kilidi sınardı.
+    // After the first verdict finishes, the next question must actually be on
+    // screen: a second tap while still locked would only test the lock, not the
+    // question binding.
     await vi.waitFor(() => expect(h.wiring.state.question?.questionId).toBe(NEXT.questionId));
 
-    const staleHandler = h.wiring.verdictHandler(QUESTION.questionId); // eski çizim
+    const staleHandler = h.wiring.verdictHandler(QUESTION.questionId); // older render
     staleHandler("sound");
 
     expect(h.submit).toHaveBeenCalledTimes(1);
@@ -138,25 +138,25 @@ describe("createKontrolWiring — eski çizim, yeni soru", () => {
   });
 });
 
-describe("createKontrolWiring — odak", () => {
-  it("yeni soru ve yeni aşamayla başlığa odak; yüklemede hiçbir yere", () => {
+describe("createReviewWiring — focus", () => {
+  it("focuses the heading on a new question or phase; moves nowhere on loading", () => {
     const h = harness();
 
-    syncFocus(h, LOADING); // yükleme aşamasında odak kıpırdamaz
+    syncFocus(h, LOADING); // focus does not move while loading
     expect(h.focusHeading).not.toHaveBeenCalled();
 
-    syncFocus(h, state({})); // ilk soru: başlığa
+    syncFocus(h, state({})); // first question: heading
     expect(h.focusHeading).toHaveBeenCalledTimes(1);
     expect(h.focusNextQuestion).not.toHaveBeenCalled();
 
-    syncFocus(h, state({ question: NEXT })); // sıradaki soru: başlığa
+    syncFocus(h, state({ question: NEXT })); // next question: heading
     expect(h.focusHeading).toHaveBeenCalledTimes(2);
 
-    syncFocus(h, state({ phase: "empty", question: null })); // boş kuyruk: başlığa
+    syncFocus(h, state({ phase: "empty", question: null })); // empty queue: heading
     expect(h.focusHeading).toHaveBeenCalledTimes(3);
   });
 
-  it("aynı soruda hata metni odak kıpırdatmaz", () => {
+  it("does not move focus when an error message appears on the same question", () => {
     const h = harness();
     syncFocus(h, state({}));
     h.focusHeading.mockClear();
@@ -167,23 +167,23 @@ describe("createKontrolWiring — odak", () => {
     expect(h.focusNextQuestion).not.toHaveBeenCalled();
   });
 
-  it("kaydedildi işareti hüküm düğmesini götürünce odak 'Sıradaki soru'ya geçer", () => {
+  it("moves focus to 'Sıradaki soru' when saved removes the verdict buttons", () => {
     const h = harness();
     syncFocus(h, state({}));
     h.focusHeading.mockClear();
 
-    // Hüküm kaydedildi ama sıradaki soru gelmedi: aynı soru, saved işareti.
+    // Verdict saved, next question failed to arrive: same question, saved flag.
     syncFocus(h, state({ saved: true }));
 
     expect(h.focusNextQuestion).toHaveBeenCalledTimes(1);
     expect(h.focusHeading).not.toHaveBeenCalled();
 
-    // GET yeniden başarısız olsa da odak artık düğmededir; tekrar geçmez.
+    // Even if GET fails again, focus is already on the button; do not refocus.
     syncFocus(h, state({ saved: true }));
     expect(h.focusNextQuestion).toHaveBeenCalledTimes(1);
   });
 
-  it("kaydedildi işareti başka bir soruyla gelirse başlık odaklanır (new question wins)", () => {
+  it("focuses the heading when saved arrives alongside a different question (new question wins)", () => {
     const h = harness();
     syncFocus(h, state({}));
     h.focusHeading.mockClear();

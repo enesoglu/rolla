@@ -32,11 +32,11 @@ beforeEach(() => {
 });
 
 describe("denyUnlessModerator", () => {
-  it("redirects to /giris when nobody is signed in", async () => {
+  it("redirects to /login when nobody is signed in", async () => {
     authMock.mockResolvedValue(null);
 
-    await expect(denyUnlessModerator()).rejects.toThrow("NEXT_REDIRECT:/giris");
-    expect(redirectMock).toHaveBeenCalledWith("/giris");
+    await expect(denyUnlessModerator()).rejects.toThrow("NEXT_REDIRECT:/login");
+    expect(redirectMock).toHaveBeenCalledWith("/login");
   });
 
   it("returns the no-access screen for the user role, without redirecting", async () => {
@@ -60,11 +60,11 @@ describe("denyUnlessModerator", () => {
 });
 
 describe("denyUnlessAdmin", () => {
-  it("redirects to /giris when nobody is signed in", async () => {
+  it("redirects to /login when nobody is signed in", async () => {
     authMock.mockResolvedValue(null);
 
-    await expect(denyUnlessAdmin()).rejects.toThrow("NEXT_REDIRECT:/giris");
-    expect(redirectMock).toHaveBeenCalledWith("/giris");
+    await expect(denyUnlessAdmin()).rejects.toThrow("NEXT_REDIRECT:/login");
+    expect(redirectMock).toHaveBeenCalledWith("/login");
   });
 
   it("returns the no-access screen for both user and moderator roles, without redirecting", async () => {

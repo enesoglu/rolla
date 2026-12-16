@@ -24,7 +24,7 @@ function renderGroup(group: QueueGroup) {
         ))}
 
         <Link
-          href={`/moderasyon/soru/${group.questionId}`}
+          href={`/moderation/questions/${group.questionId}`}
           className={ROW_LINK_CLASS}
         >
           İncele
@@ -37,11 +37,11 @@ function renderGroup(group: QueueGroup) {
 /** One link per report type plus "all"; the active one is marked. */
 function renderFilter(activeType: ReportType | null) {
   const items: { type: ReportType | null; label: string; href: string }[] = [
-    { type: null, label: "Tümü", href: "/moderasyon" },
+    { type: null, label: "Tümü", href: "/moderation" },
     ...REPORT_TYPES.map((type) => ({
       type,
       label: REPORT_TYPE_LABELS[type],
-      href: `/moderasyon?tur=${type}`,
+      href: `/moderation?type=${type}`,
     })),
   ];
 

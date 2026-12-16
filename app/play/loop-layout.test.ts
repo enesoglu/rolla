@@ -30,8 +30,8 @@ function allGridEdgeKeys(): Set<string> {
   return keys;
 }
 
-describe("loopCell — 8 × 7 kenar yerleşimi", () => {
-  it("26 harf, 8 × 7 ızgaranın 26 kenar hücresinin tamamını tam birer kez doldurur", () => {
+describe("loopCell — 8 × 7 perimeter placement", () => {
+  it("26 letters fill all 26 perimeter cells of the 8 × 7 grid exactly once", () => {
     expect(LOOP_COLS).toBe(8);
     expect(LOOP_ROWS).toBe(7);
     expect(LOOP_CAPACITY).toBe(26);
@@ -43,7 +43,7 @@ describe("loopCell — 8 × 7 kenar yerleşimi", () => {
     expect(emptyLoopCells(26)).toEqual([]);
   });
 
-  it("25 harf tam bir boş plaka bırakır ve boş kalan yuva sonuncudur", () => {
+  it("25 letters leave one empty plate at the last slot", () => {
     const letters25 = Array.from({ length: 25 }, (_, i) => loopCell(i, 25));
     const letters26 = Array.from({ length: 26 }, (_, i) => loopCell(i, 26));
     const empties = emptyLoopCells(25);
@@ -57,25 +57,25 @@ describe("loopCell — 8 × 7 kenar yerleşimi", () => {
     expect(combined).toEqual(allGridEdgeKeys());
   });
 
-  it("sol üstten başlar ve kesintisiz saat yönünde döner", () => {
+  it("starts at top-left and proceeds continuously clockwise", () => {
     const cells = Array.from({ length: 26 }, (_, i) => loopCell(i, 26));
 
-    // Dört köşe ve tur sonu (sol üstün hemen altı)
+    // Four corners and end of loop (just below top-left)
     expect(cells[0]).toEqual({ row: 1, col: 1 });
     expect(cells[7]).toEqual({ row: 1, col: 8 });
     expect(cells[13]).toEqual({ row: 7, col: 8 });
     expect(cells[20]).toEqual({ row: 7, col: 1 });
     expect(cells[25]).toEqual({ row: 2, col: 1 });
 
-    // Ardışık her hücre çifti (25 -> 0 dahil) kenar komşusudur.
+    // Every consecutive pair of cells (including 25 -> 0) is edge-adjacent.
     for (let i = 0; i < cells.length; i++) {
       const a = cells[i];
       const b = cells[(i + 1) % cells.length];
       const manhattan = Math.abs(a.row - b.row) + Math.abs(a.col - b.col);
-      expect(manhattan, `adım ${i} -> ${(i + 1) % cells.length}`).toBe(1);
+      expect(manhattan, `step ${i} -> ${(i + 1) % cells.length}`).toBe(1);
     }
 
-    // Merkez (satır 4, sütun 4.5) etrafındaki ekran açısı her adımda saat yönünde artar.
+    // Screen angle around the center (row 4, col 4.5) increases clockwise at each step.
     const centerRow = (LOOP_ROWS + 1) / 2;
     const centerCol = (LOOP_COLS + 1) / 2;
     const baseAngle = Math.atan2(cells[0].row - centerRow, cells[0].col - centerCol);
@@ -89,7 +89,7 @@ describe("loopCell — 8 × 7 kenar yerleşimi", () => {
     }
   });
 
-  it("geçersiz indeks veya harf sayısında RangeError fırlatır", () => {
+  it("throws RangeError on invalid index or count", () => {
     expect(() => loopCell(-1, 26)).toThrow(RangeError);
     expect(() => loopCell(26, 26)).toThrow(RangeError);
     expect(() => loopCell(25, 25)).toThrow(RangeError);
@@ -98,8 +98,8 @@ describe("loopCell — 8 × 7 kenar yerleşimi", () => {
   });
 });
 
-describe("stripOrder — kısa ekranda yatay şerit sırası", () => {
-  it("aktif harfi görünür başa yakın yuvaya alır ve tüm harfleri bire bir korur", () => {
+describe("stripOrder — horizontal strip order on short viewports", () => {
+  it("moves active letter near the visible start while preserving a bijection of all letters", () => {
     for (const activeIndex of [0, 3, 19, 25]) {
       const orders = Array.from({ length: 26 }, (_, i) => stripOrder(i, 26, activeIndex));
       expect(orders[activeIndex]).toBe(2);
@@ -107,7 +107,7 @@ describe("stripOrder — kısa ekranda yatay şerit sırası", () => {
     }
   });
 
-  it("aktif harf yoksa doğal alfabe sırasını korur", () => {
+  it("preserves natural alphabet order when no letter is active", () => {
     const orders = Array.from({ length: 26 }, (_, i) => stripOrder(i, 26, -1));
     expect(orders).toEqual(Array.from({ length: 26 }, (_, i) => i));
   });

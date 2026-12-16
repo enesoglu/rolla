@@ -12,31 +12,31 @@ export type AnswerFormProps = {
   answerText: string;
   onAnswerChange: (value: string) => void;
   /**
-   * Cevabı işler. Boş string pas demek — sunucu da boş cevabı pas sayıyor.
-   * Dönen değer "cevabın ait olduğu oyun hâlâ sürüyor" demektir: `false`
-   * dönerse (sonuçlar geldi, yeni oyun açıldı, sayfa gitti) işlem bitince
-   * odak GERİ VERİLMEZ — eski oyunun geç gelen cevabı yeni oyunun kutusunu
-   * odaktan çıkarmasın.
+   * Resolves an answer. Empty string means pass — the server also treats an
+   * empty answer as a pass. Return value means "the game this answer belongs
+   * to is still live": if `false` (results arrived, new game started, or page
+   * unmounted), focus is NOT returned when finished so a late response from an
+   * old game cannot steal focus from the new game's input.
    */
   onResolve: (answer: string) => Promise<boolean>;
   inputRef: RefObject<HTMLInputElement | null>;
   /**
-   * Tek uçan istek kilidi. Kilit burada, senkron: iki dokunuş yeniden render
-   * arasına sığabilir, o yüzden `pending` prop'una güvenilmez.
+   * Single-flight lock. Lives here and is synchronous: two taps can fit
+   * between re-renders, so the `pending` prop alone cannot be trusted.
    */
   flight: SingleFlight;
-  /** `flight.busy`nin render'a yansıması; yalnızca arayüz (aria-disabled) için. */
+  /** Render reflection of `flight.busy`; used solely for UI (`aria-disabled`). */
   pending: boolean;
-  /** Son isteğin başarısız olduğunu söyleyen kısa mesaj; yoksa null. */
+  /** Short message explaining the last request failed; null when none. */
   error: string | null;
-  /** Etiket ve düğme metinlerinin dili; verilmezse Türkçe. */
+  /** Locale for labels and button copy; defaults to Turkish. */
   locale?: Locale;
 };
 
 /**
- * Cevap kutusu ve onun tüm giriş yolları (Enter, Tab, Pas, Gönder). Kasıtlı
- * olarak hook içermiyor: düz bir fonksiyon gibi çağrılıp dönen element ağacı
- * gezilebiliyor, böylece testte jsdom kurmadan handler'lar doğrudan tetiklenir.
+ * Answer box and all of its input paths (Enter, Tab, Pas, Gönder). Deliberately
+ * hook-free: callable as a plain function whose element tree can be inspected
+ * and handlers triggered directly in tests without jsdom.
  */
 export function AnswerForm({
   answerText,
@@ -50,17 +50,18 @@ export function AnswerForm({
 }: AnswerFormProps) {
   const t = TEXTS[locale].game;
   /**
-   * Telefonda input odağı giderse klavye kapanır, sayfa zıplar ve kullanıcı
-   * her soruda kutuya yeniden dokunmak zorunda kalır. Odak iki kez input'a
-   * verilir: işlemden ÖNCE, jestin senkron çağrı yığınında (iOS klavyeyi
-   * ancak jestin içindeki focus() ile geri açar) ve işlemden SONRA — ama
-   * yalnızca cevabın ait olduğu oyun hâlâ sürüyorsa. Odak zaten input'taysa
-   * ikisi de no-op.
+   * Losing input focus on phones closes the keyboard, jumps the layout, and
+   * forces the user to tap the box again on every question. Focus is applied
+   * twice: BEFORE the request, on the synchronous call stack of the gesture (iOS
+   * only reopens the keyboard via focus() inside the gesture), and AFTER — but
+   * only if the game this answer belongs to is still live. Both are no-ops if
+   * the input already has focus.
    *
-   * İstek uçarken gelen her giriş (Gönder, Pas, Enter, Tab) `flight` tarafından
-   * yok sayılır: ikinci istek hiç başlamaz. Kilit başarıyla da hatayla da
-   * bırakılır. Yok sayılan dokunuşta da odak verilir (ilk satır) — klavye
-   * kapanmasın — ama sonuçlanacak bir iş olmadığı için ikinci odak koşullu.
+   * Any input arriving while a request is in flight (Gönder, Pas, Enter, Tab)
+   * is ignored by `flight`: no second request starts. The lock is released on
+   * both success and error. Focus is still applied on an ignored tap (first
+   * line) so the keyboard stays open, while the post-request focus is
+   * conditional since nothing ran.
    */
   async function resolveKeepingFocus(answer: string) {
     inputRef.current?.focus();
@@ -69,24 +70,25 @@ export function AnswerForm({
       try {
         roundStillLive = await onResolve(answer);
       } finally {
-        // `onResolve` fırlarsa oyun sürüyordur: klavye açık kalsın.
+        // If `onResolve` throws, the game is still live: keep the keyboard open.
         if (roundStillLive) inputRef.current?.focus();
       }
     });
   }
 
   function handleSubmit(e: FormEvent) {
-    // Gönder ve Enter'ın ortak yolu. Butonlar yeni jest giriş noktaları:
-    // kullanıcı hiç tuşa basmadan doğrudan dokunmuş olabilir, ses bağlamı bu
-    // noktaya kadar hiç ısınmamış olabilir — bu yüzden her şeyden önce.
+    // Shared path for Gönder and Enter. Buttons are new gesture entry points:
+    // the user may have tapped directly without pressing any key yet, so the
+    // audio context may not be primed yet — prime before anything else.
     primeAudioContext();
     e.preventDefault();
     return resolveKeepingFocus(answerText);
   }
 
   /**
-   * Pas'ın TEK yolu: Pas butonu da Tab kısayolu da buradan geçer, ayrı bir
-   * pas mantığı yok. Yazılı metin görmezden gelinir, boş cevap gönderilir.
+   * SINGLE path for passing: both the Pas button and the Tab shortcut go
+   * through here with no separate pass logic. Any typed text is ignored and an
+   * empty answer is sent.
    */
   function pass() {
     primeAudioContext();
@@ -95,21 +97,21 @@ export function AnswerForm({
 
   function handleKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key === "Tab") {
-      // Tarayıcının varsayılan Tab davranışı odağı bir sonraki elemana taşır;
-      // burada Tab'ı pas geçme kısayolu olarak kullanıyoruz, odak kutuda kalır.
+      // Browser default Tab moves focus to the next element; here Tab acts as
+      // a pass shortcut while keeping focus in the input.
       e.preventDefault();
       return pass();
     }
 
-    // Safari/iOS, AudioContext.resume()'un gerçek jest handler'ının senkron
-    // çağrı yığınında olmasını istiyor — burada, herhangi bir await'ten önce.
+    // Safari/iOS requires AudioContext.resume() on the synchronous call stack
+    // of a real gesture handler — right here, before any await.
     primeAudioContext();
   }
 
   /**
-   * Butona basış (mouse ve dokunmanın emüle ettiği mousedown) odağı butona
-   * taşır ve input'u blur eder. Varsayılanı engellemek odağı input'ta tutar;
-   * click yine de normal ateşlenir.
+   * Pressing a button (mousedown from mouse or emulated by touch) moves focus
+   * to the button and blurs the input. Preventing default keeps focus on the
+   * input while click still fires normally.
    */
   function keepInputFocus(e: MouseEvent) {
     e.preventDefault();
@@ -122,8 +124,8 @@ export function AnswerForm({
         value={answerText}
         onChange={(e) => onAnswerChange(e.target.value)}
         onKeyDown={handleKeyDown}
-        // Sunucunun kabul edeceği en uzun cevap: kutu daha uzununu
-        // yazdırmaz, oyuncu reddedilecek bir cevabı hiç gönderemez.
+        // Server's maximum accepted answer length: the input prevents typing longer
+        // answers so the player never submits one that would be rejected.
         maxLength={ANSWER_MAX_LENGTH}
         aria-label={t.answerLabel}
         aria-describedby={CLUE_ID}
@@ -131,15 +133,16 @@ export function AnswerForm({
         autoComplete="off"
       />
       {/*
-        Butonlar cevap kutusunun ALTINDA, tam genişlikte: önce sarı "Pas",
-        sonra daha geniş kobalt "Gönder". Sabit piksel genişliği yok, bu yüzden
-        form genişliğinin dışına taşıp yatay kaydırma çıkaramazlar.
+        Buttons sit BELOW the answer input at full width: yellow "Pas" first,
+        then wider cobalt "Gönder". No fixed pixel widths, so they cannot
+        overflow the form width and cause horizontal scrolling.
 
-        İstek uçarken butonlar aria-disabled: kilidi `flight` sağlıyor, bu sadece
-        görünüm. Gerçek `disabled` KULLANILMIYOR — devre dışı buton fare olaylarını
-        yutar, böylece çift dokunuşun ikinci dokunuşunda onMouseDown korumamız
-        çalışmaz ve input odağı (telefonda klavye) kaybolabilir. Cevap kutusu da
-        bilerek açık bırakılıyor: input devre dışı kalırsa klavye kapanır.
+        While a request is in flight, buttons use aria-disabled: `flight` holds
+        the real lock, this is visual only. Native `disabled` is NOT used — a
+        disabled button swallows mouse events, which would skip our onMouseDown
+        focus guard on the second tap of a double tap and drop input focus
+        (closing the phone keyboard). The input is also kept enabled: disabling
+        it would close the keyboard.
       */}
       <div className="flex w-full gap-sm">
         <button
@@ -151,7 +154,7 @@ export function AnswerForm({
         >
           {t.pass}
         </button>
-        {/* Gönder bir submit butonu: Enter'la aynı form onSubmit'inden geçer. */}
+        {/* Gönder is a submit button: goes through the same form onSubmit as Enter. */}
         <button
           type="submit"
           onMouseDown={keepInputFocus}
@@ -161,7 +164,7 @@ export function AnswerForm({
           {t.submit}
         </button>
       </div>
-      {/* Başarısız istekte harf ilerlemez; oyuncu neden ilerlemediğini görsün, aynı soruyu tekrar denesin. */}
+      {/* On a failed request the letter does not advance; show why so the player can retry the same question. */}
       {error ? (
         <p role="alert" className="text-danger text-sm">
           {error}

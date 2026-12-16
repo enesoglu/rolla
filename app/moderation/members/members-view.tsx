@@ -39,10 +39,10 @@ export type MembersViewProps = {
 
 function filterHref(filter: MemberFilter, page = 1): string {
   const params = new URLSearchParams();
-  if (filter === "all") params.set("filtre", "herkes");
-  if (page > 1) params.set("sayfa", String(page));
+  if (filter === "all") params.set("filter", "all");
+  if (page > 1) params.set("page", String(page));
   const qs = params.toString();
-  return qs ? `/moderasyon/uyeler?${qs}` : "/moderasyon/uyeler";
+  return qs ? `/moderation/members?${qs}` : "/moderation/members";
 }
 
 function roleNote(role: MemberRow["role"]): string | null {
@@ -336,7 +336,7 @@ function renderManualList(questions: readonly ManualLookQuestion[]) {
         {questions.map((q) => (
           <li key={q.questionId}>
             <Link
-              href={`/moderasyon/soru/${q.questionId}`}
+              href={`/moderation/questions/${q.questionId}`}
               className={`${TOUCH_TARGET_CLASS} inline-flex items-center font-bold text-accent hover:underline`}
             >
               {formatLetter(q.letter)} — {q.clue}

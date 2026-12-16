@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { ReportStatus, ReportType } from "../../lib/moderation-types";
-import { formatTrustScore } from "./uyeler/members-copy";
+import { formatTrustScore } from "./members/members-copy";
 import {
   formatDateTime,
   REPORT_STATUS_LABELS,

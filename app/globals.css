@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 /*
- * Emaye sokak ve kapı numarası tabelalarından esinlenen renk ve tipografi
- * token'ları. Mevcut semantik isimler (background, surface, accent, success,
- * danger, muted...) diğer sayfalar kullandığı için yeni palete bağlanarak
- * korunur; her iki temada da metin kontrastı en az 4.5:1'dir.
+ * Color and typography tokens inspired by enamel street and house-number
+ * plates. Existing semantic names (background, surface, accent, success,
+ * danger, muted...) are mapped to the new palette so other pages keep working;
+ * text contrast is at least 4.5:1 in both themes.
  */
 :root {
   color-scheme: light dark;
@@ -43,16 +43,16 @@
   --radius-md: 0.5rem;
 
   /*
-   * DİKKAT — iki ayrı çakışma burada birden çözülüyor:
-   * 1. --spacing-xs/sm/md/lg/xl ile ÇAKIŞMAYIN: Tailwind v4'te w-/h-/
-   *    max-w-/min-w-/size- utility'leri --spacing-* skalasını da kullanır
-   *    ve bu, aynı isimdeki yerleşik --container-* varsayılanının önüne
-   *    geçer — "max-w-md" burada --spacing-md'ye (1rem) çöker, beklenen
-   *    container genişliğine değil.
-   * 2. Tailwind'in KENDİ ayırdığı isimlerle de çakışmayın: "prose" böyle
-   *    bir isim — max-w-prose, tarayıcıda ölçüldü, --container-prose'u
-   *    yok sayıp sabit 65ch üretiyor. O yüzden "field"/"text" gibi
-   *    Tailwind'in hiç tanımadığı isimler kullanılıyor.
+   * NOTE — two separate collisions are resolved here at once:
+   * 1. Do NOT collide with --spacing-xs/sm/md/lg/xl: in Tailwind v4, w-/h-/
+   *    max-w-/min-w-/size- utilities also read the --spacing-* scale, which
+   *    takes precedence over the built-in --container-* default of the same
+   *    name — "max-w-md" would collapse to --spacing-md (1rem) instead of the
+   *    expected container width.
+   * 2. Do NOT collide with Tailwind's OWN reserved names either: "prose" is
+   *    one — max-w-prose, measured in the browser, ignores --container-prose
+   *    and emits a fixed 65ch. That is why names Tailwind does not know at all
+   *    ("field"/"text") are used.
    */
   --container-field: 28rem;
   --container-text: 42rem;
@@ -62,8 +62,8 @@
   :root {
     --color-wall: #101a3a;
     --color-panel: #1a2750;
-    /* Emaye plakalar koyu temada da kendi renklerini korur; kenarları açılır,
-       yoksa lacivert kenar lacivert duvarda kaybolur. */
+    /* Enamel plates keep their own colors in dark theme; their borders lighten,
+       otherwise the navy border would disappear against the navy wall. */
     --plate-edge: #b3c0e6;
 
     --color-foreground: var(--color-enamel);
@@ -122,7 +122,7 @@ body {
   font-family: var(--font-sans);
 }
 
-/* base katmanı: yardımcı sınıflar (font-semibold, outline-none) bunları ezebilsin. */
+/* base layer: utility classes (font-semibold, outline-none) must be able to override these. */
 @layer base {
   h1,
   h2,
@@ -131,7 +131,7 @@ body {
     font-weight: 700;
   }
 
-  /* Klavye odağı her interaktif öğede net görünür. */
+  /* Keyboard focus is clearly visible on every interactive element. */
   :where(button, input, textarea, select, a, summary, [tabindex]):focus-visible {
     outline: 2.5px solid var(--color-focus);
     outline-offset: 2px;
@@ -139,8 +139,8 @@ body {
 }
 
 /*
- * Emaye harf plakası: 6px köşe, preslenmiş emaye iç çerçeve çizgisi ve
- * yalnızca aksiyona yanıt olarak 160 ms renk geçişi.
+ * Enamel letter plate: 6px radius, pressed enamel inner rim line, and
+ * a 160 ms color transition only in response to an action.
  */
 .plate {
   position: relative;
@@ -203,8 +203,8 @@ body {
   --plate-rim: rgba(251, 252, 250, 0.45);
 }
 
-/* Harfin çevresinde plaka kırmızısından ince bir boşluk: çapraz çizgi harfe
-   değmez, ikisi aynı renkte olduğu hâlde harf kesişimde de seçilir. */
+/* Thin gap of plate red around the letter: the diagonal stroke does not touch
+   the letter, so it remains legible at the intersection despite sharing the color. */
 .plate--wrong > .plate-letter {
   paint-order: stroke fill;
   -webkit-text-stroke: 4px var(--color-red);
@@ -236,9 +236,9 @@ body {
 }
 
 /*
- * 8 × 7 dikdörtgen halka: kenarda 26 plaka, ortada 6 × 5 alanda ipucu.
- * Telefonda hücre 44px (8 × 44 = 352px, 360px ekrana yatay kaydırmasız sığar);
- * hem genişlik hem yükseklik izin verdiğinde 76px'e kadar büyür.
+ * 8 × 7 rectangular loop: 26 plates on the perimeter, clue in the center 6 × 5 area.
+ * Cell is 44px on phones (8 × 44 = 352px, fits 360px screen without horizontal
+ * scroll); grows up to 76px when both width and height allow.
  */
 .game-screen {
   --loop-gap: 0px;
@@ -250,7 +250,7 @@ body {
     ),
     76px
   );
-  /* Üst satır ve cevap formu da halkayla aynı genişlikte: kenarlar hizalı kalır. */
+  /* Top row and answer form match the loop width so edges stay aligned. */
   --loop-width: calc(8 * var(--loop-cell) + 7 * var(--loop-gap));
 }
 
@@ -322,12 +322,13 @@ body {
 }
 
 /*
- * Görünür yükseklik küçüldüğünde (küçük telefonda klavye açıkken) halka tek bir
- * yatay şeride dönüşür, ipucu onun altına iner. data-compact'ı play-client verir
- * (bkz. compact-view.ts): medya sorgusu klavyeyi göremez. Halka sırası
- * aktif harf görünür kalacak biçimde döner ve tüm harfler kaydırmayla erişilebilir kalır.
- * scroll-snap YOK: sıra değişince tarayıcı eski hizalı harfi takip edip şeridi sona
- * kaydırıyor ve aktif harf görünmez oluyordu (Chromium'da ölçüldü).
+ * When visible height shrinks (on-screen keyboard open on a small phone), the
+ * loop turns into a single horizontal strip with the clue below it.
+ * play-client sets data-compact (see compact-view.ts): media queries cannot see
+ * the keyboard. The strip order rotates so the active letter stays visible and
+ * all letters remain reachable by scrolling.
+ * NO scroll-snap: on turn changes the browser followed the previously snapped
+ * letter and scrolled the strip to the end, hiding the active letter (measured in Chromium).
  */
 .game-screen[data-compact] {
   padding-top: var(--spacing-xs);
@@ -353,7 +354,7 @@ body {
   overflow-x: auto;
   overscroll-behavior-x: contain;
   gap: var(--spacing-xs);
-  /* Odak halkası (2.5px + 2px boşluk) kırpılmasın. */
+  /* Prevent clipping of the focus ring (2.5px + 2px offset). */
   padding: 5px;
   scrollbar-width: thin;
 }
@@ -383,14 +384,14 @@ body {
 }
 
 /*
- * Şikâyet formundaki radyo seçenekleri: input'un kendisi 44×44 dokunma hedefi
- * taşır, görsel daire ortada 18px kalır.
+ * Radio options in the report form: the input itself carries the 44×44 touch
+ * target while the visible circle stays 18px centered.
  */
 .report-radio {
   appearance: none;
   display: inline-grid;
-  /* Görünür daire 44px dokunma hedefinin SOL kenarına yaslanır: form, satırın
-     metin sütununda açıldığı için daire de sütunun sol kenarıyla hizalanır. */
+  /* The visible circle aligns to the LEFT edge of the 44px touch target:
+     the form opens in the row's text column, so the circle aligns with that edge. */
   place-content: center start;
   margin: 0;
   cursor: pointer;

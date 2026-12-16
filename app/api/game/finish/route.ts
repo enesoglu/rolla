@@ -9,9 +9,9 @@ export async function POST(request: Request) {
   const gate = await gatePlayer(request, { allowGuest: true, issueGuestKey: false });
   if (!gate.ok) return gate.response;
 
-  // Sıra: kapı (401/503) → limit (429) → gövde (400/413). Süre dolunca otomatik
-  // bitirme denemesi İLK başarısızlıktan sonra susar; tekrar deneme elle kalır
-  // (lib/finish-flow.ts). Limit, işte o elle hızlı tekrarları dizginler.
+  // Order: gate (401/503) -> rate limit (429) -> body (400/413). Auto-finish
+  // on timer expiry stops after the first failure; retries remain manual
+  // (lib/finish-flow.ts). The rate limit throttles rapid manual retries.
   const limit = rateLimiter.check(gate.guest ? "guest-finish" : "finish", gate.rateKey);
   if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
 
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
 
   const sessionId = parseBodyId(parsed.body.sessionId);
   if (sessionId === null) {
-    return NextResponse.json({ error: "sessionId zorunlu" }, { status: 400 });
+    return NextResponse.json({ error: "sessionId is required" }, { status: 400 });
   }
 
   const outcome = await finishGame({
@@ -30,10 +30,10 @@ export async function POST(request: Request) {
   });
 
   if (outcome.status === "not_found") {
-    return NextResponse.json({ error: "oturum bulunamadı" }, { status: 404 });
+    return NextResponse.json({ error: "Session not found" }, { status: 404 });
   }
   if (outcome.status === "forbidden") {
-    return NextResponse.json({ error: "Bu oturum size ait değil" }, { status: 403 });
+    return NextResponse.json({ error: "Session does not belong to you" }, { status: 403 });
   }
 
   return NextResponse.json(outcome.result);

@@ -45,7 +45,7 @@ const listMock = vi.mocked(listMembers);
 
 const signedInAs = (role: string) => authMock.mockResolvedValue({ user: { id: "u1", role } });
 
-const render = (query: { filtre?: string | string[]; sayfa?: string | string[] } = {}) =>
+const render = (query: { filter?: string | string[]; page?: string | string[] } = {}) =>
   MembersAdminPage({ searchParams: Promise.resolve(query) });
 
 beforeEach(() => {
@@ -53,11 +53,11 @@ beforeEach(() => {
   listMock.mockClear();
 });
 
-describe("/moderasyon/uyeler page — admin-only server gate", () => {
-  it("redirects a visitor who is not signed in to /giris without reading members", async () => {
+describe("/moderation/members page — admin-only server gate", () => {
+  it("redirects a visitor who is not signed in to /login without reading members", async () => {
     authMock.mockResolvedValue(null);
 
-    await expect(render()).rejects.toThrow("NEXT_REDIRECT:/giris");
+    await expect(render()).rejects.toThrow("NEXT_REDIRECT:/login");
     expect(listMock).not.toHaveBeenCalled();
   });
 
@@ -87,10 +87,10 @@ describe("/moderasyon/uyeler page — admin-only server gate", () => {
     });
   });
 
-  it("passes ?filtre=herkes and ?sayfa=2 to listMembers for an admin", async () => {
+  it("passes ?filter=all and ?page=2 to listMembers for an admin", async () => {
     signedInAs("admin");
 
-    await render({ filtre: "herkes", sayfa: "2" });
+    await render({ filter: "all", page: "2" });
 
     expect(listMock).toHaveBeenCalledWith({
       filter: "all",
@@ -132,7 +132,7 @@ describe("/moderasyon/uyeler page — admin-only server gate", () => {
       counts: { lowAccuracy: 2, all: 2 },
     });
 
-    const page = await render({ filtre: "herkes" });
+    const page = await render({ filter: "all" });
 
     expect(page.props.manualByMember).toEqual({
       "revoked-1": [{ questionId: 9, letter: "a", clue: "bir ipucu" }],

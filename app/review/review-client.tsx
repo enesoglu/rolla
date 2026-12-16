@@ -5,32 +5,32 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { fetchReviewQuestion, submitReview } from "../../lib/submit-review";
 import {
-  INITIAL_KONTROL_STATE,
-  type KontrolState,
-} from "./kontrol-flow";
-import { createKontrolWiring } from "./kontrol-wiring";
-import { KontrolScreen } from "./kontrol-screen";
+  INITIAL_REVIEW_STATE,
+  type ReviewState,
+} from "./review-flow";
+import { createReviewWiring } from "./review-wiring";
+import { ReviewScreen } from "./review-screen";
 
 /**
- * Kontrol ekranının istemci tarafı: state, odak ve çizim. Tüm bağlantı
- * mantığı hook içermeyen fabrikada (kontrol-wiring.ts → kontrol-flow.ts);
- * bu bileşen yalnız state'i, render etkisini ve çizimi taşır (bkz.
- * app/play/play-client.tsx — aynı ayrım).
+ * Client side of the review screen: state, focus and rendering. All wiring
+ * logic lives in the hook-free factory (review-wiring.ts -> review-flow.ts);
+ * this component only holds React state, effects and rendering (see
+ * app/play/play-client.tsx for the same separation).
  */
-export default function KontrolClient() {
+export default function ReviewClient() {
   const router = useRouter();
-  const [state, setState] = useState<KontrolState>(INITIAL_KONTROL_STATE);
+  const [state, setState] = useState<ReviewState>(INITIAL_REVIEW_STATE);
   const [busy, setBusy] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const nextButtonRef = useRef<HTMLButtonElement>(null);
   const mountedRef = useRef(true);
 
   const [wiring] = useState(() =>
-    createKontrolWiring({
+    createReviewWiring({
       fetchQueue: fetchReviewQuestion,
       submit: submitReview,
       isMounted: () => mountedRef.current,
-      onUnauthorized: () => router.replace("/giris"),
+      onUnauthorized: () => router.replace("/login"),
       onBusyChange: setBusy,
       setState,
     }),
@@ -44,11 +44,11 @@ export default function KontrolClient() {
     };
   }, [wiring]);
 
-  // Odak: yeni soru ya da yeni aşamayla başlığa; kaydedildi işareti hüküm
-  // düğmelerini kaldırınca "Sıradaki soru" düğmesine. Karar wiring'de
-  // (syncFocus); burada yalnız render etkisi uygular. Eski bir çizimin olayı
-  // eski soruya bağlıdır: onVerdict GÖRÜLEN sorunun kimliğini taşır, akış
-  // uyuşmayan hüküm isteğini hiç atmaz.
+  // Focus: move to the heading on a new question or phase; move to "Sıradaki soru"
+  // when the saved indicator removes the verdict buttons. The decision lives in
+  // wiring (syncFocus); this only runs the render effect. Events from an older
+  // render remain bound to the older question: onVerdict carries the SHOWN
+  // question id, and the flow drops mismatched verdict requests.
   useEffect(() => {
     wiring.syncFocus(state, {
       heading: () => headingRef.current?.focus(),
@@ -57,7 +57,7 @@ export default function KontrolClient() {
   }, [state, wiring]);
 
   return (
-    <KontrolScreen
+    <ReviewScreen
       phase={state.phase}
       question={state.question ?? undefined}
       judgedToday={state.judgedToday}

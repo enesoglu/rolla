@@ -1,19 +1,20 @@
 /**
- * Klavye açıkken halka tek satırlık şeride döner. Ölçü `visualViewport`:
- * Android Chrome ve iOS Safari klavye açılınca yalnız GÖRÜNEN alanı küçültür,
- * sayfanın yüksekliği (ve `max-height` medya sorguları) aynı kalır.
+ * When the keyboard is open, the loop collapses to a single-row strip. Measured
+ * via `visualViewport`: Android Chrome and iOS Safari only shrink the VISIBLE
+ * viewport when the keyboard opens, leaving page height (and `max-height` media
+ * queries) unchanged.
  */
 export const COMPACT_MAX_HEIGHT = 520;
 
 type ViewportSize = { height: number; scale: number };
 
-/** Yakınlaştırma da `height`ı küçültür; `scale` ile çarpmak onu ayıklar. */
+/** Pinch-zoom also shrinks `height`; multiplying by `scale` filters it out. */
 export function isCompactView(viewport: ViewportSize | null | undefined, windowHeight: number): boolean {
   const height = viewport ? viewport.height * viewport.scale : windowHeight;
   return height <= COMPACT_MAX_HEIGHT;
 }
 
-/** useSyncExternalStore için abone olma ve okuma. */
+/** Subscribe and read helpers for useSyncExternalStore. */
 export function subscribeCompactView(onChange: () => void): () => void {
   const target: EventTarget = window.visualViewport ?? window;
   target.addEventListener("resize", onChange);

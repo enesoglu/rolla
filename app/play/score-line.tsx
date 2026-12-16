@@ -2,8 +2,8 @@ import type { SessionSummary } from "../../lib/session";
 import { DEFAULT_LOCALE, TEXTS, type Locale } from "../../lib/texts";
 
 /**
- * Oyun sırasındaki canlı skor: "6 doğru", "1 yanlış", "2 pas" biçiminde
- * orta nokta olmadan ayrı renkli sözcükler.
+ * Live score during gameplay: separate colored words ("6 doğru", "1 yanlış",
+ * "2 pas") without a middle dot.
  */
 export function ScoreLine({
   correctCount,

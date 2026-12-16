@@ -115,7 +115,7 @@ function renderResults(overrides: Partial<ResultsScreenProps> = {}) {
 }
 
 describe("formatDuration", () => {
-  it("süreyi m:ss biçiminde yazar", () => {
+  it("formats duration as m:ss", () => {
     expect(formatDuration(0)).toBe("0:00");
     expect(formatDuration(5)).toBe("0:05");
     expect(formatDuration(65)).toBe("1:05");
@@ -124,8 +124,8 @@ describe("formatDuration", () => {
   });
 });
 
-describe("ResultsScreen — özet, odak ve üst aksiyonlar", () => {
-  it("'19 doğru', '4 yanlış, 3 pas. Süre 4:36.', 'Yeniden oyna' ve 'Ana sayfa' gösterir", () => {
+describe("ResultsScreen — summary, focus and top actions", () => {
+  it("shows '19 doğru', '4 yanlış, 3 pas. Süre 4:36.', 'Yeniden oyna' and 'Ana sayfa'", () => {
     const headingRef = { current: null };
     const { props, tree } = renderResults({ headingRef });
 
@@ -149,7 +149,7 @@ describe("ResultsScreen — özet, odak ve üst aksiyonlar", () => {
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
-  it("yeni oyun başlarken 'Yeniden oyna' aria-disabled olur ve çift dokunuşu yutar", () => {
+  it("sets 'Yeniden oyna' aria-disabled and swallows double taps while starting a new game", () => {
     const { props, tree } = renderResults({ playAgainBusy: true });
     const playAgain = findOne(tree, buttonLabelled("Yeniden oyna"));
 
@@ -160,8 +160,8 @@ describe("ResultsScreen — özet, odak ve üst aksiyonlar", () => {
   });
 });
 
-describe("ResultsScreen — satırlar, plaka durum işaretleri ve sonuç sözcükleri", () => {
-  it("her satırda durumu gösteren plaka, ekran okuyucu sonuç sözcüğü ve doğru metinler vardır; satır buton değildir", () => {
+describe("ResultsScreen — rows, plate state marks and outcome words", () => {
+  it("renders status plate, screen-reader outcome word and copy per row; rows are not buttons", () => {
     const { tree } = renderResults();
     const rows = findAll(tree, byTag("li"));
 
@@ -173,7 +173,7 @@ describe("ResultsScreen — satırlar, plaka durum işaretleri ve sonuç sözcü
       expect(classesOf(row)).toContain("border-t");
     }
 
-    // 1. Doğru satır: Türkçe büyük İ, tick işareti, ekran okuyucu sözcüğü "doğru", "Sen:" yok
+    // 1. Correct row: Turkish uppercase İ, tick mark, screen-reader word "doğru", no "Sen:"
     const [correctRow, wrongRow, passedRow, unansweredRow] = rows;
     const correctPlate = findOne(correctRow, (el) => el.props["data-state"] !== undefined);
     expect(correctPlate.props["data-state"]).toBe("correct");
@@ -185,7 +185,7 @@ describe("ResultsScreen — satırlar, plaka durum işaretleri ve sonuç sözcü
     expect(textOf(correctRow)).toContain("Kitapların sıralandığı raflı mobilya");
     expect(textOf(correctRow)).not.toContain("Sen:");
 
-    // 2. Yanlış satır: diagonal çizgi, ekran okuyucu sözcüğü "yanlış", "Sen: cumba"
+    // 2. Wrong row: diagonal stroke, screen-reader word "yanlış", "Sen: cumba"
     const wrongPlate = findOne(wrongRow, (el) => el.props["data-state"] !== undefined);
     expect(wrongPlate.props["data-state"]).toBe("wrong");
     expect(findOne(wrongPlate, (el) => el.props["data-mark"] !== undefined).props["data-mark"]).toBe(
@@ -195,7 +195,7 @@ describe("ResultsScreen — satırlar, plaka durum işaretleri ve sonuç sözcü
     expect(textOf(wrongRow)).toContain("şahnişin");
     expect(textOf(wrongRow)).toContain("Sen: cumba");
 
-    // 3. Pas satırı: hollow-dot işareti, ekran okuyucu sözcüğü "pas geçildi", "Pas geçtin"
+    // 3. Passed row: hollow-dot mark, screen-reader word "pas geçildi", "Pas geçtin"
     const passedPlate = findOne(passedRow, (el) => el.props["data-state"] !== undefined);
     expect(passedPlate.props["data-state"]).toBe("passed");
     expect(findOne(passedPlate, (el) => el.props["data-mark"] !== undefined).props["data-mark"]).toBe(
@@ -205,8 +205,8 @@ describe("ResultsScreen — satırlar, plaka durum işaretleri ve sonuç sözcü
     expect(textOf(passedRow)).toContain("şemsiye");
     expect(textOf(passedRow)).toContain("Pas geçtin");
 
-    // 4. Cevaplanmamış satır: idle plaka, ekran okuyucu sözcüğü "cevapsız", görünen not "Cevapsız"
-    // (erken bitişte de doğru; süreyle ilgili bir sözcük değil)
+    // 4. Unanswered row: idle plate, screen-reader word "cevapsız", visible note "Cevapsız"
+    // (also accurate on early finish; not a time-related word)
     const unansweredPlate = findOne(unansweredRow, (el) => el.props["data-state"] !== undefined);
     expect(unansweredPlate.props["data-state"]).toBe("idle");
     expect(findAll(unansweredPlate, (el) => el.props["data-mark"] !== undefined)).toEqual([]);
@@ -215,7 +215,7 @@ describe("ResultsScreen — satırlar, plaka durum işaretleri ve sonuç sözcü
     expect(textOf(unansweredRow)).toContain("Cevapsız");
     expect(textOf(unansweredRow)).not.toContain("Yetişmedi");
 
-    // 5. Kabul edilen alternatif: doğru sayıldı, oyuncunun yazdığı "Sen: …" olarak görünür
+    // 5. Accepted alternative: counted as correct, player's input shown as "Sen: …"
     const alternativeRow = rows[4];
     const alternativePlate = findOne(alternativeRow, (el) => el.props["data-state"] !== undefined);
     expect(alternativePlate.props["data-state"]).toBe("correct");
@@ -223,7 +223,7 @@ describe("ResultsScreen — satırlar, plaka durum işaretleri ve sonuç sözcü
     expect(textOf(alternativeRow)).toContain("Sen: raflık");
   });
 
-  it("kanonik cevabı birebir yazan doğru satırında 'Sen: …' notu yoktur", () => {
+  it("omits 'Sen: …' on a correct row that matches the canonical answer", () => {
     const { tree } = renderResults();
     const [correctRow] = findAll(tree, byTag("li"));
 
@@ -232,18 +232,18 @@ describe("ResultsScreen — satırlar, plaka durum işaretleri ve sonuç sözcü
   });
 });
 
-describe("ResultsScreen — satır odakları ve erişilebilir adlar", () => {
-  it("'Bildir' düğmesi ekran okuyucuya satırının harfiyle adlanır", () => {
+describe("ResultsScreen — row focus targets and accessible names", () => {
+  it("labels the 'Bildir' button with its row's letter for screen readers", () => {
     const { tree } = renderResults();
     const rows = findAll(tree, byTag("li"));
 
     const bildir = findOne(rows[1], buttonLabelled("Bildir"));
     expect(bildir.props["aria-label"]).toBe("Bildir: C");
-    // Görünen metin değişmedi: düğme yine "Bildir".
+    // Visible text stays unchanged: button still reads "Bildir".
     expect(textOf(bildir)).toBe("Bildir");
   });
 
-  it("ref'ler doğru öğelere takılır: kapalıyken 'Bildir', açıkken yalnız ilk radyo, gönderilmişken odaklanabilir teşekkür metni", () => {
+  it("attaches refs to the right targets: 'Bildir' when closed, first radio only when open, focusable thanks when sent", () => {
     const triggerRef: { current: HTMLButtonElement | null } = { current: null };
     const firstOptionRef: { current: HTMLInputElement | null } = { current: null };
     const thanksRef: { current: HTMLParagraphElement | null } = { current: null };
@@ -269,15 +269,15 @@ describe("ResultsScreen — satır odakları ve erişilebilir adlar", () => {
     const { tree } = renderResults({ reports: openReports, reportRefs });
     const rows = findAll(tree, byTag("li"));
 
-    // Kapalı satır: "Bildir" düğmesi iptal edince odak geri döneceği yeri taşır.
+    // Closed row: "Bildir" button holds the return focus target on cancel.
     expect(findOne(rows[0], buttonLabelled("Bildir")).props.ref).toBe(triggerRef);
 
-    // Açık satır: ilk radyo açılınca odaklanacağı yeri taşır; diğerleri değil.
+    // Open row: first radio holds the focus target on open; others do not.
     const radios = findAll(rows[1], (el) => el.type === "input" && el.props.type === "radio");
     expect(radios[0].props.ref).toBe(firstOptionRef);
     expect(radios.slice(1).every((r) => r.props.ref === undefined)).toBe(true);
 
-    // Gönderilmiş satır: teşekkür metni odaklanılabilir ve odak hedefini taşır.
+    // Sent row: thank-you text is focusable and holds the focus target.
     const thanks = findOne(
       rows[2],
       (el) => textOf(el).trim() === REPORT_DONE_MESSAGE,
@@ -287,8 +287,8 @@ describe("ResultsScreen — satır odakları ve erişilebilir adlar", () => {
   });
 });
 
-describe("ResultsScreen — satır altı 'Bildir' formu", () => {
-  it("'Bildir' yalnızca kendi satırının altında formu açar ve tüm kontroller 44px tabanını taşır", () => {
+describe("ResultsScreen — inline 'Bildir' form per row", () => {
+  it("'Bildir' opens the form only under its own row and every control meets the 44px floor", () => {
     const reportHandlers = makeHandlers();
     const closed = renderResults({ reportHandlers });
     const closedRows = findAll(closed.tree, byTag("li"));
@@ -313,11 +313,11 @@ describe("ResultsScreen — satır altı 'Bildir' formu", () => {
     const opened = renderResults({ reports: openReports, reportHandlers });
     const rows = findAll(opened.tree, byTag("li"));
 
-    // 0. satır kapalı: yalnızca "Bildir" düğmesi
+    // Row 0 closed: only the "Bildir" button
     expect(findAll(rows[0], buttonLabelled("Bildir"))).toHaveLength(1);
     expect(findAll(rows[0], byTag("textarea"))).toEqual([]);
 
-    // 1. satır açık (yanlış cevap yazılmış): 4 radyo seçeneği, not kutusu, Gönder/Vazgeç ve hata metni kendi satırının altında
+    // Row 1 open (wrong answer typed): 4 radio options, note box, Gönder/Vazgeç and error text under its own row
     expect(findAll(rows[1], buttonLabelled("Bildir"))).toEqual([]);
     const radios = findAll(rows[1], (el) => el.type === "input" && el.props.type === "radio");
     expect(radios).toHaveLength(4);
@@ -327,14 +327,14 @@ describe("ResultsScreen — satır altı 'Bildir' formu", () => {
     handler(findOne(rows[1], buttonLabelled("Gönder")), "onClick")();
     expect(reportHandlers.onSend).toHaveBeenCalledWith(SAMPLE_KEY[1]);
 
-    // 2. satır gönderilmiş: teşekkür mesajı
+    // Row 2 sent: thank-you message
     expect(findAll(rows[2], buttonLabelled("Bildir"))).toEqual([]);
     expect(textOf(rows[2])).toContain(REPORT_DONE_MESSAGE);
 
     expect(belowTouchFloor(opened.tree)).toEqual([]);
   });
 
-  it("formu ve teşekkür metnini clue ile aynı metin sütununda tutar, satır genişliğinde değil", () => {
+  it("keeps the form and thank-you text in the same text column as the clue, not full row width", () => {
     const openReports: Record<number, RowReportState> = {
       102: {
         ...INITIAL_ROW_REPORT_STATE,
@@ -354,12 +354,12 @@ describe("ResultsScreen — satır altı 'Bildir' formu", () => {
     const textColumnOf = (row: TreeElement) =>
       findOne(row, (el) => String(el.type) === "div" && classesOf(el).includes("flex-1"));
 
-    // Açık satır: form clue ile aynı sütunda (plakanın sağındaki sütun)
+    // Open row: form is in the same column as the clue (right of the plate)
     const openColumn = textColumnOf(rows[1]);
     expect(textOf(openColumn)).toContain("Eski evlerde sokağa taşan kafesli çıkma");
     expect(findAll(openColumn, byTag("textarea"))).toHaveLength(1);
 
-    // Gönderilmiş satır: teşekkür mesajı da aynı sütunda
+    // Sent row: thank-you message is in the same column too
     const doneColumn = textColumnOf(rows[2]);
     expect(textOf(doneColumn)).toContain(REPORT_DONE_MESSAGE);
   });
@@ -369,19 +369,19 @@ describe("ResultsScreen — guests", () => {
   it("shows no report buttons and one sign-in link instead", () => {
     const { tree } = renderResults({ canReport: false });
     expect(findAll(tree, (el) => typeof el.props["aria-label"] === "string" && String(el.props["aria-label"]).startsWith("Bildir"), { expand: true })).toEqual([]);
-    const signIn = findAll(tree, (el) => el.props.href === "/giris", { expand: true });
+    const signIn = findAll(tree, (el) => el.props.href === "/login", { expand: true });
     expect(signIn).toHaveLength(1);
     expect(textOf(signIn[0])).toBe("Bildirmek için giriş yap");
   });
 
   it("says it in English in the English game", () => {
     const { tree } = renderResults({ canReport: false, locale: "en" });
-    const signIn = findAll(tree, (el) => el.props.href === "/giris", { expand: true });
+    const signIn = findAll(tree, (el) => el.props.href === "/login", { expand: true });
     expect(textOf(signIn[0])).toBe("Sign in to report a clue");
   });
 
   it("keeps the report buttons for signed-in players", () => {
     const { tree } = renderResults();
-    expect(findAll(tree, (el) => el.props.href === "/giris", { expand: true })).toEqual([]);
+    expect(findAll(tree, (el) => el.props.href === "/login", { expand: true })).toEqual([]);
   });
 });

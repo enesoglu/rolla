@@ -3,8 +3,8 @@ import { StaticPlate } from "./play/plate";
 const WORDMARK_LETTERS = ["r", "o", "l", "l", "a"] as const;
 
 /**
- * Beş emaye plaka: R (aktif/kobalt) ve O L L A (bekleyen). Ekran okuyucuya tek
- * bir "rolla" başlığı olarak okunur; plakaların kendisi gizlidir. Hook içermez.
+ * Five enamel plates: R (current/cobalt) and O L L A (idle). Read by screen
+ * readers as a single "rolla" heading; the plates themselves are hidden. Hook-free.
  */
 export function Wordmark() {
   return (

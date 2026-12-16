@@ -22,15 +22,15 @@ function loadingSlotStyle(cell: LoopCell): LoadingSlotStyle {
 
 const LOADING_CELLS = emptyLoopCells(0);
 
-/** Yükleme duyurusunun metni; hem canlı bölge hem yükleme ekranı aynıını söyler. */
+/** Loading announcement copy; both the live region and loading screen use the same text. */
 export const LOADING_STATUS_TEXT = TEXTS.tr.start.loading;
 
 /**
- * Oyun sayfasının TEK canlı bölgesi. Tüm aşamalarda mount kalır; yükleme
- * başlayınca metni "Harfler diziliyor" olur, bitince boşalır. Bölge metinle
- * birlikte mount olursa ekran okuyucular duyuruyu kaçırabilir — o yüzden
- * duyuru yükleme ekranının kendi metninde değil, sürekli duran burada.
- * Hook içermez.
+ * The play page's SINGLE live region. Stays mounted across all phases; when
+ * loading starts its text becomes "Harfler diziliyor" and clears when done.
+ * Mounting the region already populated can cause screen readers to miss the
+ * announcement — hence it lives permanently here rather than on LoadingScreen.
+ * Hook-free.
  */
 export function PlayLiveRegion({
   loading,
@@ -47,13 +47,13 @@ export function PlayLiveRegion({
 }
 
 /**
- * Oyun başlarken gösterilen yükleme ekranı. Boş plaka halkası oyun ekranındaki
- * son konumunda durur (üstteki sayaç ve skor satırının yeri korunur), böylece
- * sorular geldiğinde hiçbir öğe zıplamaz. Kısa ekranlarda oyunun tek satırlık
- * şerit düzenini alır (`data-compact`, bkz. game-screen ve compact-view.ts):
- * geçiş sırasında yer değiştirmesin. Plakalar buton değildir ve ekran
- * okuyucudan gizlidir; "Harfler diziliyor" duyurusunu PlayLiveRegion yapar,
- * buradaki metin yalnızca görür. Hook içermez.
+ * Loading screen shown while starting a game. Empty plate loop sits in the
+ * exact position of the game screen (preserving space for timer and score line)
+ * so nothing jumps when questions arrive. Takes the single-row strip layout on
+ * short screens (`data-compact`, see game-screen and compact-view.ts) so the
+ * transition never shifts. Plates are not buttons and are hidden from screen
+ * readers; PlayLiveRegion makes the "Harfler diziliyor" announcement while the
+ * text here is visual-only. Hook-free.
  */
 export function LoadingScreen({
   compact = false,
@@ -89,15 +89,15 @@ export function LoadingScreen({
 export type StartErrorScreenProps = {
   onRetry: () => void;
   busy?: boolean;
-  /** Oyun başlatma 429 ile reddedildiyse sunucunun söylediği beklenecek saniye. */
+  /** Wait seconds returned by the server when game start was rejected with 429. */
   rateLimitSeconds?: number;
   locale?: Locale;
 };
 
 /**
- * Oyun başlatılamadığında gösterilen ekran ("Oyun başlamadı"). Sayfayı yeniden
- * yüklemeden yeni oyun istemek için `onRetry` tetikler. Hız limitine takıldıysa
- * genel metin yerine beklenecek süre söylenir. Hook içermez.
+ * Screen shown when starting a game fails ("Oyun başlamadı"). Triggers
+ * `onRetry` to request a new game without reloading the page. When rate
+ * limited, displays the wait time instead of generic error copy. Hook-free.
  */
 export function StartErrorScreen({
   onRetry,

@@ -12,7 +12,7 @@ async function signOutToHome() {
   await signOut({ redirectTo: "/" });
 }
 
-/** İngilizce havuzdaki etkin soruların harfleri; sorgu düşerse havuz hazır sayılmaz. */
+/** Letters of active questions in the English pool; if the query fails, the pool is treated as not ready. */
 async function englishPoolReady(): Promise<boolean> {
   try {
     const rows = await db
@@ -28,7 +28,7 @@ async function englishPoolReady(): Promise<boolean> {
 export default async function HomePage() {
   const { session, mode, closedToViewer } = await getViewer();
   if (closedToViewer) return <MaintenanceScreen />;
-  // Havuz sorgusu yalnızca giriş yapmış ziyaretçi için: düğme onlarda var.
+  // Pool query only for signed-in visitors: only they see the English play button.
   const englishReady = session?.user ? await englishPoolReady() : false;
   const guestCanPlay = mode.mode === "open";
   return (

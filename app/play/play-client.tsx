@@ -20,8 +20,8 @@ import { ResultsScreen } from "./results-screen";
 import { LoadingScreen, PlayLiveRegion, StartErrorScreen } from "./start-screens";
 
 /**
- * `locale` oyun boyunca sabittir (Yeniden oyna da aynı dille başlar); dil
- * değişirse sayfa bu bileşeni `key` ile yeniden kurar.
+ * `locale` stays fixed for the entire game ("Yeniden oyna" starts in the same
+ * locale); if the route locale changes, the page remounts this component via `key`.
  */
 export default function PlayClient({
   locale = DEFAULT_LOCALE,
@@ -51,27 +51,27 @@ export default function PlayClient({
   const mountedRef = useRef(true);
   const compact = useSyncExternalStore(subscribeCompactView, readCompactView, () => false);
 
-  // Cevap isteği uçarken arayüzü yansıtan `pending` ve kısa hata mesajı.
+  // Reflects an in-flight answer request and a short error message.
   const [pending, setPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  // Oyunu bitirme: tek uçan istek, başarısızlıkta tekrar deneme (bkz. lib/finish-flow.ts).
+  // Finishing the game: single-flight request with manual retry on failure (see lib/finish-flow.ts).
   const [finishState, setFinishState] = useState<FinishState>({
     busy: false,
     failed: false,
     retryAfterSeconds: null,
   });
-  // Sonuç ekranındaki satır bazlı şikâyet formları.
+  // Per-row report forms on the results screen.
   const [reports, setReports] = useState<Record<number, RowReportState>>({});
-  // Yeni oyun başlatma ("Yeniden dene" ve "Yeniden oyna" dahil): tek uçan istek.
+  // Starting a new game (including "Yeniden dene" and "Yeniden oyna"): single-flight request.
   const [starting, setStarting] = useState(false);
 
-  // Tüm bağlantı mantığı hook içermeyen fabrikada; bu bileşen yalnızca
-  // state'i, odak etkilerini ve çizimi taşır (bkz. play-wiring.ts).
+  // All wiring logic lives in the hook-free factory; this component only holds
+  // state, focus effects and rendering (see play-wiring.ts).
   const [wiring] = useState(() =>
     createPlayWiring({
       locale,
       isMounted: () => mountedRef.current,
-      onUnauthorized: () => router.replace("/giris"),
+      onUnauthorized: () => router.replace("/login"),
       fetchGame: fetchGameFor(locale),
       submitAnswer,
       submitFinish,
@@ -94,8 +94,8 @@ export default function PlayClient({
     }),
   );
 
-  // Layout effect: temizliği sayfa kalkarken hemen çalışır. Normal effect'in
-  // temizliği sonraya kalabilir, o arada gelen cevap ses çalabilirdi.
+  // Layout effect: cleanup runs immediately on unmount. A regular effect's
+  // cleanup can run later, letting an in-flight answer play sound in between.
   useLayoutEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -103,8 +103,8 @@ export default function PlayClient({
     };
   }, []);
 
-  // Canlı bölge önce boş mount olur, metni sonra gelir: ekran okuyucu içi dolu
-  // gelen bölgeyi sayfanın ilk açılışında atlayabilir.
+  // Live region mounts empty first and receives text afterwards: screen readers
+  // can skip a live region that mounts already populated on initial load.
   const [liveRegionReady, setLiveRegionReady] = useState(false);
 
   useEffect(() => {
@@ -121,7 +121,7 @@ export default function PlayClient({
   useEffect(() => {
     if (phase !== "playing") return;
     inputRef.current?.focus();
-    // Şerit aktif harfi hep aynı yuvaya koyar; elle kaydırılmışsa başa dönsün.
+    // Strip places the active letter at the start slot; reset any manual scroll.
     trackRef.current?.scrollTo({ left: 0 });
   }, [phase, selectedLetter]);
 
@@ -210,9 +210,9 @@ export default function PlayClient({
   return (
     <>
       {/*
-        Oyun sayfasının TEK canlı bölgesi: tüm aşamalarda mount kalır,
-        yükleme başlayınca metni "Harfler diziliyor" olur. Yükleme ekranındaki
-        görünen metin duyuruyu taşımaz — duyuru iki kez okunmasın.
+        The play page's SINGLE live region: stays mounted across all phases;
+        when loading starts its text becomes "Harfler diziliyor". The visible
+        loading screen text does not carry the announcement so it is not read twice.
       */}
       <PlayLiveRegion loading={liveRegionReady && phase === "loading"} locale={locale} />
       {screen}
@@ -220,7 +220,7 @@ export default function PlayClient({
   );
 }
 
-/** Yalnızca BAŞARILI istekte çağrılır; başarısız istekte hiçbir ses çalmaz. */
+/** Called ONLY on a successful request; failed requests play no sound. */
 function playOutcome(outcome: AnswerOutcome) {
   if (outcome === "correct") playCorrect();
   else if (outcome === "wrong") playWrong();

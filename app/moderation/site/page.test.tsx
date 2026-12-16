@@ -27,7 +27,7 @@ import { SiteModeView } from "./site-mode-view";
 const authMock = vi.mocked(auth) as unknown as ReturnType<typeof vi.fn>;
 beforeEach(() => authMock.mockReset());
 
-describe("/moderasyon/site", () => {
+describe("/moderation/site", () => {
   it("still opens for an admin while the site is closed", async () => {
     authMock.mockResolvedValue({ user: { id: "a1", role: "admin" } });
     const page = await SiteModePage();
@@ -38,7 +38,7 @@ describe("/moderasyon/site", () => {
 
   it("sends a signed-out visitor to sign-in", async () => {
     authMock.mockResolvedValue(null);
-    await expect(SiteModePage()).rejects.toThrow("NEXT_REDIRECT:/giris");
+    await expect(SiteModePage()).rejects.toThrow("NEXT_REDIRECT:/login");
   });
 
   it("does not show the switch to a moderator", async () => {

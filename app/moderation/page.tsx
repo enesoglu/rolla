@@ -10,17 +10,17 @@ import { TriageSection } from "./triage-section";
 /**
  * Moderation panel. The role check runs here, on the server, before anything
  * else — the page is not reachable by hiding a link. Every page under
- * /moderasyon repeats the check itself (see deny-unless-moderator.tsx).
+ * /moderation repeats the check itself (see deny-unless-moderator.tsx).
  */
-export default async function ModerasyonPage({
+export default async function ModerationPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tur?: string | string[] }>;
+  searchParams: Promise<{ type?: string | string[] }>;
 }) {
   const gate = await gateModeratorPage();
   if (!gate.allowed) return gate.denied;
 
-  const type = parseReportType((await searchParams).tur);
+  const type = parseReportType((await searchParams).type);
   const [groups, suspicious] = await Promise.all([
     getPendingQueue({ type: type ?? undefined }),
     getSuspiciousQuestions(),

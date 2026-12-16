@@ -26,11 +26,11 @@ async function signInAsDeveloper() {
 }
 
 /**
- * Giriş sayfası. Tek sağlayıcı Google. Giriş reddedilirse (ör. e-postası
- * olmayan hesap) Auth.js buraya `?error=AccessDenied` ile geri döner — o
- * durumu sessizce yutmak yerine açıkça söylüyoruz.
+ * Sign-in page. Google is the only provider. When sign-in is refused (e.g., an
+ * account with no email), Auth.js returns here with `?error=AccessDenied` —
+ * show that clearly rather than swallowing it silently.
  */
-export default async function GirisPage({
+export default async function SignInPage({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string }>;

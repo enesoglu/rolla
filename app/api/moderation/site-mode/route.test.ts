@@ -17,7 +17,7 @@ import { POST } from "./route";
 const authMock = vi.mocked(auth) as unknown as ReturnType<typeof vi.fn>;
 
 const post = (body: unknown) =>
-  POST(new Request("http://localhost/api/moderasyon/site-mode", { method: "POST", body: JSON.stringify(body) }));
+  POST(new Request("http://localhost/api/moderation/site-mode", { method: "POST", body: JSON.stringify(body) }));
 
 let n = 0;
 const adminId = () => `site-mode-admin-${++n}-${Date.now()}`;
@@ -27,7 +27,7 @@ beforeEach(() => {
   vi.mocked(setSiteMode).mockClear();
 });
 
-describe("POST /api/moderasyon/site-mode", () => {
+describe("POST /api/moderation/site-mode", () => {
   it("401 without a session", async () => {
     authMock.mockResolvedValue(null);
     expect((await post({ mode: "open" })).status).toBe(401);
@@ -51,6 +51,6 @@ describe("POST /api/moderasyon/site-mode", () => {
     const response = await post({ mode: "closed" });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ mode: "closed" });
-    expect(setSiteMode).toHaveBeenCalledWith("closed", id, "Yönetici değiştirdi");
+    expect(setSiteMode).toHaveBeenCalledWith("closed", id, "Changed by admin");
   });
 });

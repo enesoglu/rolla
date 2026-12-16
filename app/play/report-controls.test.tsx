@@ -144,7 +144,7 @@ describe("ReportForm — the note field", () => {
     const [note] = findAll(tree, byTag("textarea"));
 
     expect(classesOf(note)).toContain("placeholder:text-muted");
-    // Not ile düğmeler kökün doğrudan çocukları: aralarındaki boşluk gap-sm.
+    // Note and buttons are direct children of the root: gap-sm separates them.
     expect(classesOf(tree)).toContain("gap-sm");
   });
 });
@@ -308,7 +308,7 @@ describe("postReport — network errors, HTTP status and rate limits", () => {
   it("carries the server's Retry-After on a 429, nothing without the header", async () => {
     const limited = vi.fn(
       async () =>
-        new Response(JSON.stringify({ error: "Çok fazla istek" }), {
+        new Response(JSON.stringify({ error: "Too many requests" }), {
           status: 429,
           headers: { "Retry-After": "17" },
         }),

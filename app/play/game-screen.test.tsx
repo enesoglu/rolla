@@ -18,9 +18,9 @@ const classesOf = (el: { props: { className?: string } }) =>
   (el.props.className ?? "").split(/\s+/);
 
 /**
- * "Ekrandaki her interaktif öğe 44×44 eşiğini geçmeli." Tanım bilerek geniş:
- * etiketi ne olursa olsun tıklanabilen her şey sayılır (onClick'li bir <div>
- * de, role="button" da), yoksa birinin ekleyeceği sahte buton denetimi atlar.
+ * "Every interactive element on screen must meet the 44×44 floor." Defined
+ * broadly on purpose: anything clickable regardless of tag is checked (e.g., a
+ * <div onClick> or role="button"), so a fake button cannot slip past the audit.
  */
 const INTERACTIVE_TAGS = new Set(["button", "input", "textarea", "select", "a", "summary"]);
 const INTERACTIVE_ROLES = new Set([
@@ -51,7 +51,7 @@ const meetsFloor = (el: TreeElement) => {
   return classes.includes("min-h-11") && classes.includes("min-w-11");
 };
 
-/** Tabanı taşımayan interaktif öğelerin okunur dökümü; boş liste = temiz. */
+/** Readable dump of interactive elements below the floor; empty = clean. */
 function belowTouchFloor(tree: Parameters<typeof findAll>[0]): string[] {
   return findAll(tree, isInteractive, { expand: true })
     .filter((el) => !meetsFloor(el))
@@ -76,7 +76,7 @@ function render(
     withForm?: boolean;
     ring?: RingState;
     error?: string | null;
-    /** Oyunu bitirme başarısız: `busy` tekrar denemenin uçup uçmadığı. */
+    /** Finish game failed: whether manual retry is in flight. */
     finishFailure?: { busy: boolean } | null;
   } = {},
 ) {
@@ -112,20 +112,20 @@ function render(
   return { tree, onToggleMuted, onSelectLetter, onRetry };
 }
 
-describe("GameScreen — ekrandaki her interaktif öğe 44×44 tabanını taşır", () => {
-  it("cevap formu açıkken: halka + ses düğmesi + cevap kutusu + Gönder + Pas", () => {
+describe("GameScreen — every interactive element meets the 44×44 floor", () => {
+  it("with answer form open: ring + mute + answer input + Gönder + Pas", () => {
     const { tree } = render();
 
     const interactive = interactiveIn(tree);
-    // Açılımın gerçekten her alt bileşene ulaştığının kanıtı (yoksa test boş geçer):
-    // 26 harf + ses + Gönder + Pas = 29 buton, 1 cevap kutusu.
+    // Proof that traversal reaches every child component (otherwise the test passes vacuously):
+    // 26 letters + mute + Gönder + Pas = 29 buttons, 1 answer input.
     expect(interactive.filter((el) => el.type === "button").length).toBeGreaterThanOrEqual(29);
     expect(interactive.filter((el) => el.type === "input").length).toBeGreaterThanOrEqual(1);
 
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
-  it("oynanacak harf kalmadığında (form yok): halka + ses düğmesi", () => {
+  it("when no letters remain (no form): ring + mute", () => {
     const { tree } = render({ withForm: false });
 
     const interactive = interactiveIn(tree);
@@ -135,7 +135,7 @@ describe("GameScreen — ekrandaki her interaktif öğe 44×44 tabanını taşı
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
-  it("hata mesajı görünürken de ekran denetimden geçer (mesaj etkileşimli değil)", () => {
+  it("passes the audit while an error message is shown (message is not interactive)", () => {
     const { tree } = render({ error: "Cevap gönderilemedi. Tekrar dene." });
 
     const alerts = findAll(tree, (el) => el.props.role === "alert", { expand: true });
@@ -143,7 +143,7 @@ describe("GameScreen — ekrandaki her interaktif öğe 44×44 tabanını taşı
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
-  it("ses düğmesi taşıyor (eskiden 62×20'ydi, ekrandaki tek küçük hedefti)", () => {
+  it("mute button meets the floor (was 62×20, the only small target on screen)", () => {
     const { tree } = render();
 
     const [mute, ...rest] = findAll(tree, buttonLabelled("Sesi kapat"), { expand: true });
@@ -153,8 +153,8 @@ describe("GameScreen — ekrandaki her interaktif öğe 44×44 tabanını taşı
   });
 });
 
-describe("GameScreen — denetimin kendisi çalışıyor", () => {
-  it("tabansız her tür interaktif öğeyi yakalar", () => {
+describe("GameScreen — audit self-check", () => {
+  it("catches every kind of interactive element below the floor", () => {
     const offenders = [
       <main key="a"><button>küçük</button></main>,
       <main key="b"><div onClick={() => {}}>tıkla</div></main>,
@@ -166,11 +166,11 @@ describe("GameScreen — denetimin kendisi çalışıyor", () => {
     ];
 
     offenders.forEach((tree, i) => {
-      expect(belowTouchFloor(tree), `örnek ${i}`).toHaveLength(1);
+      expect(belowTouchFloor(tree), `sample ${i}`).toHaveLength(1);
     });
   });
 
-  it("tabanı taşıyan öğeyi ve etkileşimsiz öğeleri yakalamaz", () => {
+  it("ignores elements that meet the floor and non-interactive elements", () => {
     const clean = (
       <main>
         <button className="min-h-11 min-w-11">tamam</button>
@@ -183,7 +183,7 @@ describe("GameScreen — denetimin kendisi çalışıyor", () => {
     expect(belowTouchFloor(clean)).toEqual([]);
   });
 
-  it("gerçek ekrana tabansız bir buton eklenirse rapor eder", () => {
+  it("reports if a button without the floor is added to the real screen", () => {
     const { tree } = render();
     const withBareButton = (
       <div>
@@ -196,33 +196,33 @@ describe("GameScreen — denetimin kendisi çalışıyor", () => {
   });
 });
 
-describe("GameScreen — ekran taşınırken davranış korundu", () => {
-  // Koşullu (boş olabilen) yuvalar `null`/`false` gelir; sıra yalnızca çizilenler için.
+describe("GameScreen — behavior preserved during migration", () => {
+  // Conditional slots can be `null`/`false`; order only includes rendered children.
   const renderedOrder = (tree: { props: { children: unknown } }) =>
     (tree.props.children as (TreeElement | null | false)[])
       .filter((child): child is TreeElement => Boolean(child))
       .map((child) => (typeof child.type === "function" ? child.type.name : String(child.type)));
 
-  it("bileşenler sırasıyla: başlık, skor, halka, cevap formu", () => {
+  it("component order: header, score, ring, answer form", () => {
     const { tree } = render();
 
     expect(renderedOrder(tree)).toEqual(["div", "ScoreLine", "LetterRing", "AnswerForm"]);
   });
 
-  it("bitirme başarısızsa hata bloğu en sonda, formdan sonra gelir", () => {
+  it("places finish failure block last, after the form", () => {
     const { tree } = render({ finishFailure: { busy: false } });
 
     expect(renderedOrder(tree)).toEqual(["div", "ScoreLine", "LetterRing", "AnswerForm", "div"]);
   });
 
-  it("süre, mm:ss olarak gösteriliyor", () => {
+  it("displays time as mm:ss", () => {
     const { tree } = render();
 
     const timer = findOne(tree, (el) => el.type === "div" && classesOf(el).includes("text-2xl"));
     expect(textOf(timer.props.children)).toBe("05:07");
   });
 
-  it("skor satırı halka durumundan besleniyor ve ipucu halkanın içinde yer alıyor", () => {
+  it("feeds score line from ring state and renders clue inside the ring", () => {
     const { tree } = render();
 
     const paragraphs = findAll(tree, (el) => el.type === "p", { expand: true }).map((p) =>
@@ -232,7 +232,7 @@ describe("GameScreen — ekran taşınırken davranış korundu", () => {
     expect(paragraphs).toContain("Miyavlayan evcil hayvan");
   });
 
-  it("form yokken 'Sıradaki harf yok.' gösterilir", () => {
+  it("shows 'Sıradaki harf yok.' when there is no form", () => {
     const { tree } = render({ withForm: false });
 
     const paragraphs = findAll(tree, (el) => el.type === "p", { expand: true }).map((p) =>
@@ -242,7 +242,7 @@ describe("GameScreen — ekran taşınırken davranış korundu", () => {
     expect(findAll(tree, (el) => el.type === "form", { expand: true })).toHaveLength(0);
   });
 
-  it("ses düğmesi ve harf düğmeleri üst bileşenin handler'larına bağlı", () => {
+  it("wires mute and letter buttons to parent handlers", () => {
     const { tree, onToggleMuted, onSelectLetter } = render();
 
     handler(findAll(tree, buttonLabelled("Sesi kapat"), { expand: true })[0], "onClick")();
@@ -253,20 +253,20 @@ describe("GameScreen — ekran taşınırken davranış korundu", () => {
   });
 });
 
-describe("GameScreen — oyunu bitirme başarısız olunca", () => {
+describe("GameScreen — when finishing the game fails", () => {
   const alerts = (tree: Parameters<typeof findAll>[0]) =>
     findAll(tree, (el) => el.props.role === "alert", { expand: true });
   const retryButton = (tree: Parameters<typeof findAll>[0]) =>
     findAll(tree, buttonLabelled("Tekrar dene"), { expand: true });
 
-  it("hata yokken mesaj da Tekrar dene düğmesi de yok", () => {
+  it("renders neither message nor Tekrar dene button when there is no error", () => {
     const { tree } = render({ finishFailure: null });
 
     expect(alerts(tree)).toHaveLength(0);
     expect(retryButton(tree)).toHaveLength(0);
   });
 
-  it("başarısızlıkta mesaj (role=alert) ve tek bir Tekrar dene düğmesi görünür", () => {
+  it("shows message (role=alert) and a single Tekrar dene button on failure", () => {
     const { tree } = render({ finishFailure: { busy: false } });
 
     const [alert, ...restAlerts] = alerts(tree);
@@ -275,7 +275,7 @@ describe("GameScreen — oyunu bitirme başarısız olunca", () => {
     expect(retryButton(tree)).toHaveLength(1);
   });
 
-  it("Tekrar dene, üst bileşenin onRetry'ına bağlı ve form göndermeyen normal buton", () => {
+  it("wires Tekrar dene to parent onRetry as a non-submit button", () => {
     const { tree, onRetry } = render({ finishFailure: { busy: false } });
     const [button] = retryButton(tree);
 
@@ -285,7 +285,7 @@ describe("GameScreen — oyunu bitirme başarısız olunca", () => {
     expect(button.props.type).toBe("button");
   });
 
-  it("tekrar deneme uçarken düğme aria-disabled; gerçek disabled değil", () => {
+  it("sets aria-disabled while retry is in flight; not native disabled", () => {
     const idle = retryButton(render({ finishFailure: { busy: false } }).tree)[0];
     const busy = retryButton(render({ finishFailure: { busy: true } }).tree)[0];
 
@@ -295,14 +295,14 @@ describe("GameScreen — oyunu bitirme başarısız olunca", () => {
     expect(String(busy.props.className)).toContain("aria-disabled:opacity-40");
   });
 
-  it("oynanacak harf kalmamış olsa da (form yok) mesaj ve düğme görünür", () => {
+  it("shows message and button even when no letters remain (no form)", () => {
     const { tree } = render({ withForm: false, finishFailure: { busy: false } });
 
     expect(alerts(tree)).toHaveLength(1);
     expect(retryButton(tree)).toHaveLength(1);
   });
 
-  it("Tekrar dene düğmesi de 44×44 tabanını taşır: ekran denetiminden geçer", () => {
+  it("Tekrar dene button also meets the 44×44 floor: passes screen audit", () => {
     for (const withForm of [true, false]) {
       const { tree } = render({ withForm, finishFailure: { busy: false } });
 
@@ -313,7 +313,7 @@ describe("GameScreen — oyunu bitirme başarısız olunca", () => {
   });
 });
 
-describe("GameScreen — ipucu ve klavye görünümü", () => {
+describe("GameScreen — clue and keyboard view", () => {
   const screen = (compact?: boolean) =>
     GameScreen({
       minutes: "05",
@@ -336,7 +336,7 @@ describe("GameScreen — ipucu ve klavye görünümü", () => {
       finishFailure: null,
     });
 
-  it("cevap kutusu ipucunu ekran okuyucuya bağlar", () => {
+  it("links the answer box to the clue for screen readers", () => {
     const tree = screen();
     const input = findAll(tree, (el) => el.type === "input", { expand: true })[0];
     const clue = findAll(tree, (el) => el.props.id === input.props["aria-describedby"], { expand: true });
@@ -345,7 +345,7 @@ describe("GameScreen — ipucu ve klavye görünümü", () => {
     expect(clue[0].props.children).toBe("Miyavlayan evcil hayvan");
   });
 
-  it("data-compact yalnızca klavye açıkken yazılır", () => {
+  it("sets data-compact only when the keyboard is open", () => {
     expect(screen(true).props["data-compact"]).toBe(true);
     expect(screen(false).props["data-compact"]).toBeUndefined();
   });

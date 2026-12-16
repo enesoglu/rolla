@@ -65,7 +65,7 @@ describe("QueueSection", () => {
   it("links each question to its detail screen", () => {
     const tree = QueueSection({ groups: [group] });
 
-    const detailLinks = findAll(tree, (el) => el.props.href === "/moderasyon/soru/5");
+    const detailLinks = findAll(tree, (el) => el.props.href === "/moderation/questions/5");
     expect(detailLinks).toHaveLength(1);
     expect(textOf(detailLinks[0])).toBe("İncele");
   });
@@ -109,8 +109,8 @@ describe("QueueSection — type filter", () => {
 
   it("links to 'all' and to every report type", () => {
     expect(links().map((el) => el.props.href)).toEqual([
-      "/moderasyon",
-      ...REPORT_TYPES.map((type) => `/moderasyon?tur=${type}`),
+      "/moderation",
+      ...REPORT_TYPES.map((type) => `/moderation?type=${type}`),
     ]);
     expect(links().map((el) => textOf(el))).toEqual([
       "Tümü",
@@ -121,12 +121,12 @@ describe("QueueSection — type filter", () => {
   it("marks 'all' as current when no type is selected", () => {
     const current = links().filter((el) => el.props["aria-current"] === "page");
 
-    expect(current.map((el) => el.props.href)).toEqual(["/moderasyon"]);
+    expect(current.map((el) => el.props.href)).toEqual(["/moderation"]);
   });
 
   it("marks only the selected type as current", () => {
     const current = links("bad_clue").filter((el) => el.props["aria-current"] === "page");
 
-    expect(current.map((el) => el.props.href)).toEqual(["/moderasyon?tur=bad_clue"]);
+    expect(current.map((el) => el.props.href)).toEqual(["/moderation?type=bad_clue"]);
   });
 });

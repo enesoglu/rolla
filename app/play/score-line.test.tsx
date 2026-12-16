@@ -8,7 +8,7 @@ const classesOf = (el: { props: { className?: string } }) =>
   (el.props.className ?? "").split(/\s+/);
 
 describe("ScoreLine", () => {
-  it("doğru, yanlış ve pas sayaçlarını orta nokta olmadan ayrı renkli sözcüklerle gösterir", () => {
+  it("displays correct, wrong and pass counts in separate colored words without a middle dot", () => {
     const line = ScoreLine({ correctCount: 6, wrongCount: 1, passCount: 2 });
     const words = findAll(line, byTag("span"));
 
@@ -20,14 +20,14 @@ describe("ScoreLine", () => {
     expect(classesOf(words[2])).toContain("text-warning");
   });
 
-  it("sıfırları da gösteriyor (oyun başında sayaçlar görünür olmalı)", () => {
+  it("shows zeros too (counters must be visible at game start)", () => {
     const line = ScoreLine({ correctCount: 0, wrongCount: 0, passCount: 0 });
 
     expect(textOf(line)).toBe("0 doğru 0 yanlış 0 pas");
   });
 
-  it("halka durumundan türetilen sayaçlar doğru/yanlış/pas sonrası ekranda güncelleniyor", () => {
-    // PlayClient'ın yaptığı bağlantının aynısı: <ScoreLine {...tallyRing(ring)} />
+  it("updates counters derived from ring state after correct/wrong/passed", () => {
+    // Same wiring as PlayClient: <ScoreLine {...tallyRing(ring)} />
     const show = (ring: ReturnType<typeof createRing>) => textOf(ScoreLine(tallyRing(ring)));
 
     let ring = createRing(["a", "b", "c"]);

@@ -14,7 +14,7 @@ import {
 } from "./report-controls";
 import { TOUCH_TARGET_CLASS } from "./touch-target";
 
-/** Ekran okuyucuya plaka durumunu sözcükle söyleyen Türkçe sonuç etiketleri. */
+/** Turkish outcome words read by screen readers to describe plate state. */
 export const OUTCOME_SR_WORDS: Record<AnswerKeyItem["outcome"], string> =
   TEXTS.tr.results.outcomeWords;
 
@@ -49,8 +49,8 @@ export function rowOutcomeNote(
     case "unanswered":
       return t.unansweredNote;
     case "correct":
-      // Kanonik cevabı birebir yazdıysa not yok; kabul edilen bir alternatif
-      // yazdıysa oyuncunun kendi yazdığı görünür (bkz. db/normalize.ts).
+      // Canonical match needs no note; an accepted alternative shows what the
+      // player typed (see db/normalize.ts).
       if (!item.submittedAnswer || !item.correctAnswer) return null;
       return normalizeAnswer(item.submittedAnswer) === normalizeAnswer(item.correctAnswer)
         ? null
@@ -75,10 +75,10 @@ const NOOP_REPORT_HANDLERS: ReportHandlers = {
 };
 
 /**
- * Şikâyet satırının odak hedefleri. ResultsScreen ref'leri buraya takar;
- * odak geçişlerini PlayClient'ın bağlantısı uygular (bkz. play-wiring.ts):
- * açılınca ilk seçeneğe, iptal edince "Bildir" düğmesine, gönderilince
- * teşekkür metnine (duyurulur) odak gider.
+ * Focus targets for a report row. ResultsScreen attaches refs here;
+ * PlayClient's wiring applies focus transitions (see play-wiring.ts):
+ * opening focuses the first option, cancelling focuses the "Bildir" trigger,
+ * and submitting focuses the thank-you text (announced).
  */
 export type ReportRowRefs = {
   trigger: (questionId: number) => Ref<HTMLButtonElement> | undefined;
@@ -104,16 +104,16 @@ export type ResultsScreenProps = {
   reports?: Record<number, RowReportState>;
   reportHandlers?: ReportHandlers;
   reportRefs?: ReportRowRefs;
-  /** Oyunun dili; verilmezse Türkçe. */
+  /** Game locale; defaults to Turkish. */
   locale?: Locale;
   /** False for guests: no report buttons, one sign-in link instead. */
   canReport?: boolean;
 };
 
 /**
- * Oyun bittiğinde gösterilen sonuç ekranı. Hook içermez (alt bileşenleri de
- * öyle): düz fonksiyon olarak çağrılıp tüm satırları, plakaları ve açılan
- * şikâyet formları DOM kurulmadan test edilebilir.
+ * Results screen shown when a game ends. Hook-free (including child
+ * components): callable as a plain function so every row, plate and opened
+ * report form can be tested without a DOM.
  */
 export function ResultsScreen({
   correctCount,
@@ -187,7 +187,7 @@ export function ResultsScreen({
 
       {canReport ? null : (
         <Link
-          href="/giris"
+          href="/login"
           className={`inline-flex items-center text-sm font-bold text-accent hover:underline ${TOUCH_TARGET_CLASS}`}
         >
           {t.signInToReport}
@@ -218,8 +218,8 @@ function renderResultRow(
           locale,
         })}
 
-        {/* Form ve teşekkür metni clue ile aynı metin sütununda: plakanın
-            sağındaki sütunla hizalanır, satır genişliğinde değil. */}
+        {/* Form and thank-you text sit in the same text column as the clue,
+            aligned to the right of the plate rather than full row width. */}
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           {item.correctAnswer ? (
             <p className="font-bold break-words text-foreground">{item.correctAnswer}</p>

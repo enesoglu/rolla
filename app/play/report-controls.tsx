@@ -10,7 +10,7 @@ import type { AnswerKeyItem } from "../../lib/session";
 import { DEFAULT_LOCALE, TEXTS, type Locale } from "../../lib/texts";
 import { TOUCH_TARGET_CLASS } from "./touch-target";
 
-// Metinler lib/texts.ts'te; bu adlar Türkçe değerlerin eski kısa yolu.
+// Copy lives in lib/texts.ts; these aliases remain for Turkish defaults.
 export const REPORT_FAILED_MESSAGE = TEXTS.tr.report.failed;
 export const REPORT_DONE_MESSAGE = TEXTS.tr.report.done;
 
@@ -25,8 +25,8 @@ export const REPORT_LABELS: Record<ReportType, string> = TEXTS.tr.report.labels;
 export const NOTE_PLACEHOLDERS: Record<ReportType, string> = TEXTS.tr.report.notePlaceholders;
 
 /**
- * "Yazdığım da doğruydu" ancak gerçekten bir şey yazıp yanlış sayıldıysa
- * anlamlı. Pas geçilen veya boş bırakılan soruda itiraz edecek cevap yok.
+ * "Yazdığım da doğruydu" only makes sense when something was actually typed and
+ * marked wrong. Passed or unanswered questions have no answer to defend.
  */
 export function reportOptions(
   item: Pick<AnswerKeyItem, "outcome" | "submittedAnswer">,
@@ -51,13 +51,13 @@ export function buildReportRequest(input: {
   return { ...rest, note: note.trim() === "" ? undefined : note };
 }
 
-/** Şikâyet isteğinin tek sonuç tipi: başarı ya da postJson'un failure'ı. */
+/** Single result type of a report request: success or postJson failure. */
 export type ReportSendResult = { ok: true } | RequestFailure;
 
 /**
- * /api/report başarılı gövdesi: { ok: true, alreadyReported: boolean }.
- * alreadyReported arayüz için fark etmez — "zaten bildirdin" ile "bildirildi"
- * aynı sonuç (sunucu sessizce yok sayar).
+ * /api/report success body: { ok: true, alreadyReported: boolean }.
+ * alreadyReported makes no difference to the UI — "already reported" and
+ * "reported" have the same outcome (server ignores duplicates quietly).
  */
 function parseReportAck(json: unknown): true | null {
   return typeof json === "object" && json !== null &&
@@ -67,9 +67,9 @@ function parseReportAck(json: unknown): true | null {
 }
 
 /**
- * Şikâyet isteğini gönderir. Cevap/bitiş/başlatma istekleriyle AYNI hata yolunu
- * kullanır (bkz. lib/post-json.ts): ağ hatası, zaman aşımı, bozuk gövde ve OK
- * olmayan HTTP fırlatmaz; 429'da beklenecek saniye failure ile döner.
+ * Sends a report request. Uses the SAME error path as answer/finish/start
+ * requests (see lib/post-json.ts): never throws on network error, timeout,
+ * invalid body, or non-OK HTTP; carries retryAfterSeconds on 429.
  */
 export async function postReport(
   input: {
@@ -92,7 +92,7 @@ export type RowReportState = {
   note: string;
   sending: boolean;
   failed: boolean;
-  /** SON başarısız deneme 429 ile reddedildiyse beklenecek saniye; değilse null. */
+  /** Wait seconds if the LAST failed attempt got 429; null otherwise. */
   retryAfterSeconds: number | null;
   done: boolean;
 };
@@ -114,11 +114,11 @@ export type ReportFormProps = {
   note: string;
   sending: boolean;
   failed: boolean;
-  /** Son deneme 429 ile reddedildiyse beklenecek saniye; hata metni onu söyler. */
+  /** Wait seconds if the last attempt got 429; error copy reports it. */
   retryAfterSeconds?: number | null;
-  /** Form açılınca ilk seçeneğe odak verilir (bkz. play-wiring.ts). */
+  /** Focus moves to the first option when the form opens (see play-wiring.ts). */
   firstOptionRef?: Ref<HTMLInputElement>;
-  /** Form metinlerinin dili; verilmezse Türkçe. Gönderilen tür değerleri dilden bağımsız. */
+  /** Form copy locale; defaults to Turkish. Sent type values are locale-independent. */
   locale?: Locale;
   onTypeChange: (type: ReportType) => void;
   onNoteChange: (note: string) => void;
@@ -215,7 +215,7 @@ export function ReportForm({
 
       {failed ? (
         <p role="alert" className="text-danger text-sm">
-          {/* 429'da genel cümle yerine beklenecek süre söylenir (bkz. lib/resolve-answer.ts). */}
+          {/* On 429, show the wait time instead of generic copy (see lib/resolve-answer.ts). */}
           {retryAfterSeconds !== null && retryAfterSeconds !== undefined
             ? rateLimitedMessage(retryAfterSeconds, locale)
             : t.failed}

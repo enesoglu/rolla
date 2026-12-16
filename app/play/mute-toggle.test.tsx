@@ -7,12 +7,12 @@ const classesOf = (el: { props: { className?: string } }) =>
   (el.props.className ?? "").split(/\s+/);
 
 describe("MuteToggle", () => {
-  it("ses açıkken 'Sesi kapat', kapalıyken 'Sesi aç' yazar", () => {
+  it("renders 'Sesi kapat' when unmuted and 'Sesi aç' when muted", () => {
     expect(textOf(MuteToggle({ muted: false, onToggle: vi.fn() }))).toBe("Sesi kapat");
     expect(textOf(MuteToggle({ muted: true, onToggle: vi.fn() }))).toBe("Sesi aç");
   });
 
-  it("dokunulunca onToggle çağrılır; form göndermeyen normal buton", () => {
+  it("calls onToggle on click; plain non-submit button", () => {
     const onToggle = vi.fn();
     const button = MuteToggle({ muted: false, onToggle });
 
@@ -22,7 +22,7 @@ describe("MuteToggle", () => {
     expect(button.props.type).toBe("button");
   });
 
-  it("tıklama alanı en az 44×44 (min-h-11 / min-w-11 = 2.75rem)", () => {
+  it("has a hit area of at least 44×44 (min-h-11 / min-w-11 = 2.75rem)", () => {
     for (const muted of [false, true]) {
       expect(classesOf(MuteToggle({ muted, onToggle: vi.fn() }))).toEqual(
         expect.arrayContaining(["min-h-11", "min-w-11"]),
@@ -30,7 +30,7 @@ describe("MuteToggle", () => {
     }
   });
 
-  it("metin görünümü korunuyor: soluk, küçük, altı çizili", () => {
+  it("preserves text-link appearance: muted, small, underlined", () => {
     expect(classesOf(MuteToggle({ muted: false, onToggle: vi.fn() }))).toEqual(
       expect.arrayContaining(["text-muted", "text-sm", "underline"]),
     );

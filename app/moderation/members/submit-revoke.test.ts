@@ -9,7 +9,7 @@ import {
 describe("revokeEndpointUrl", () => {
   it("encodes the member id segment safely", () => {
     expect(revokeEndpointUrl("user/with space")).toBe(
-      "/api/moderasyon/members/user%2Fwith%20space/revoke",
+      "/api/moderation/members/user%2Fwith%20space/revoke",
     );
   });
 });

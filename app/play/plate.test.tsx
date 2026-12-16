@@ -14,7 +14,7 @@ import {
 const classesOf = (el: { props: { className?: string } }) =>
   (el.props.className ?? "").split(/\s+/);
 
-describe("Plate — altı durum, işaretler ve Türkçe ekran okuyucu etiketleri", () => {
+describe("Plate — six states, marks and Turkish screen-reader labels", () => {
   const ALL_STATES: PlateState[] = [
     "idle",
     "current",
@@ -24,7 +24,7 @@ describe("Plate — altı durum, işaretler ve Türkçe ekran okuyucu etiketleri
     "not-in-game",
   ];
 
-  it("her durumda 44×44 tabanını, ve durum sınıfını taşır", () => {
+  it("carries the 44×44 floor and state class in every state", () => {
     for (const state of ALL_STATES) {
       const button = Plate({ letter: "a", state, onSelect: vi.fn() });
       expect(classesOf(button), state).toEqual(
@@ -38,7 +38,7 @@ describe("Plate — altı durum, işaretler ve Türkçe ekran okuyucu etiketleri
     }
   });
 
-  it("renk dışında her durumun kendine özgü işareti vardır", () => {
+  it("has a non-color mark for every state", () => {
     const markOf = (state: PlateState) => {
       const button = Plate({ letter: "k", state, onSelect: vi.fn() });
       const marks = findAll(button, (el) => el.props["data-mark"] !== undefined);
@@ -50,20 +50,20 @@ describe("Plate — altı durum, işaretler ve Türkçe ekran okuyucu etiketleri
     expect(markOf("passed").mark.props["data-mark"]).toBe("hollow-dot");
     expect(markOf("current").mark.props["data-mark"]).toBe("current");
 
-    // Yanlış durumunda çapraz çizgi harfin ARKASINDA (z-0 vs z-10) durur.
+    // In wrong state, the diagonal stroke sits BEHIND the letter (z-0 vs z-10).
     const wrong = markOf("wrong");
     expect(wrong.mark.props["data-mark"]).toBe("diagonal");
     expect(classesOf(wrong.mark)).toContain("z-0");
     const letterSpan = findOne(wrong.button, (el) => el.type === "span");
     expect(classesOf(letterSpan)).toContain("z-10");
 
-    // Oyunda olmayan plaka kesikli çerçeveli ve devre dışıdır.
+    // Not-in-game plate has a dashed border and is disabled.
     const unused = Plate({ letter: "k", state: "not-in-game", onSelect: vi.fn() });
     expect(classesOf(unused)).toContain("plate--not-in-game");
     expect(unused.props.disabled).toBe(true);
   });
 
-  it("ekran okuyucu harfi ve durumunu Türkçe duyar; görünür metin yalnızca Türkçe büyük harftir", () => {
+  it("exposes letter and state in Turkish for screen readers; visible text is Turkish uppercase", () => {
     const cases: [string, PlateState, string, string][] = [
       ["i", "idle", "İ", "İ, bekliyor"],
       ["ç", "current", "Ç", "Ç, şu anki harf"],
@@ -82,7 +82,7 @@ describe("Plate — altı durum, işaretler ve Türkçe ekran okuyucu etiketleri
     }
   });
 
-  it("tıklanınca harfi onSelect'e iletir ve ringStatusToPlateState tüm durumları eşler", () => {
+  it("passes the letter to onSelect on click and ringStatusToPlateState maps all states", () => {
     const onSelect = vi.fn();
     const button = Plate({ letter: "ö", state: "idle", onSelect });
 
@@ -97,7 +97,7 @@ describe("Plate — altı durum, işaretler ve Türkçe ekran okuyucu etiketleri
     expect(ringStatusToPlateState(undefined)).toBe("not-in-game");
   });
 
-  it("EmptyPlate dekoratiftir: aria-hidden taşır ve etkileşimli değildir", () => {
+  it("EmptyPlate is decorative: carries aria-hidden and is not interactive", () => {
     const empty = EmptyPlate({});
     expect(empty.type).toBe("div");
     expect(empty.props["aria-hidden"]).toBe("true");
@@ -107,7 +107,7 @@ describe("Plate — altı durum, işaretler ve Türkçe ekran okuyucu etiketleri
 });
 
 describe("StaticPlate", () => {
-  it("Türkçe büyük harf kullanır ve durum işaretlerini (tick, diagonal, hollow-dot) çizer", () => {
+  it("uses Turkish uppercase and draws state marks (tick, diagonal, hollow-dot)", () => {
     const correct = StaticPlate({ letter: "i", state: "correct", srOutcome: "doğru" });
     const wrong = StaticPlate({ letter: "ş", state: "wrong", srOutcome: "yanlış" });
     const passed = StaticPlate({ letter: "ğ", state: "passed", srOutcome: "pas geçildi" });
@@ -133,7 +133,7 @@ describe("StaticPlate", () => {
     expect(findAll(idle, (el) => el.props["data-mark"] !== undefined)).toEqual([]);
   });
 
-  it("srOutcome verilmediğinde plaka ekran okuyucudan gizli ve buton değildir", () => {
+  it("hides the plate from screen readers and is not a button when srOutcome is omitted", () => {
     const decorative = StaticPlate({ letter: "r", state: "current" });
 
     expect(decorative.type).toBe("span");
@@ -160,7 +160,7 @@ function contrastRatio(a: string, b: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-/** Alfa karışımı: `fg` rengi `bg` üzerinde `alpha` opaklığıyla boyanır (sRGB). */
+/** Alpha composite: paints `fg` over `bg` at opacity `alpha` (sRGB). */
 function mixHex(fg: string, bg: string, alpha: number): string {
   const parse = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
   const [fr, fgn, fbl] = parse(fg);
@@ -171,10 +171,10 @@ function mixHex(fg: string, bg: string, alpha: number): string {
     .join("")}`;
 }
 
-describe("globals.css — renk token'ları, 4.5:1 kontrast ve hareket kuralları", () => {
+describe("globals.css — color tokens, 4.5:1 contrast and motion rules", () => {
   const css = readFileSync(join(process.cwd(), "app", "globals.css"), "utf-8");
 
-  // Renkler globals.css'ten okunur: bir token değişirse testler onu ölçer.
+  // Colors are read from globals.css so changing a token is measured by tests.
   const block = (from: number) => css.slice(css.indexOf("{", from) + 1, css.indexOf("}", from));
   const declared = (text: string) =>
     Object.fromEntries([...text.matchAll(/--color-([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
@@ -189,13 +189,13 @@ describe("globals.css — renk token'ları, 4.5:1 kontrast ve hareket kuralları
     return ref ? resolve(theme, ref[1]) : value;
   };
 
-  // Şeritte scroll-snap varken tarayıcı, sıra değişince eski hizalı harfi takip
-  // ediyor ve aktif harf ekranın dışında kalıyordu.
-  it("klavye açıkken görünen şeritte scroll-snap kullanılmıyor", () => {
+  // With scroll-snap on the strip, the browser followed the previously snapped
+  // letter on turn change and hid the active letter off-screen.
+  it("does not use scroll-snap on the keyboard-open strip", () => {
     expect(css).not.toMatch(/scroll-snap-(type|align)\s*:/);
   });
 
-  it("tasarım paletini, mevcut semantik token adlarını, 160ms geçişi ve kısa ekran şeridini tanımlar", () => {
+  it("defines the design palette, existing semantic token names, 160ms transition and compact strip", () => {
     for (const token of [
       "--color-wall: #dce5e6",
       "--color-enamel: #fbfcfa",
@@ -224,7 +224,7 @@ describe("globals.css — renk token'ları, 4.5:1 kontrast ve hareket kuralları
     }
   });
 
-  it("açık ve koyu temadaki tüm metin/zemin çiftleri en az 4.5:1 kontrast sağlar", () => {
+  it("maintains at least 4.5:1 contrast for all text/surface pairs in light and dark themes", () => {
     const onPage = ["foreground", "muted", "accent", "success", "danger", "warning"];
     const pairs: [string, string][] = [
       ["ink", "enamel"],
@@ -236,19 +236,19 @@ describe("globals.css — renk token'ları, 4.5:1 kontrast ve hareket kuralları
       ...onPage.flatMap((fg): [string, string][] => [[fg, "background"], [fg, "surface"]]),
     ];
 
-    for (const [themeName, theme] of [["açık", light], ["koyu", dark]] as const) {
+    for (const [themeName, theme] of [["light", light], ["dark", dark]] as const) {
       for (const [fg, bg] of pairs) {
         const ratio = contrastRatio(resolve(theme, fg), resolve(theme, bg));
-        expect(ratio, `${themeName} tema: ${fg} / ${bg}`).toBeGreaterThanOrEqual(4.5);
+        expect(ratio, `${themeName} theme: ${fg} / ${bg}`).toBeGreaterThanOrEqual(4.5);
       }
-      // Çerçeve metin değildir: 3:1 yeter.
+      // Borders are not text: 3:1 is enough.
       expect(contrastRatio(resolve(theme, "border"), resolve(theme, "background"))).toBeGreaterThanOrEqual(3);
     }
   });
 
-  it("yanlış plakasının çapraz çizgisi kırmızı üzerinde en az 3:1 taşır; harf okunur kalır", () => {
-    // Plaka renkleri temaya göre değişmez (bkz. globals.css): tek ölçüm iki
-    // temayı da kapsar; yine de iki temayı da açıkça doğrularız.
+  it("wrong plate's diagonal stroke achieves at least 3:1 over red; letter stays legible", () => {
+    // Plate colors do not vary by theme (see globals.css): a single check
+    // covers both themes; we still assert both explicitly.
     expect(resolve(dark, "red")).toBe(resolve(light, "red"));
     expect(resolve(dark, "enamel")).toBe(resolve(light, "enamel"));
 
@@ -260,12 +260,12 @@ describe("globals.css — renk token'ları, 4.5:1 kontrast ve hareket kuralları
     const enamel = resolve(light, "enamel");
     const effective = mixHex(enamel, red, alpha);
 
-    // İşaret yalnız renkten okunmasın: çizgi zemininden ayrışsın.
-    expect(alpha, "çizgi opaklığı tanımlı").toBeGreaterThan(0);
+    // Do not rely on color alone: the stroke must stand out from its background.
+    expect(alpha, "stroke opacity defined").toBeGreaterThan(0);
     expect(contrastRatio(effective, red), `${effective} vs ${red}`).toBeGreaterThanOrEqual(3);
     expect(contrastRatio(enamel, red)).toBeGreaterThanOrEqual(4.5);
-    // Harf ile çizgi aynı renkte: kesişimde harfi ayıran, çevresindeki kırmızı
-    // boşluktur. Kural CSS'te, sınıfı harfin kendisinde olmalı.
+    // Letter and stroke share the same color: a red halo around the letter
+    // separates them at the intersection. Rule is in CSS, class on the letter.
     expect(css).toMatch(/\.plate--wrong > \.plate-letter \{[^}]*paint-order: stroke fill;[^}]*-webkit-text-stroke: 4px var\(--color-red\);/);
     const letter = findOne(wrong, (el) => el.type === "span");
     expect(letter.props.className).toContain("plate-letter");

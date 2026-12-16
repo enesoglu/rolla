@@ -1,6 +1,6 @@
 /**
- * Auth.js'in giriş/çıkış/callback uçları. Tüm mantık auth.ts'te; burası
- * sadece handler'ları Next'in route sistemine bağlar.
+ * Auth.js sign-in/sign-out/callback endpoints. All logic lives in auth.ts; this
+ * file only wires the handlers into Next's route system.
  */
 import { handlers } from "../../../../auth";
 

@@ -30,11 +30,10 @@ import { GET, POST } from "./route";
 const authMock = vi.mocked(auth) as unknown as ReturnType<typeof vi.fn>;
 
 /**
- * Saat dondurulur: hız limitinin penceresi 60 saniyedir ve test sırasında
- * dakika sınırı devrilirse kova sessizce boşalır — "dolunca ikisi de 429"
- * bekleyeni boşa çıkarır (kapı bir kez tam bunu yakaladı). Pencere ortası
- * bir an seçilir; zamanlayıcılar GERÇEK kalır, yalnız Date sahtedir (bkz.
- * tests/rate-limit-endpoints.test.ts — aynı desen).
+ * Freeze the clock: the rate-limit window is 60 seconds and if a minute boundary
+ * rolls over mid-test the bucket silently empties — breaking "both get 429 once
+ * full" (a gate caught this once). Pick a mid-window instant; timers stay REAL,
+ * only Date is faked (see tests/rate-limit-endpoints.test.ts for the same pattern).
  */
 const FROZEN_NOW = new Date("2026-12-13T11:30:15.000Z");
 
@@ -53,14 +52,14 @@ async function activeQuestion(letter = "z") {
   return createQuestion(letter, { status: "active" });
 }
 
-/** Bitmiş oyun: ended_at dolmuş oturum. */
+/** Finished game: session with ended_at set. */
 async function finishedSession(userId: string, questionId: number, letter = "z") {
   const sessionId = await createSession(userId, [{ questionId, letter }]);
   await db.update(gameSessions).set({ endedAt: new Date() }).where(eq(gameSessions.id, sessionId));
   return sessionId;
 }
 
-/** Kapıdan geçebilen moderatör (inceleme moderasyona özel): bitmiş oyununda incelecek sorusu var. */
+/** Moderator allowed through the gate (review is moderator-only) with a reviewable question in a finished game. */
 async function memberWithQuestion(letter = "z") {
   const userId = await createUser();
   const questionId = await activeQuestion(letter);
@@ -82,14 +81,14 @@ async function reviewsFor(questionId: number) {
   return db.select().from(questionReviews).where(eq(questionReviews.questionId, questionId));
 }
 
-describe("GET /api/review — sıradaki soru", () => {
-  it("401 yollarını giriş yapmamış istemciye verir", async () => {
+describe("GET /api/review — next question", () => {
+  it("returns 401 for an unauthenticated client", async () => {
     authMock.mockResolvedValue(null);
 
     expect((await GET()).status).toBe(401);
   });
 
-  it("soru, harf, tanım ve kanonik cevabı bugünkü sayıyla verir", async () => {
+  it("returns question, letter, clue and canonical answer with today's count", async () => {
     const { questionId } = await memberWithQuestion("z");
 
     const response = await GET();
@@ -101,7 +100,7 @@ describe("GET /api/review — sıradaki soru", () => {
     });
   });
 
-  it("bakacak soru kalmayınca null der; bugünkü sayı yine doludur", async () => {
+  it("returns null when no questions remain; today's count is still populated", async () => {
     const { userId, questionId } = await memberWithQuestion("z");
     await db.insert(questionReviews).values({ questionId, userId, verdict: "sound" });
 
@@ -111,18 +110,18 @@ describe("GET /api/review — sıradaki soru", () => {
     await expect(response.json()).resolves.toEqual({ question: null, judgedToday: 1 });
   });
 
-  it("katkısı geri alınmış üyeye 403 verir", async () => {
+  it("returns 403 for a member whose contributions were revoked", async () => {
     const { userId } = await memberWithQuestion("z");
     await db.update(users).set({ contributionsRevokedAt: new Date() }).where(eq(users.id, userId));
 
     expect((await GET()).status).toBe(403);
   });
 
-  it("üye GET ve POST arasında aynı kovayı paylaşır: dolunca ikisi de 429 alır", async () => {
+  it("shares the same rate-limit bucket across GET and POST: once full, both return 429", async () => {
     await memberWithQuestion("z");
 
     for (let i = 0; i < RATE_LIMITS_PER_MINUTE.review; i++) {
-      expect((await GET()).status, `istek ${i}`).toBe(200);
+      expect((await GET()).status, `request ${i}`).toBe(200);
     }
 
     expect((await GET()).status).toBe(429);
@@ -131,14 +130,14 @@ describe("GET /api/review — sıradaki soru", () => {
   });
 });
 
-describe("POST /api/review — kapılar", () => {
-  it("giriş yapmamış istemciye 401", async () => {
+describe("POST /api/review — gates", () => {
+  it("returns 401 for an unauthenticated client", async () => {
     authMock.mockResolvedValue(null);
 
     expect((await post({ questionId: 1, verdict: "sound" })).status).toBe(401);
   });
 
-  it.each([null, 7, [], '"metin"'])("nesne olmayan gövdeye 400 (%j)", async (raw) => {
+  it.each([null, 7, [], '"text"'])("returns 400 for non-object body (%j)", async (raw) => {
     await memberWithQuestion("z");
 
     const response = await POST(
@@ -152,7 +151,7 @@ describe("POST /api/review — kapılar", () => {
     expect(response.status).toBe(400);
   });
 
-  it("eksik ya da bozuk alanlara 400: questionId ve verdict zorunlu", async () => {
+  it("returns 400 for missing or invalid fields: questionId and verdict required", async () => {
     const { questionId } = await memberWithQuestion("z");
 
     for (const body of [
@@ -171,7 +170,7 @@ describe("POST /api/review — kapılar", () => {
     await expect(reviewsFor(questionId)).resolves.toEqual([]);
   });
 
-  it("katkısı geri alınmış üye hüküm veremez: 403, satır yazılmaz", async () => {
+  it("refuses a revoked member with 403 and writes nothing", async () => {
     const { userId, questionId } = await memberWithQuestion("z");
     await db.update(users).set({ contributionsRevokedAt: new Date() }).where(eq(users.id, userId));
 
@@ -181,9 +180,9 @@ describe("POST /api/review — kapılar", () => {
     await expect(reviewsFor(questionId)).resolves.toEqual([]);
   });
 
-  it("hiç oynamadığı soruya hüküm veremez: 403, satır yazılmaz", async () => {
+  it("refuses a question the member never played with 403 and writes nothing", async () => {
     await memberWithQuestion("z");
-    const strangersQuestion = await activeQuestion("y"); // yayında ama üye oynamadı
+    const strangersQuestion = await activeQuestion("y"); // active, but member didn't play it
 
     const response = await post({ questionId: strangersQuestion, verdict: "broken" });
 
@@ -191,10 +190,10 @@ describe("POST /api/review — kapılar", () => {
     await expect(reviewsFor(strangersQuestion)).resolves.toEqual([]);
   });
 
-  it("bitmemiş oyunundan soruya hüküm veremez: 403", async () => {
+  it("refuses a question from an unfinished game with 403", async () => {
     const userId = await createUser();
     const questionId = await activeQuestion("z");
-    await createSession(userId, [{ questionId, letter: "z" }]); // ended_at yok
+    await createSession(userId, [{ questionId, letter: "z" }]); // no ended_at
     authMock.mockResolvedValue({ user: { id: userId, role: "moderator" } });
 
     const response = await post({ questionId, verdict: "broken" });
@@ -203,7 +202,7 @@ describe("POST /api/review — kapılar", () => {
     await expect(reviewsFor(questionId)).resolves.toEqual([]);
   });
 
-  it("başkasının bitmiş oyunundaki soruya hüküm veremez: 403", async () => {
+  it("refuses a question from someone else's finished game with 403", async () => {
     await memberWithQuestion("z");
     const stranger = await createUser();
     const questionId = await activeQuestion("y");
@@ -215,7 +214,7 @@ describe("POST /api/review — kapılar", () => {
     await expect(reviewsFor(questionId)).resolves.toEqual([]);
   });
 
-  it("yayından çekilmiş soruya, bitmiş oyunda oynasa bile, hüküm kapalıdır", async () => {
+  it("refuses a pulled question even if played in a finished game", async () => {
     const userId = await createUser();
     const questionId = await activeQuestion("z");
     await finishedSession(userId, questionId, "z");
@@ -229,18 +228,18 @@ describe("POST /api/review — kapılar", () => {
   });
 });
 
-describe("POST /api/review — kilit kuyruğunda bekleyiş", () => {
-  /** Kapı işlemimin taşıyıcısı: whileHeld dünyayı KAPININ BAĞLANTISINDAN değiştirir. */
+describe("POST /api/review — waiting in the lock queue", () => {
+  /** Transaction carrier for the gate: whileHeld mutates the world on the GATE'S connection. */
   type GateTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
   /**
-   * Dışarıdan tutulan soru kilidi: POST kapıları geçip recordReview'nin satır
-   * kilidine takılır (bekleyen sayılarak KANITLANIR), `whileHeld` bekleyiş
-   * SIRASINDA dünyayı kapının kendi bağlantısından değiştirir, sonra kapı
-   * salınır. "Uç noktadaki ön-okuma bayatladı" iddiası ancak böyle ZORLANIR:
-   * bekleyiş gerçek, değişiklik bekleyişin ortasında. whileHeld kapının
-   * işlemiyle yürür — başka bir bağlantıdan soru yazmak isterse kapının kendi
-   * kilidine takılır.
+   * Externally held question lock: POST passes the early checks and blocks on
+   * recordReview's row lock (PROVEN by counting waiters), `whileHeld` mutates
+   * the world WHILE waiting on the gate's own connection, then the gate
+   * releases. This forces the "pre-read went stale" case: real wait, mutation
+   * right in the middle of waiting. whileHeld runs inside the gate's
+   * transaction so another connection writing the question would block on the
+   * gate's own lock.
    */
   function holdQuestionRow(
     questionId: number,
@@ -262,8 +261,8 @@ describe("POST /api/review — kilit kuyruğunda bekleyiş", () => {
         const gatePid = (pidResult.rows[0] as { pid: number }).pid;
         signalHeld();
 
-        // İki atımlı sayım: kuyruğun ikincisi birincinin tuple bariyerini
-        // bekler; kapı doğrudan ya da bariyer üzerinden bekleyenleri görür.
+        // Two-hop count: a second waiter blocks on the first's tuple barrier;
+        // the gate sees waiters directly or via the barrier.
         for (let attempt = 0; attempt < 400; attempt++) {
           const waiting = await db.execute(sql`
             select count(*)::int as waiting
@@ -285,18 +284,18 @@ describe("POST /api/review — kilit kuyruğunda bekleyiş", () => {
     return { held, release };
   }
 
-  it("beklerken soru çekilirse: 403 ve sıfır yazma", async () => {
+  it("if the question is pulled while waiting: returns 403 and writes nothing", async () => {
     const { questionId } = await memberWithQuestion("z");
 
     const gate = holdQuestionRow(questionId, async (tx) => {
-      // Bekleyişin ORTASINDA bir moderatör soruyu çekti — kapının kendi
-      // bağlantısından, kendi kilidi elindeyken.
+      // A moderator pulls the question MID-WAIT — on the gate's own
+      // connection while holding its own lock.
       await tx.update(questions).set({ status: "quarantined" }).where(eq(questions.id, questionId));
     });
-    await gate.held; // kapı tutuluyor; POST şimdi salınır
+    await gate.held; // lock is held; release POST into the queue
 
     const responsePromise = post({ questionId, verdict: "broken" });
-    await gate.release; // POST kuyruğa girdi, soru çekildi, kapı açıldı
+    await gate.release; // POST entered queue, question was pulled, lock released
 
     const response = await responsePromise;
     expect(response.status).toBe(403);
@@ -306,11 +305,11 @@ describe("POST /api/review — kilit kuyruğunda bekleyiş", () => {
     ).resolves.toEqual([]);
   });
 
-  it("beklerken üyenin katkıları geri alınırsa: 403, gerekçe ve sıfır yazma", async () => {
+  it("if the member is revoked while waiting: returns 403, reason and writes nothing", async () => {
     const { userId, questionId } = await memberWithQuestion("z");
 
     const gate = holdQuestionRow(questionId, async (tx) => {
-      // users satırı kilitli değil; kapının bağlantısından hemen işler.
+      // users row is not locked; commits immediately on the gate's connection.
       await tx.update(users).set({ contributionsRevokedAt: new Date() }).where(eq(users.id, userId));
     });
     await gate.held;
@@ -325,8 +324,8 @@ describe("POST /api/review — kilit kuyruğunda bekleyiş", () => {
   });
 });
 
-describe("POST /api/review — hüküm", () => {
-  it("geçerli hükmü yazar ve ok der", async () => {
+describe("POST /api/review — verdicts", () => {
+  it("writes a valid verdict and returns ok", async () => {
     const { userId, questionId } = await memberWithQuestion("z");
 
     const response = await post({ questionId, verdict: "sound" });
@@ -338,7 +337,7 @@ describe("POST /api/review — hüküm", () => {
     ]);
   });
 
-  it("üç hükmün üçünü de alır", async () => {
+  it("accepts all three verdicts", async () => {
     for (const verdict of ["sound", "broken", "unsure"] as const) {
       const { questionId } = await memberWithQuestion("z");
 
@@ -349,9 +348,9 @@ describe("POST /api/review — hüküm", () => {
     }
   });
 
-  it("şemanın her hükmünü kabul eder, şemada olmayanı reddeder (kayma bekçisi)", async () => {
-    // enum'a sonradan değer eklenip VERDICTS unutulursa (ya da tersi) bu test
-    // kırmızıya döner: uç nokta ile şema tek listede anlaşmalı.
+  it("accepts every verdict in the schema and rejects any outside it (drift guard)", async () => {
+    // If a value is added to the enum and VERDICTS is forgotten (or vice versa),
+    // this test fails: endpoint and schema must agree on one list.
     const { questionId } = await memberWithQuestion("z");
 
     for (const verdict of reviewVerdict.enumValues) {
@@ -362,7 +361,7 @@ describe("POST /api/review — hüküm", () => {
     expect((await post({ questionId, verdict: "flagged" })).status).toBe(400);
   });
 
-  it("aynı hüküm ikinci kez hiçbir şeyi değiştirmez", async () => {
+  it("submitting the same verdict a second time changes nothing", async () => {
     const { userId, questionId } = await memberWithQuestion("z");
     await post({ questionId, verdict: "sound" });
 
@@ -373,7 +372,7 @@ describe("POST /api/review — hüküm", () => {
     expect(rows[0]).toMatchObject({ userId, verdict: "sound" });
   });
 
-  it("fikir değişikliği satırı günceller", async () => {
+  it("changing verdict updates the row", async () => {
     const { questionId } = await memberWithQuestion("z");
     await post({ questionId, verdict: "broken" });
 
@@ -382,7 +381,7 @@ describe("POST /api/review — hüküm", () => {
     await expect(reviewsFor(questionId)).resolves.toMatchObject([{ verdict: "unsure" }]);
   });
 
-  it("konsensüs uçtan uca çalışır: üçüncü hatalı hüküm soruyu karantinaya alır", async () => {
+  it("runs consensus end-to-end: the third broken verdict quarantines the question", async () => {
     const questionId = await activeQuestion("z");
     const members = await Promise.all(
       Array.from({ length: 3 }, async () => {
@@ -395,7 +394,7 @@ describe("POST /api/review — hüküm", () => {
     for (const [index, userId] of members.entries()) {
       authMock.mockResolvedValue({ user: { id: userId, role: "moderator" } });
       const response = await post({ questionId, verdict: "broken" });
-      expect(response.status, `üye ${index}`).toBe(200);
+      expect(response.status, `member ${index}`).toBe(200);
     }
 
     const [question] = await db.select().from(questions).where(eq(questions.id, questionId));

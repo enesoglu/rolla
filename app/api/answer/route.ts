@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { ANSWER_MAX_LENGTH, isAnswerTooLong } from "../../../lib/answer-length";
+import { isAnswerTooLong } from "../../../lib/answer-length";
 import { gatePlayer } from "../../../lib/player-gate";
 import { recordAnswer } from "../../../lib/record-answer";
 import { rateLimiter, rateLimitResponse } from "../../../lib/rate-limit";
@@ -10,8 +10,8 @@ export async function POST(request: Request) {
   const gate = await gatePlayer(request, { allowGuest: true, issueGuestKey: false });
   if (!gate.ok) return gate.response;
 
-  // Sıra: kapı (401/503) → limit (429) → gövde (400/413). 429 hiçbir şey
-  // yazmadan döner. Misafirler IP başına sayılır.
+  // Order: gate (401/503) -> rate limit (429) -> body (400/413). 429 returns
+  // without writing anything. Guests are counted per IP.
   const limit = rateLimiter.check(gate.guest ? "guest-answer" : "answer", gate.rateKey);
   if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
 
@@ -22,21 +22,18 @@ export async function POST(request: Request) {
   const sessionId = parseBodyId(body.sessionId);
   const questionId = parseBodyId(body.questionId);
   if (sessionId === null || questionId === null) {
-    return NextResponse.json({ error: "sessionId ve questionId zorunlu" }, { status: 400 });
+    return NextResponse.json({ error: "sessionId and questionId are required" }, { status: 400 });
   }
 
-  // Cevap yok olabilir (pas). Varsa metin olmalı ve kısa: recordAnswer'a
-  // sayı ya da 10 KB'lık metin sızması 500'e kadar gider, üstelik eşleşme
-  // her zaman kısa cevaplar üzerinden yapılır.
+  // Answer may be omitted (pass). When present it must be a short string:
+  // passing a number or 10 KB string to recordAnswer would cause 500s, and
+  // matching only ever compares short answers.
   const answer = body.answer;
   if (answer !== undefined && typeof answer !== "string") {
-    return NextResponse.json({ error: "answer bir metin olmalı" }, { status: 400 });
+    return NextResponse.json({ error: "answer must be a string" }, { status: 400 });
   }
   if (answer !== undefined && isAnswerTooLong(answer)) {
-    return NextResponse.json(
-      { error: `Cevap en fazla ${ANSWER_MAX_LENGTH} karakter olabilir` },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: "answer exceeds maximum length" }, { status: 400 });
   }
 
   const result = await recordAnswer({
@@ -49,13 +46,13 @@ export async function POST(request: Request) {
   });
 
   if (result.status === "not_found") {
-    return NextResponse.json({ error: "oturumda bu soru yok" }, { status: 404 });
+    return NextResponse.json({ error: "Question not found in session" }, { status: 404 });
   }
   if (result.status === "forbidden") {
-    return NextResponse.json({ error: "Bu oturum size ait değil" }, { status: 403 });
+    return NextResponse.json({ error: "Session does not belong to you" }, { status: 403 });
   }
   if (result.status === "finished") {
-    return NextResponse.json({ error: "Oyun sona erdi" }, { status: 409 });
+    return NextResponse.json({ error: "Game has already ended" }, { status: 409 });
   }
 
   return NextResponse.json({ outcome: result.outcome });

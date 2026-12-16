@@ -133,7 +133,7 @@ describe("nothing is sent when a confirmation is cancelled", () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy.mock.calls[0];
-    expect(url).toBe("/api/moderasyon/reports/7/pull");
+    expect(url).toBe("/api/moderation/reports/7/pull");
     expect(JSON.parse((init as RequestInit).body as string)).toEqual({
       status: "retired",
       expectedCloseCount: 3,
@@ -160,7 +160,7 @@ describe("the spy would notice a request (so the tests above mean something)", (
     await handler(findOne(p.render(), buttonLabelled("Reddet")), "onClick")();
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(fetchSpy.mock.calls[0][0]).toBe("/api/moderasyon/reports/7/reject");
+    expect(fetchSpy.mock.calls[0][0]).toBe("/api/moderation/reports/7/reject");
   });
 
   it("confirming an added answer sends it", async () => {
@@ -171,7 +171,7 @@ describe("the spy would notice a request (so the tests above mean something)", (
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy.mock.calls[0];
-    expect(url).toBe("/api/moderasyon/reports/7/add-answer");
+    expect(url).toBe("/api/moderation/reports/7/add-answer");
     expect(JSON.parse((init as RequestInit).body as string)).toEqual({
       source: "rejected",
       normalizedAnswer: "cekic",

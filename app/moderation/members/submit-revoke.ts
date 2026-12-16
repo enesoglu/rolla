@@ -44,7 +44,7 @@ export type RevokePlanChangedPayload = {
 export type RevokeSubmitPayload = RevokeExecutePayload | RevokePlanChangedPayload;
 
 export function revokeEndpointUrl(memberId: string): string {
-  return `/api/moderasyon/members/${encodeURIComponent(memberId)}/revoke`;
+  return `/api/moderation/members/${encodeURIComponent(memberId)}/revoke`;
 }
 
 function isNonNegativeInt(value: unknown): value is number {

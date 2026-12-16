@@ -6,30 +6,31 @@ import { MaintenanceScreen } from "../maintenance-screen";
 import PlayClient from "./play-client";
 
 /**
- * Oyun ekranının sunucu tarafı kapısı.
+ * Server-side gate for the play screen.
  *
- * Oyunun kendisi bir client bileşeni (play-client.tsx) — sayaç, halka ve
- * odak yönetimi tarayıcıda. Giriş kontrolünü buraya almak, giriş yapmamış
- * birinin ekranı açıp arka planda 401 yemesi yerine doğrudan giriş sayfasına
- * gitmesini sağlıyor.
+ * The game itself is a client component (play-client.tsx) — timer, ring and
+ * focus management live in the browser. Checking sign-in here sends an
+ * unauthenticated visitor straight to the login page instead of opening the
+ * screen and hitting a background 401.
  *
- * Dil `?dil=en` ile seçilir; başka her değer Türkçe. Oyun boyunca sabittir.
+ * Locale is selected via `?lang=en`; anything else falls back to Turkish. It is
+ * fixed for the lifetime of the game.
  */
 export default async function PlayPage({
   searchParams,
 }: {
-  searchParams: Promise<{ dil?: string | string[] }>;
+  searchParams: Promise<{ lang?: string | string[] }>;
 }) {
-  const { dil } = await searchParams;
+  const { lang } = await searchParams;
   const { session, mode, closedToViewer } = await getViewer();
   if (closedToViewer) return <MaintenanceScreen />;
   // Guests play only while the site is open; otherwise sign-in comes first.
   const signedIn = Boolean(session?.user);
   if (!signedIn && mode.mode !== "open") {
-    redirect("/giris");
+    redirect("/login");
   }
 
-  const locale = parseLocale(dil);
-  // key: dil değişince (gezinme) istemci durumu ve oyun bağlantısı sıfırdan kurulsun.
+  const locale = parseLocale(lang);
+  // key: reset client state and wiring from scratch when locale changes across navigations.
   return <PlayClient key={locale} locale={locale} signedIn={signedIn} />;
 }

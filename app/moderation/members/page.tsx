@@ -13,23 +13,23 @@ import { denyUnlessAdmin } from "../deny-unless-moderator";
 import { MembersClient } from "./members-client";
 
 /**
- * Admin-only members page (/moderasyon/uyeler). Runs the server-side admin
+ * Admin-only members page (/moderation/members). Runs the server-side admin
  * gate before reading search parameters or querying the database.
  */
 export default async function MembersAdminPage({
   searchParams,
 }: {
   searchParams: Promise<{
-    filtre?: string | string[];
-    sayfa?: string | string[];
+    filter?: string | string[];
+    page?: string | string[];
   }>;
 }) {
   const denied = await denyUnlessAdmin();
   if (denied) return denied;
 
   const params = await searchParams;
-  const filter = parseMemberFilter(params.filtre);
-  const page = parseMemberPage(params.sayfa);
+  const filter = parseMemberFilter(params.filter);
+  const page = parseMemberPage(params.page);
 
   const list = await listMembers({
     filter,

@@ -8,9 +8,8 @@ type MuteToggleProps = {
 };
 
 /**
- * "Sesi kapat / Sesi aç". Görünüm metin bağlantısı gibi kalıyor (soluk, küçük,
- * altı çizili); büyüyen tek şey tıklama alanı — dokunma hedefi tabanı (44×44).
- * Hook içermiyor (bkz. answer-form.tsx).
+ * "Sesi kapat / Sesi aç". Looks like a muted, small, underlined text link;
+ * only the hit area grows to the 44×44 touch target floor. Hook-free (see answer-form.tsx).
  */
 export function MuteToggle({ muted, onToggle, locale = DEFAULT_LOCALE }: MuteToggleProps) {
   return (

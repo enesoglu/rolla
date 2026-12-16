@@ -26,11 +26,11 @@ import {
   warmPool,
 } from "../../tests/support/db-fixtures";
 import { findAll, textOf } from "../../tests/support/element-tree";
-import ModerasyonPage from "./page";
+import ModerationPage from "./page";
 
 /**
  * "The question under the threshold is not on the list, the one over it is" —
- * end to end: what a moderator reads on /moderasyon, with the production
+ * end to end: what a moderator reads on /moderation, with the production
  * thresholds. Every boundary below is derived from lib/moderation-thresholds.ts
  * (with the same float division the rules use), so retuning a threshold does
  * not break these tests, only a wrong boundary does.
@@ -60,7 +60,7 @@ async function question(
 
 /** The text of the suspicious-questions section as the moderator sees it. */
 async function suspiciousText(): Promise<string> {
-  const page = await ModerasyonPage({ searchParams: Promise.resolve({}) });
+  const page = await ModerationPage({ searchParams: Promise.resolve({}) });
   const [section] = findAll(page, (el) => el.props["aria-labelledby"] === "triage-heading", {
     expand: true,
   });
@@ -81,7 +81,7 @@ const lowestHighInstantPass = (shown: number) => {
   return count;
 };
 
-describe("/moderasyon — suspicious questions, at the production thresholds", () => {
+describe("/moderation — suspicious questions, at the production thresholds", () => {
   it("lists a question below the correct-rate threshold and not one at it", async () => {
     const shown = Math.max(minShown, 20);
     const low = highestLowCorrect(shown);

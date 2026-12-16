@@ -24,7 +24,7 @@ export type PlateProps = {
   letter: string;
   state: PlateState;
   onSelect: (letter: string) => void;
-  /** Büyük harf ve ekran okuyucu etiketinin dili; verilmezse Türkçe. */
+  /** Locale for uppercase and screen-reader label; defaults to Turkish. */
   locale?: Locale;
   className?: string;
   style?: CSSProperties;
@@ -32,14 +32,14 @@ export type PlateProps = {
 };
 
 /**
- * Emaye harf plakası. Hook içermez; düz fonksiyon olarak da çağrılabilir.
+ * Enamel letter plate. Hook-free; can also be called as a plain function.
  *
- * Durum hiçbir zaman yalnızca renkle anlatılmaz:
- * - correct: sağ üstte onay imi (tick)
- * - wrong: harfin arkasında çapraz çizgi (diagonal stroke)
- * - passed: sağ üstte içi boş nokta (hollow dot)
- * - current: çift emaye çerçeve + alt vurgu çizgisi ve aria-current
- * - not-in-game: kesikli çerçeve ve disabled
+ * State is never conveyed by color alone:
+ * - correct: top-right tick mark
+ * - wrong: diagonal stroke behind the letter
+ * - passed: top-right hollow dot
+ * - current: double enamel rim + bottom underline and aria-current
+ * - not-in-game: dashed border and disabled
  */
 export function Plate({
   letter,
@@ -85,20 +85,20 @@ export type StaticPlateProps = {
   letter: string;
   state: StaticPlateState;
   /**
-   * Ekran okuyucu için sonuç sözcüğü (ör. "doğru", "yanlış").
-   * Verilmediğinde plaka salt dekoratiftir ve ekran okuyucudan gizlenir.
+   * Outcome word for screen readers (e.g., "doğru", "yanlış").
+   * When omitted, the plate is purely decorative and hidden from screen readers.
    */
   srOutcome?: string;
-  /** Büyük harfin dili; verilmezse Türkçe. */
+  /** Locale for uppercase; defaults to Turkish. */
   locale?: Locale;
   className?: string;
   plateKey?: string;
 };
 
 /**
- * Buton olmayan emaye harf plakası (wordmark ve sonuç satırları için): Plate
- * ile aynı durum işaretlerini çizer, farkı tıklanabilir olmamasıdır.
- * Hook içermez; düz fonksiyon olarak çağrılabilir.
+ * Non-button enamel letter plate (for wordmark and result rows): draws the same
+ * state marks as Plate, except it is not clickable. Hook-free; callable as a
+ * plain function.
  */
 export function StaticPlate({
   letter,
@@ -167,9 +167,9 @@ function renderStateMark(state: PlateState) {
             x2="20"
             y2="4"
             stroke="currentColor"
-            // Kırmızı zemin üzerinde ölçülen en az 3:1 (iki temada da: plaka
-            // renkleri temaya göre değişmez). %35'te ~2.5:1 kalıyordu, işaret
-            // yalnız renkten okunuyordu. Harf (z-10, tam opak) okunur kalır.
+            // At least 3:1 measured against the red background (in both themes: plate
+            // colors do not vary by theme). At 35% it stayed ~2.5:1 so the mark
+            // relied on color alone. The letter (z-10, full opacity) stays legible.
             strokeOpacity="0.7"
             strokeWidth="2.25"
             strokeLinecap="round"
@@ -210,7 +210,7 @@ function renderStateMark(state: PlateState) {
           />
         </svg>
       );
-    // Kesikli çerçeve ve boş plaka kendileri işarettir.
+    // Dashed border and empty plate are marks in themselves.
     case "not-in-game":
     case "idle":
       return null;
@@ -223,7 +223,7 @@ export type EmptyPlateProps = {
   plateKey?: string;
 };
 
-/** 26'dan az harfli alfabelerde kenarın son yuvasını tamamlayan boş emaye plaka. */
+/** Empty enamel plate filling trailing perimeter slots for alphabets under 26 letters. */
 export function EmptyPlate({ className, style, plateKey }: EmptyPlateProps) {
   const classes = ["plate", "plate--empty", className ?? ""].filter(Boolean).join(" ");
   return <div key={plateKey} aria-hidden="true" data-state="empty" style={style} className={classes} />;

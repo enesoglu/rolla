@@ -12,7 +12,7 @@ import { rateLimiter, rateLimitResponse } from "../../../lib/rate-limit";
 import { readJsonBody } from "../../../lib/read-json-body";
 import { tripFuse } from "../../../lib/site-mode";
 
-/** Şemanın locale enum'u: olası değerlerin tek listesi buradan gelir. */
+/** Schema's locale enum: the single source of valid values. */
 const GAME_LOCALES = localeEnum.enumValues;
 
 type GameRequestBody = { locale?: unknown };
@@ -23,46 +23,48 @@ export async function POST(request: Request) {
   const gate = await gatePlayer(request, { allowGuest: true, issueGuestKey: true });
   if (!gate.ok) return gate.response;
 
-  // Sıra: kapı (401/503) → limit (429) → gövde (400/413). Limit gövdeden önce:
-  // bozuk gövde yollayan bir istemci de kotayı yakmalı. Misafirler IP başına
-  // sayılır.
+  // Order: gate (401/503) -> rate limit (429) -> body (400/413). Rate limit runs
+  // before body parsing so malformed payloads still spend quota. Guests are
+  // counted per IP.
   const limit = rateLimiter.check(gate.guest ? "guest-game-start" : "game-start", gate.rateKey);
   if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
 
   // The fuse: too many guest games site-wide in one minute flips the site to
   // login-only until an admin reopens it. This guest is already turned away.
   if (gate.guest && guestFuse.record()) {
-    if (await tripFuse("Misafir oyunu sınırı aşıldı (dakikada 60)")) {
+    if (await tripFuse("Guest game limit exceeded (60 per minute)")) {
       console.warn("[site-mode] guest fuse blew: site switched to login");
     }
-    return NextResponse.json({ error: "Giriş gerekli" }, { status: 401 });
+    return NextResponse.json({ error: "Sign-in required" }, { status: 401 });
   }
 
-  // İstemci bugüne dek gövde göndermedi; gövdesiz istek Türkçe demektir ve
-  // eski davranışın ta kendisidir. Gövde varsa ama JSON bozuksa sessizce tr
-  // saymak istemci hatasını maskeler — 400 ile reddedilir. `null`, sayı,
-  // dizi de geçerli JSON'dur ama istek gövdesi değildir.
+  // Historically the client sent no body; an empty request defaults to Turkish.
+  // Invalid JSON or non-object JSON (`null`, number, array) returns 400 rather
+  // than silently falling back to tr and masking client bugs.
   const parsed = await readJsonBody(request);
   if (!parsed.ok) return parsed.response;
   const body: GameRequestBody = parsed.body;
 
-  // Eksik locale = tr. Bilinmeyen değer 400: yanlış dil sessizce Türkçe
-  // havuza düşerse oyuncu hiç anlamadığı sorularla oynar.
+  // Missing locale defaults to tr. Unknown values return 400 so a bad locale
+  // does not silently fall into the Turkish pool.
   if (body.locale !== undefined && !GAME_LOCALES.includes(body.locale as GameLocale)) {
-    return NextResponse.json({ error: "Bilinmeyen locale" }, { status: 400 });
+    return NextResponse.json({ error: "Unknown locale" }, { status: 400 });
   }
   const gameLocale: GameLocale = (body.locale as GameLocale | undefined) ?? "tr";
 
-  // Oyun yalnız kendi dilinin havuzundan kurulur; iki havuz asla karışmaz.
+  // Games draw strictly from their own locale's pool; pools never mix.
   const activeQuestions = await db
     .select({ id: questions.id, letter: questions.letter, clue: questions.clue })
     .from(questions)
     .where(and(eq(questions.status, "active"), eq(questions.locale, gameLocale)));
 
   const selected = pickOneQuestionPerLetter(activeQuestions);
-  // Boş havuz (ör. henüz yüklenmemiş İngilizce) oynanamaz bir oturum üretmesin.
+  // An empty pool (e.g., an unloaded locale) must not create an unplayable session.
   if (selected.length === 0) {
-    return NextResponse.json({ error: "Bu dilde oynanacak soru yok" }, { status: 503 });
+    return NextResponse.json(
+      { error: "No active questions available for this locale" },
+      { status: 503 },
+    );
   }
   const sessionId = await createGameSession(
     gate.owner.userId,

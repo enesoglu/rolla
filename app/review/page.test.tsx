@@ -11,31 +11,31 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { auth } from "../../auth";
-import KontrolClient from "./kontrol-client";
-import KontrolPage from "./page";
+import ReviewClient from "./review-client";
+import ReviewPage from "./page";
 
 const authMock = vi.mocked(auth) as unknown as ReturnType<typeof vi.fn>;
 
 beforeEach(() => authMock.mockReset());
 
-describe("/kontrol page", () => {
-  it("giriş yapmamış ziyaretçiyi /giris'e yollar, istemciyi hiç çizmez", async () => {
+describe("/review page", () => {
+  it("redirects an unauthenticated visitor to /login without rendering the client", async () => {
     authMock.mockResolvedValue(null);
 
-    await expect(KontrolPage()).rejects.toThrow("NEXT_REDIRECT:/giris");
+    await expect(ReviewPage()).rejects.toThrow("NEXT_REDIRECT:/login");
   });
 
-  it("sözlük kontrolü moderasyona özel: normal üyeyi ana sayfaya yollar", async () => {
+  it("restricts clue review to moderators: redirects regular members home", async () => {
     authMock.mockResolvedValue({ user: { id: "u1", role: "user" } });
 
-    await expect(KontrolPage()).rejects.toThrow("NEXT_REDIRECT:/");
+    await expect(ReviewPage()).rejects.toThrow("NEXT_REDIRECT:/");
   });
 
-  it.each(["moderator", "admin"])("%s için kontrol istemcisini çizer", async (role) => {
+  it.each(["moderator", "admin"])("renders ReviewClient for %s", async (role) => {
     authMock.mockResolvedValue({ user: { id: "u1", role } });
 
-    const page = await KontrolPage();
+    const page = await ReviewPage();
 
-    expect(page.type).toBe(KontrolClient);
+    expect(page.type).toBe(ReviewClient);
   });
 });

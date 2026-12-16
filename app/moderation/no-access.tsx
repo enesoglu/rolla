@@ -30,7 +30,7 @@ export function NoAccess({ adminOnly = false }: { adminOnly?: boolean } = {}) {
         <p className="text-base leading-relaxed text-foreground">{body}</p>
 
         <Link
-          href={adminOnly ? "/moderasyon" : "/"}
+          href={adminOnly ? "/moderation" : "/"}
           className={`${TOUCH_TARGET_CLASS} inline-flex items-center font-bold text-accent hover:underline`}
         >
           {adminOnly ? "Moderasyona dön" : "Ana sayfaya dön"}

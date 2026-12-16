@@ -299,7 +299,7 @@ describe("POST /api/report — the rest of the endpoint is unchanged", () => {
 
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({
-      error: "Katkıların geri alındığı için bildirim gönderemezsin.",
+      error: "Revoked members cannot submit reports",
     });
     expect(await reportsFor(questionId)).toEqual([]);
   });

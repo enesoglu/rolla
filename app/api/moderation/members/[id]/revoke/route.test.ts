@@ -54,7 +54,7 @@ async function createAdmin(): Promise<string> {
 
 function callGet(memberId: string) {
   const request = new Request(
-    `http://localhost/api/moderasyon/members/${encodeURIComponent(memberId)}/revoke`,
+    `http://localhost/api/moderation/members/${encodeURIComponent(memberId)}/revoke`,
     { method: "GET" },
   );
   return GET(request, { params: Promise.resolve({ id: memberId }) });
@@ -71,13 +71,13 @@ function callPost(memberId: string, rawBody: string | undefined = confirmed()) {
     init.body = rawBody;
   }
   const request = new Request(
-    `http://localhost/api/moderasyon/members/${encodeURIComponent(memberId)}/revoke`,
+    `http://localhost/api/moderation/members/${encodeURIComponent(memberId)}/revoke`,
     init,
   );
   return POST(request, { params: Promise.resolve({ id: memberId }) });
 }
 
-describe("GET & POST /api/moderasyon/members/[id]/revoke — admin gate and rate limits", () => {
+describe("GET & POST /api/moderation/members/[id]/revoke — admin gate and rate limits", () => {
   it.each([
     ["nobody signed in", null, 401],
     ["plain member", { id: "u-member", role: "user" }, 403],
@@ -150,7 +150,7 @@ describe("GET & POST /api/moderasyon/members/[id]/revoke — admin gate and rate
   });
 });
 
-describe("GET & POST /api/moderasyon/members/[id]/revoke — preview, revocation and safeguards", () => {
+describe("GET & POST /api/moderation/members/[id]/revoke — preview, revocation and safeguards", () => {
   it("answers 404 when the member does not exist", async () => {
     const adminId = await createAdmin();
     authMock.mockResolvedValue({ user: { id: adminId, role: "admin" } });
@@ -365,7 +365,7 @@ describe("GET & POST /api/moderasyon/members/[id]/revoke — preview, revocation
     );
     expect(reportPostRes.status).toBe(403);
     expect(await reportPostRes.json()).toEqual({
-      error: "Katkıların geri alındığı için bildirim gönderemezsin.",
+      error: "Revoked members cannot submit reports",
     });
   });
 });

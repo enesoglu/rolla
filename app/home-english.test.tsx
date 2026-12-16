@@ -15,30 +15,30 @@ function playLinks(englishReady: boolean) {
 }
 
 describe("isEnglishPoolReady", () => {
-  it("25 harfin hepsi varsa hazır, tekrarlar sorun değil", () => {
+  it("is ready when all 25 letters are present; duplicates are fine", () => {
     expect(isEnglishPoolReady([...ENGLISH_ALPHABET, "a", "b"])).toBe(true);
   });
 
-  it("tek harf eksikse hazır değil; boş havuz da değil", () => {
+  it("is not ready if any letter is missing or pool is empty", () => {
     expect(isEnglishPoolReady(ENGLISH_ALPHABET.slice(1))).toBe(false);
     expect(isEnglishPoolReady([])).toBe(false);
   });
 
-  it("x gerekmez, ama Türkçe harfler İngilizce havuzu tamamlamaz", () => {
+  it("does not require x, and Turkish letters do not complete the English pool", () => {
     expect(ENGLISH_ALPHABET).not.toContain("x");
     expect(isEnglishPoolReady(["ç", "ğ", "ö", "ş", "ü", "ı"])).toBe(false);
   });
 });
 
-describe("ana sayfa oyna düğmeleri", () => {
-  it("havuz tamamsa 'Türkçe oyna' ve altında 'Play in English'", () => {
+describe("home page play buttons", () => {
+  it("shows 'Türkçe oyna' and 'Play in English' below it when the English pool is ready", () => {
     expect(playLinks(true)).toEqual([
       { href: "/play", text: "Türkçe oyna", lang: undefined },
-      { href: "/play?dil=en", text: "Play in English", lang: "en" },
+      { href: "/play?lang=en", text: "Play in English", lang: "en" },
     ]);
   });
 
-  it("havuz eksikse tek 'Oyna' düğmesi", () => {
+  it("shows a single 'Oyna' button when the English pool is incomplete", () => {
     expect(playLinks(false)).toEqual([{ href: "/play", text: "Oyna", lang: undefined }]);
     const tree = HomeScreen(homeScreenPropsForSession(member, signOut));
     expect(textOf(tree)).not.toContain("Play in English");

@@ -3,14 +3,13 @@ import Link from "next/link";
 
 import type { Verdict } from "../../lib/review-queue";
 import { REVOKED_MEMBER_MESSAGE, type ReviewQuestionPayload } from "../../lib/submit-review";
-import type { KontrolPhase } from "./kontrol-flow";
+import type { ReviewPhase } from "./review-flow";
 import { TOUCH_TARGET_CLASS } from "../play/touch-target";
 
 /**
- * Cevabın küçük kobalt plakaları. Plakalar yalnız görünür: ekran okuyucu harf
- * harf okumaz, cevabı tek sözcük olarak `Cevap: …` paragrafından duyar. Uzun
- * cevaplar satır sonunda kırılır (flex-wrap); boşluk kendi genişliğinde bir
- * boşluk plakası çizer.
+ * Small cobalt plates for the answer. Plates are visual-only: screen readers
+ * do not spell letter by letter, they hear the answer as a single word from
+ * `Cevap: …`. Long answers wrap (flex-wrap); spaces render as a spacer.
  */
 function AnswerPlates({ answer }: { answer: string }) {
   return (
@@ -54,33 +53,33 @@ function headingClasses(extra: string): string {
   return `font-display text-3xl font-bold leading-tight sm:text-4xl ${extra}`;
 }
 
-export type KontrolScreenProps = {
-  phase: KontrolPhase;
+export type ReviewScreenProps = {
+  phase: ReviewPhase;
   question?: ReviewQuestionPayload;
   judgedToday: number;
   /**
-   * Hüküm kaydedildi ama sıradaki soru gelmedi: soru ekranda "kaydedildi"
-   * işaretiyle durur; tek eylem GET olan "Sıradaki soru" düğmesidir.
+   * Verdict was saved, but the next question failed to load: the question stays
+   * on screen marked "saved", and the only action is GET via "Sıradaki soru".
    */
   saved?: boolean;
-  /** Hüküm/GET isteği uçarken butonlar aria-disabled olur (gerçek disabled değil). */
+  /** Buttons are aria-disabled (not native disabled) while verdict/GET is in flight. */
   busy?: boolean;
-  /** Son hüküm isteği başarısızsa kısa mesaj; soru ekranda kalır. */
+  /** Short message if the last verdict request failed; question stays on screen. */
   failure?: string | null;
-  /** Yeni soru gelince/boşalınca odak başlığa döner. */
+  /** Focus returns to the heading when a new question arrives or the queue empties. */
   headingRef?: Ref<HTMLHeadingElement>;
   /**
-   * "Sıradaki soru" düğmesi: kaydedildi işareti hüküm düğmelerini kaldırınca
-   * o an odaklanılan düğme gider — odak bu düğmeye geçer.
+   * "Sıradaki soru" button: when the saved indicator removes the verdict buttons,
+   * the currently focused button disappears — focus moves here.
    */
   nextButtonRef?: Ref<HTMLButtonElement>;
   onVerdict?: (verdict: Verdict) => void;
-  /** "Sıradaki soru": yalnız kuyruğu getirir, hüküm göndermez. */
+  /** "Sıradaki soru": fetches the queue only, does not submit a verdict. */
   onNext?: () => void;
   onRetry?: () => void;
 };
 
-/** "Bugün N soruya baktın" — istisnasız her soruda görünür. */
+/** "Bugün N soruya baktın" — shown on every question without exception. */
 function judgedTodayLine(judgedToday: number): string {
   return `Bugün ${judgedToday} soruya baktın`;
 }
@@ -93,11 +92,11 @@ function handle(buttonAction: (() => void) | undefined, busy: boolean): () => vo
 }
 
 /**
- * "Sözlük kontrolü" ekranı (Figma: Phone / Review). Hook içermez; düz
- * fonksiyon olarak çağrılıp element ağacı testte doğrudan incelenebilir.
- * Sayaç yok, puan yok: üye yalnız tanım–cevap uyumuna bakar.
+ * "Sözlük kontrolü" screen (Figma: Phone / Review). Hook-free; can be called as
+ * a plain function and its element tree inspected directly in tests.
+ * No timer, no score: the member only checks clue–answer fit.
  */
-export function KontrolScreen({
+export function ReviewScreen({
   phase,
   question,
   judgedToday,
@@ -109,7 +108,7 @@ export function KontrolScreen({
   onVerdict,
   onNext,
   onRetry,
-}: KontrolScreenProps) {
+}: ReviewScreenProps) {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-text flex-col items-start gap-lg px-md py-lg sm:p-lg">
       {phase === "error" ? (
@@ -131,11 +130,11 @@ export function KontrolScreen({
         </div>
       ) : phase === "revoked" ? (
         <div className="flex w-full flex-col items-start gap-md pt-md sm:pt-xl">
-          {/* Uç noktanın 403 gövdesiyle aynı cümle: karar metni tek yerde durur. */}
+          {/* Same sentence as the endpoint's 403 body: decision copy lives in one place. */}
           <h1 ref={headingRef} tabIndex={-1} className={headingClasses(TOUCH_TARGET_CLASS)}>
             {REVOKED_MEMBER_MESSAGE}
           </h1>
-          {/* Çıkmaz sokak olmasın: oyun açık kalır. */}
+          {/* Avoid a dead end: playing remains open. */}
           <Link
             href="/"
             className={`inline-flex items-center font-semibold text-accent underline underline-offset-4 ${TOUCH_TARGET_CLASS}`}
@@ -172,7 +171,7 @@ export function KontrolScreen({
             <>
               <p className="text-sm text-muted">{judgedTodayLine(judgedToday)}</p>
 
-              {/* Plakalar dekor: ekran okuyucu cevabı aşağıdaki tek sözcükten duyar. */}
+              {/* Plates are decorative: screen readers hear the answer as a single word below. */}
               {question.answer ? (
                 <>
                   {AnswerPlates({ answer: question.answer })}
@@ -185,8 +184,9 @@ export function KontrolScreen({
               {saved ? (
                 <>
                   {/*
-                    Hüküm sunucuda; sıradaki soru gelmedi. Tek eylem GET: hükmü
-                    yeniden göndermek kandırmaca olurdu — sunucuda duruyor.
+                    Verdict is on the server; the next question failed to arrive.
+                    Only GET is offered: resending the verdict would be misleading
+                    since it is already saved on the server.
                   */}
                   <p role="status" className="text-sm text-muted">
                     Hüküm kaydedildi.
@@ -217,9 +217,8 @@ export function KontrolScreen({
                         key={verdict}
                         type="button"
                         onClick={handle(onVerdict ? () => onVerdict(verdict) : undefined, busy)}
-                        // aria-disabled, native disabled değil: fare olayını
-                        // yutmaz — ikinci dokunuşu kilide
-                        // bırakır.
+                        // aria-disabled, not native disabled: does not swallow mouse
+                        // events — leaves second tap to the single-flight lock.
                         aria-disabled={busy}
                         className={`inline-flex w-full cursor-pointer items-center justify-center rounded-plate border border-border px-lg py-sm font-semibold aria-disabled:opacity-40 ${className} ${TOUCH_TARGET_CLASS}`}
                       >

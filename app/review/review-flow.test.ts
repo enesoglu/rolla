@@ -7,12 +7,12 @@ import {
   type ReviewRequestResult,
 } from "../../lib/submit-review";
 import {
-  createKontrolFlow,
-  INITIAL_KONTROL_STATE,
+  createReviewFlow,
+  INITIAL_REVIEW_STATE,
   verdictFailureMessage,
-  type KontrolActions,
-  type KontrolState,
-} from "./kontrol-flow";
+  type ReviewActions,
+  type ReviewState,
+} from "./review-flow";
 
 const QUESTION: ReviewQuestionPayload = {
   questionId: 7,
@@ -44,29 +44,29 @@ const queueFailure = (
 });
 
 type Harness = {
-  actions: KontrolActions & { isMounted: () => boolean };
+  actions: ReviewActions & { isMounted: () => boolean };
   fetchQueue: Mock;
   submit: Mock;
   onUnauthorized: Mock;
-  states: KontrolState[];
+  states: ReviewState[];
 };
 
-/** Akışı kurar; state güncellemelerini `states` dizisinde toplar. */
+/** Sets up the flow and collects state updates into `states`. */
 function harness(
   overrides: {
-    fetchQueue?: KontrolActions["fetchQueue"];
-    submit?: KontrolActions["submit"];
+    fetchQueue?: ReviewActions["fetchQueue"];
+    submit?: ReviewActions["submit"];
     isMounted?: () => boolean;
   } = {},
 ): Harness {
-  const states: KontrolState[] = [];
+  const states: ReviewState[] = [];
   const fetchQueue = vi.fn(overrides.fetchQueue ?? (async () => queueWith(QUESTION)));
   const submit = vi.fn(overrides.submit ?? (async () => ({ ok: true as const })));
   const onUnauthorized = vi.fn();
 
-  const actions: KontrolActions & { isMounted: () => boolean } = {
-    fetchQueue: fetchQueue as unknown as KontrolActions["fetchQueue"],
-    submit: submit as unknown as KontrolActions["submit"],
+  const actions: ReviewActions & { isMounted: () => boolean } = {
+    fetchQueue: fetchQueue as unknown as ReviewActions["fetchQueue"],
+    submit: submit as unknown as ReviewActions["submit"],
     isMounted: overrides.isMounted ?? (() => true),
     onUnauthorized,
     setState: (state) => states.push(state),
@@ -75,12 +75,12 @@ function harness(
   return { actions, fetchQueue, submit, onUnauthorized, states };
 }
 
-/** Akışın bıraktığı son state. */
-function lastState({ states }: { states: KontrolState[] }): KontrolState {
-  return states.at(-1) ?? INITIAL_KONTROL_STATE;
+/** The last state committed by the flow. */
+function lastState({ states }: { states: ReviewState[] }): ReviewState {
+  return states.at(-1) ?? INITIAL_REVIEW_STATE;
 }
 
-/** İstenen çözülene dek bekleyen bir promise; `resolve` dışarıya verilir. */
+/** A promise that stays pending until its returned `resolve` is called. */
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((r) => {
@@ -90,24 +90,24 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 }
 
 describe("verdictFailureMessage", () => {
-  it("429'da sunucunun süresini söyler", () => {
+  it("reports the server wait seconds on 429", () => {
     expect(verdictFailureMessage({ ok: false, reason: "http", status: 429, retryAfterSeconds: 37 })).toBe(
       "Çok hızlı gittin. 37 saniye sonra tekrar dene.",
     );
   });
 
-  it("başka her başarısızlıkta sade kısa metin", () => {
+  it("falls back to plain short copy on any other failure", () => {
     expect(verdictFailureMessage({ ok: false, reason: "network" })).toBe(
       "Hüküm kaydedilemedi; yeniden dene.",
     );
   });
 });
 
-describe("load — kuyruğu getir", () => {
-  it("soru gelince question olur", async () => {
+describe("load — fetch the queue", () => {
+  it("transitions to question when a question arrives", async () => {
     const h = harness();
 
-    await createKontrolFlow(h.actions).load();
+    await createReviewFlow(h.actions).load();
 
     expect(lastState(h)).toEqual({
       phase: "question",
@@ -118,56 +118,56 @@ describe("load — kuyruğu getir", () => {
     });
   });
 
-  it("kuyruk boşsa empty olur", async () => {
+  it("transitions to empty when the queue is empty", async () => {
     const h = harness({ fetchQueue: async () => queueWith(null) });
 
-    await createKontrolFlow(h.actions).load();
+    await createReviewFlow(h.actions).load();
 
     expect(lastState(h)).toMatchObject({ phase: "empty", question: null, judgedToday: 12 });
   });
 
-  it("başarısız yükleme error olur; soru kalmaz", async () => {
+  it("transitions to error on load failure; no question left", async () => {
     const h = harness({ fetchQueue: async () => queueFailure() });
 
-    await createKontrolFlow(h.actions).load();
+    await createReviewFlow(h.actions).load();
 
     expect(lastState(h)).toMatchObject({ phase: "error", question: null, saved: false });
   });
 
-  it("GET 403'ü katkıların geri alındığı demektir: revoked aşaması", async () => {
+  it("GET 403 means contributions were revoked: transitions to revoked phase", async () => {
     const h = harness({ fetchQueue: async () => queueFailure({ status: 403 }) });
 
-    await createKontrolFlow(h.actions).load();
+    await createReviewFlow(h.actions).load();
 
     expect(lastState(h)).toMatchObject({ phase: "revoked", question: null, saved: false });
   });
 
-  it("401'de state'e dokunmaz, /giris'e yönlendirir", async () => {
+  it("leaves state untouched and redirects to /login on 401", async () => {
     const h = harness({ fetchQueue: async () => queueFailure({ unauthorized: true, status: 401 }) });
 
-    await createKontrolFlow(h.actions).load();
+    await createReviewFlow(h.actions).load();
 
     expect(h.states).toEqual([]);
     expect(h.onUnauthorized).toHaveBeenCalledTimes(1);
   });
 
-  it("sayfa kalktıysa state'e dokunulmaz", async () => {
+  it("leaves state untouched if the page unmounted", async () => {
     const h = harness({ isMounted: () => false });
 
-    await createKontrolFlow(h.actions).load();
+    await createReviewFlow(h.actions).load();
 
     expect(h.states).toEqual([]);
   });
 });
 
-describe("judge — hüküm, görülen soruya bağlı", () => {
-  it("hükmü gönderir, sıradaki soru kendiliğinden gelir", async () => {
+describe("judge — verdict bound to the shown question", () => {
+  it("submits the verdict and automatically loads the next question", async () => {
     const h = harness({
       fetchQueue: vi.fn()
         .mockResolvedValueOnce(queueWith(QUESTION))
         .mockResolvedValueOnce(queueWith(NEXT)),
     });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
 
     await flow.judge(QUESTION.questionId, "broken");
@@ -176,9 +176,9 @@ describe("judge — hüküm, görülen soruya bağlı", () => {
     expect(lastState(h)).toMatchObject({ phase: "question", question: NEXT, saved: false });
   });
 
-  it("görülen soru akışın elindekiyle uyuşmuyorsa istek hiç atılmaz", async () => {
+  it("does not send a request when the shown question does not match the flow's current question", async () => {
     const h = harness();
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
 
     await flow.judge(NEXT.questionId, "broken");
@@ -188,13 +188,13 @@ describe("judge — hüküm, görülen soruya bağlı", () => {
     expect(lastState(h)).toMatchObject({ phase: "question", question: QUESTION });
   });
 
-  it("hüküm sonrası kuyruk boşalırsa empty olur", async () => {
+  it("transitions to empty if the queue is empty after a verdict", async () => {
     const h = harness({
       fetchQueue: vi.fn()
         .mockResolvedValueOnce(queueWith(QUESTION))
         .mockResolvedValueOnce(queueWith(null)),
     });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
 
     await flow.judge(QUESTION.questionId, "unsure");
@@ -202,9 +202,9 @@ describe("judge — hüküm, görülen soruya bağlı", () => {
     expect(lastState(h)).toMatchObject({ phase: "empty", question: null });
   });
 
-  it("soru yokken hüküm hiç gönderilmez", async () => {
+  it("never submits a verdict when there is no question", async () => {
     const h = harness({ fetchQueue: async () => queueWith(null) });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
 
     await flow.judge(QUESTION.questionId, "broken");
@@ -213,12 +213,12 @@ describe("judge — hüküm, görülen soruya bağlı", () => {
   });
 });
 
-describe("judge — başarısız hüküm", () => {
-  it("ağ hatası soruyu ekranda bırakır ve kısa metin gösterir", async () => {
+describe("judge — failed verdict", () => {
+  it("keeps the question on screen with short copy on network failure", async () => {
     const h = harness({
       submit: async () => ({ ok: false, reason: "network" } as RequestFailure),
     });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
 
     await flow.judge(QUESTION.questionId, "sound");
@@ -229,16 +229,16 @@ describe("judge — başarısız hüküm", () => {
       saved: false,
       failure: "Hüküm kaydedilemedi; yeniden dene.",
     });
-    // Kuyruk yeniden istenmez: üye aynı soruya yeniden hükmedebilir.
+    // Queue is not refetched: the member can judge the same question again.
     expect(h.fetchQueue).toHaveBeenCalledTimes(1);
   });
 
-  it("429 ile reddedilen hüküm sunucunun süresini söyler", async () => {
+  it("reports the server wait time when rejected with 429", async () => {
     const h = harness({
       submit: async () =>
         ({ ok: false, reason: "http", status: 429, retryAfterSeconds: 20 }) as RequestFailure,
     });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
 
     await flow.judge(QUESTION.questionId, "sound");
@@ -249,11 +249,11 @@ describe("judge — başarısız hüküm", () => {
     });
   });
 
-  it("hüküm 401 alırsa /giris'e yönlendirir, state'e dokunmaz", async () => {
+  it("redirects to /login without touching state when verdict returns 401", async () => {
     const h = harness({
       submit: async () => ({ ok: false, reason: "http", status: 401 }) as RequestFailure,
     });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
     const statesBefore = h.states.length;
 
@@ -264,7 +264,7 @@ describe("judge — başarısız hüküm", () => {
   });
 
   it.each([403, 404])(
-    "POST %i bayat soru demektir: kuyruk yenilenir, hata metni yok",
+    "POST %i means stale question: refreshes queue with no error text",
     async (status) => {
       const h = harness({
         submit: async () => ({ ok: false, reason: "http", status }) as RequestFailure,
@@ -272,7 +272,7 @@ describe("judge — başarısız hüküm", () => {
           .mockResolvedValueOnce(queueWith(QUESTION))
           .mockResolvedValueOnce(queueWith(NEXT)),
       });
-      const flow = createKontrolFlow(h.actions);
+      const flow = createReviewFlow(h.actions);
       await flow.load();
 
       await flow.judge(QUESTION.questionId, "sound");
@@ -288,10 +288,11 @@ describe("judge — başarısız hüküm", () => {
     },
   );
 
-  it("POST 403'ün gerekçesi katkıların geri alınmasıysa: GET atılmadan revoked aşaması", async () => {
-    // Hız limit kovası GET ve POST arasında paylaşımlı: POST pencerenin
-    // son isteğiyse izleyen GET 429 alır. Gerekçe POST'UN gövdesinden geldi
-    // (lib/submit-review.ts); GET'e hiç gerek kalmadan üye gerçeği okur.
+  it("switches to revoked phase without calling GET when POST 403 carries the revocation reason", async () => {
+    // Rate-limit bucket is shared between GET and POST: if POST was the last
+    // request in the window, a follow-up GET would get 429. The reason came
+    // from POST's body (lib/submit-review.ts) so the member sees the truth
+    // without needing GET.
     const h = harness({
       submit: async () =>
         ({
@@ -301,7 +302,7 @@ describe("judge — başarısız hüküm", () => {
           serverReason: REVOKED_MEMBER_MESSAGE,
         }) as const,
     });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
 
     await flow.judge(QUESTION.questionId, "sound");
@@ -313,17 +314,17 @@ describe("judge — başarısız hüküm", () => {
       saved: false,
       failure: null,
     });
-    expect(h.fetchQueue).toHaveBeenCalledTimes(1); // yalnız ilk yükleme
+    expect(h.fetchQueue).toHaveBeenCalledTimes(1); // initial load only
   });
 
-  it("POST 403 gerekçesiz gelirse kuyruk yenilenir; GET 403 verince revoked gelir", async () => {
+  it("refreshes queue when POST 403 carries no reason; transitions to revoked when GET returns 403", async () => {
     const h = harness({
       submit: async () => ({ ok: false, reason: "http", status: 403 }) as RequestFailure,
       fetchQueue: vi.fn()
         .mockResolvedValueOnce(queueWith(QUESTION))
         .mockResolvedValueOnce(queueFailure({ status: 403 })),
     });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
 
     await flow.judge(QUESTION.questionId, "sound");
@@ -333,15 +334,15 @@ describe("judge — başarısız hüküm", () => {
   });
 });
 
-describe("judge — hüküm kaydedildi, sıradaki soru gelmedi", () => {
-  it("soru ekranda kalır, kaydedildi işareti taşır; GET yenilenir", async () => {
+describe("judge — verdict saved, next question failed to load", () => {
+  it("keeps the question on screen marked saved; GET refreshes it", async () => {
     const h = harness({
       fetchQueue: vi.fn()
         .mockResolvedValueOnce(queueWith(QUESTION))
         .mockResolvedValueOnce(queueFailure())
         .mockResolvedValueOnce(queueWith(NEXT)),
     });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
 
     await flow.judge(QUESTION.questionId, "sound");
@@ -353,20 +354,20 @@ describe("judge — hüküm kaydedildi, sıradaki soru gelmedi", () => {
       failure: null,
     });
 
-    // "Sıradaki soru" yalnız GET yapar: kuyruk gelince soru değişir.
+    // "Sıradaki soru" only calls GET: the question updates once the queue arrives.
     await flow.load();
     expect(lastState(h)).toMatchObject({ phase: "question", question: NEXT, saved: false });
     expect(h.submit).toHaveBeenCalledTimes(1);
   });
 
-  it("'Sıradaki soru' GET'i yine başarısızsa soru kaydedildi işaretiyle kalır", async () => {
+  it("keeps the question marked saved if the 'Sıradaki soru' GET fails again", async () => {
     const h = harness({
       fetchQueue: vi.fn()
         .mockResolvedValueOnce(queueWith(QUESTION))
         .mockResolvedValueOnce(queueFailure())
         .mockResolvedValueOnce(queueFailure()),
     });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
 
     await flow.judge(QUESTION.questionId, "sound");
@@ -375,13 +376,13 @@ describe("judge — hüküm kaydedildi, sıradaki soru gelmedi", () => {
     expect(lastState(h)).toMatchObject({ phase: "question", question: QUESTION, saved: true });
   });
 
-  it("kaydedildi durumunda hüküm düğmesi yok: judge hiç istek atamaz", async () => {
+  it("never sends a verdict in saved state (verdict buttons are gone)", async () => {
     const h = harness({
       fetchQueue: vi.fn()
         .mockResolvedValueOnce(queueWith(QUESTION))
         .mockResolvedValueOnce(queueFailure()),
     });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
     await flow.judge(QUESTION.questionId, "sound");
 
@@ -393,13 +394,13 @@ describe("judge — hüküm kaydedildi, sıradaki soru gelmedi", () => {
   });
 });
 
-describe("tek uçuş kilidi", () => {
-  it("hüküm uçarken ikinci dokunuş hiç istek başlatmaz", async () => {
+describe("single-flight lock", () => {
+  it("ignores a second tap while a verdict is in flight", async () => {
     const submitGate = deferred<{ ok: true }>();
     const h = harness({
       submit: () => submitGate.promise,
     });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
 
     const first = flow.judge(QUESTION.questionId, "sound");
@@ -411,7 +412,7 @@ describe("tek uçuş kilidi", () => {
     expect(h.submit).toHaveBeenCalledWith({ questionId: QUESTION.questionId, verdict: "sound" });
   });
 
-  it("hükmü izleyen kuyruk GET'i beklerken bile kilit açılmaz", async () => {
+  it("keeps the lock held while the follow-up queue GET is waiting", async () => {
     const submitGate = deferred<{ ok: true }>();
     const queueGate = deferred<ReviewRequestResult>();
     const h = harness({
@@ -420,13 +421,13 @@ describe("tek uçuş kilidi", () => {
         .mockResolvedValueOnce(queueWith(QUESTION))
         .mockImplementationOnce(() => queueGate.promise),
     });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
 
     const first = flow.judge(QUESTION.questionId, "sound");
-    submitGate.resolve({ ok: true }); // hüküm tamam
-    // İzleyen GET İŞLEMİŞKEN ikinci dokunuş: POST ile GET arasındaki boşlukta
-    // gönderilirse kilit ilk işteymiş gibi reddedilirdi, sınamak GET'i ıskalardı.
+    submitGate.resolve({ ok: true }); // verdict finished
+    // Second tap AFTER the follow-up GET is running: sending during the gap
+    // between POST and GET would only test the first step's lock, missing GET.
     await vi.waitFor(() => expect(h.fetchQueue).toHaveBeenCalledTimes(2));
     await flow.judge(QUESTION.questionId, "broken");
 
@@ -437,36 +438,36 @@ describe("tek uçuş kilidi", () => {
   });
 });
 
-describe("sayfa kalkarsa", () => {
-  it("hüküm uçarken çözülünce ne state ne kuyruk değişir", async () => {
+describe("when the page unmounts", () => {
+  it("neither state nor queue changes if a verdict resolves after unmount", async () => {
     let mounted = true;
     const submitGate = deferred<{ ok: true }>();
     const h = harness({
       isMounted: () => mounted,
       submit: () => submitGate.promise,
     });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
     await flow.load();
     const statesBefore = h.states.length;
 
     const pending = flow.judge(QUESTION.questionId, "sound");
-    mounted = false; // sayfa kalktı
-    submitGate.resolve({ ok: true }); // istek ancak şimdi döndü
+    mounted = false; // unmounted
+    submitGate.resolve({ ok: true }); // response arrives only now
     await pending;
 
     expect(h.states).toHaveLength(statesBefore);
-    expect(h.fetchQueue).toHaveBeenCalledTimes(1); // yalnız ilk yükleme
+    expect(h.fetchQueue).toHaveBeenCalledTimes(1); // initial load only
     expect(h.submit).toHaveBeenCalledTimes(1);
   });
 
-  it("kuyruk GET'i uçarken kalkarsa state'e dokunulmaz", async () => {
+  it("leaves state untouched if the queue GET resolves after unmount", async () => {
     let mounted = true;
     const queueGate = deferred<ReviewRequestResult>();
     const h = harness({
       isMounted: () => mounted,
       fetchQueue: () => queueGate.promise,
     });
-    const flow = createKontrolFlow(h.actions);
+    const flow = createReviewFlow(h.actions);
 
     const pending = flow.load();
     mounted = false;

@@ -119,7 +119,7 @@ export function QuestionDetailView({ detail }: { detail: QuestionDetail }) {
     <div className="flex w-full flex-col gap-lg">
       <header className="flex flex-col items-start gap-sm">
         <Link
-          href="/moderasyon"
+          href="/moderation"
           className={`${TOUCH_TARGET_CLASS} inline-flex items-center font-bold text-accent hover:underline`}
         >
           ← Kuyruğa dön

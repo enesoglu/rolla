@@ -1,7 +1,7 @@
 /**
- * Sonuç ekranının satır bazlı şikâyet akışı: her satırın formunu tek yerden
- * yönetir, aynı satırda tek uçan istek taşır ve `reset` sayesinde yeni oyunda
- * eski isteğin geç gelen yanıtıyla karışmaz.
+ * Per-row report flow on the results screen: manages each row's form in one
+ * place, keeps one in-flight request per row, and via `reset` avoids mixing
+ * late responses from an old game into a new game.
  */
 import type { ReportType } from "../../lib/moderation-types";
 import { createSingleFlight, type SingleFlight } from "../../lib/single-flight";

@@ -10,7 +10,7 @@ export type HomeScreenProps =
   | {
       signedIn: true;
       canModerate: boolean;
-      /** İngilizce havuz 25 harfin hepsinde etkin soruya sahip: ikinci oyna düğmesi görünür. */
+      /** English pool has active questions for all 25 letters: show the second play button. */
       englishReady?: boolean;
       signOutAction: () => Promise<void>;
     }
@@ -21,9 +21,9 @@ export type HomeScreenProps =
     };
 
 /**
- * İngilizce oyun ancak havuz her harfi karşılıyorsa açılır: eksik harfli
- * havuzdan kurulan oyun 25 harfin hepsini gösteremez. `activeLetters`,
- * İngilizce havuzdaki etkin soruların harfleridir (tekrarlı olabilir).
+ * The English game opens only when the pool covers every letter: a game built
+ * from an incomplete pool cannot show all 25 letters. `activeLetters` are the
+ * letters of active questions in the English pool (duplicates allowed).
  */
 export function isEnglishPoolReady(activeLetters: readonly string[]): boolean {
   const present = new Set(activeLetters);
@@ -48,8 +48,8 @@ export function homeScreenPropsForSession(
 }
 
 /**
- * Ana sayfa ekranı (giriş yapmış ve yapmamış durumlar). Hook içermez; düz
- * fonksiyon olarak çağrılıp element ağacı testte doğrudan incelenebilir.
+ * Home screen (signed-in and signed-out states). Hook-free; can be called as a
+ * plain function and its element tree inspected directly in tests.
  */
 export function HomeScreen(props: HomeScreenProps) {
   return (
@@ -73,7 +73,7 @@ export function HomeScreen(props: HomeScreenProps) {
               </Link>
               {props.englishReady ? (
                 <Link
-                  href="/play?dil=en"
+                  href="/play?lang=en"
                   lang={TEXTS.en.lang}
                   className={`inline-flex items-center justify-center rounded-plate border border-border bg-cobalt px-lg py-sm font-semibold text-enamel ${TOUCH_TARGET_CLASS}`}
                 >
@@ -81,10 +81,10 @@ export function HomeScreen(props: HomeScreenProps) {
                 </Link>
               ) : null}
             </div>
-            {/* Sözlük kontrolü moderasyona özel. */}
+            {/* Clue review is restricted to moderators and admins. */}
             {props.canModerate ? (
               <Link
-                href="/kontrol"
+                href="/review"
                 className={`inline-flex items-center font-bold text-accent hover:underline ${TOUCH_TARGET_CLASS}`}
               >
                 Soruları kontrol et
@@ -104,7 +104,7 @@ export function HomeScreen(props: HomeScreenProps) {
                 Oyna
               </Link>
               <Link
-                href="/giris"
+                href="/login"
                 className={`inline-flex items-center font-bold text-accent hover:underline ${TOUCH_TARGET_CLASS}`}
               >
                 Google ile giriş yap
@@ -118,7 +118,7 @@ export function HomeScreen(props: HomeScreenProps) {
             </p>
             <div className="flex flex-wrap items-center gap-md pt-xs">
               <Link
-                href="/giris"
+                href="/login"
                 className={`inline-flex items-center justify-center rounded-plate border border-border bg-cobalt px-lg py-sm font-semibold text-enamel ${TOUCH_TARGET_CLASS}`}
               >
                 Giriş yap
@@ -131,7 +131,7 @@ export function HomeScreen(props: HomeScreenProps) {
       <div className="mt-auto flex flex-wrap items-center gap-x-lg gap-y-xs pt-lg">
         {props.signedIn && props.canModerate ? (
           <Link
-            href="/moderasyon"
+            href="/moderation"
             className={`inline-flex items-center font-bold text-accent hover:underline ${TOUCH_TARGET_CLASS}`}
           >
             Moderasyon

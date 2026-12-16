@@ -1,19 +1,20 @@
 /**
- * İngilizce oyun: metinler, büyük harf, alfabe ve `lang`. Hook yok; ekranlar
- * düz fonksiyon gibi çağrılıp element ağacı gezilir (bkz. tests/support).
+ * English game: copy, uppercasing, alphabet and `lang`. Hook-free; screens are
+ * called as plain functions and their element trees inspected directly (see tests/support).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { ENGLISH_ALPHABET, TURKISH_ALPHABET } from "../../lib/alphabet";
+import { resolveAnswer } from "../../lib/resolve-answer";
 import { createRing, selectLetter, type RingState } from "../../lib/ring";
 import type { AnswerKeyItem } from "../../lib/session";
 import { createSingleFlight } from "../../lib/single-flight";
-import { TEXTS, upperCase } from "../../lib/texts";
+import { upperCase } from "../../lib/texts";
 import { byTag, findAll, findOne, textOf, type TreeElement } from "../../tests/support/element-tree";
 import { AnswerForm } from "./answer-form";
-import { fetchGameFor, fetchNewGame, type QuestionInfo } from "./game-start";
+import { fetchGameFor, fetchNewGame, type PlayPhase, type QuestionInfo } from "./game-start";
 import { GameScreen } from "./game-screen";
 import { LetterRing } from "./letter-ring";
 import { MuteToggle } from "./mute-toggle";
@@ -54,8 +55,8 @@ const buttons = (tree: Parameters<typeof findAll>[0]) =>
   findAll(tree, byTag("button"), { expand: true });
 const labelsOf = (els: TreeElement[]) => els.map((el) => String(el.props["aria-label"] ?? ""));
 
-describe("büyük harf yerele uyar", () => {
-  it("plaka: İngilizce 'i' → 'I', Türkçe 'i' → 'İ'", () => {
+describe("uppercasing follows locale", () => {
+  it("plate: English 'i' -> 'I', Turkish 'i' -> 'İ'", () => {
     const en = Plate({ letter: "i", state: "idle", onSelect: vi.fn(), locale: "en" });
     const tr = Plate({ letter: "i", state: "idle", onSelect: vi.fn() });
     expect(en.props["aria-label"]).toBe("I, waiting");
@@ -64,14 +65,14 @@ describe("büyük harf yerele uyar", () => {
     expect(textOf(tr)).toBe("İ");
   });
 
-  it("sonuç plakası ve ekran okuyucu etiketi", () => {
+  it("static result plate and screen-reader label", () => {
     const en = StaticPlate({ letter: "i", state: "correct", srOutcome: "correct", locale: "en" });
     const tr = StaticPlate({ letter: "i", state: "correct", srOutcome: "doğru" });
     expect(textOf(en)).toBe("I, correct");
     expect(textOf(tr)).toBe("İ, doğru");
   });
 
-  it("sonuç ekranı: satır plakası ve 'Report' etiketi", () => {
+  it("results screen: row plate and 'Report' label", () => {
     const key: AnswerKeyItem[] = [
       { letter: "i", questionId: 1, clue: "c", outcome: "correct", submittedAnswer: "ink", correctAnswer: "ink" },
     ];
@@ -92,8 +93,8 @@ describe("büyük harf yerele uyar", () => {
   });
 });
 
-describe("İngilizce halka", () => {
-  it("25 harf (x yok) ve 26. plaka boş", () => {
+describe("English ring", () => {
+  it("25 letters (no x) and 26th plate is empty", () => {
     const tree = LetterRing({ ring: ALL_EN, onSelectLetter: vi.fn(), locale: "en" });
     const plates = buttons(tree);
     expect(plates).toHaveLength(ENGLISH_ALPHABET.length);
@@ -104,7 +105,7 @@ describe("İngilizce halka", () => {
     expect(findOne(tree, (el) => el.props.role === "group").props["aria-label"]).toBe("Letter ring");
   });
 
-  it("Türkçe halka değişmedi: 26 harf, boş plaka yok", () => {
+  it("Turkish ring unchanged: 26 letters, no empty plate", () => {
     const ring = createRing([...TURKISH_ALPHABET]);
     const tree = LetterRing({ ring, onSelectLetter: vi.fn() });
     expect(buttons(tree)).toHaveLength(26);
@@ -112,13 +113,13 @@ describe("İngilizce halka", () => {
   });
 });
 
-describe("lang ve metinler", () => {
-  it("oyun alanı İngilizce oyunda lang=en, Türkçede lang=tr", () => {
+describe("lang and copy", () => {
+  it("game area has lang=en in English game, lang=tr in Turkish", () => {
     expect(gameScreen("en").props.lang).toBe("en");
     expect(gameScreen("tr").props.lang).toBe("tr");
   });
 
-  it("oyun ekranının görünür metinleri İngilizce", () => {
+  it("visible game screen copy is English", () => {
     const ring = selectLetter(ALL_EN, "a");
     const text = textOf(findAll(gameScreen("en", ring), () => true, { expand: true }).map((e) => textOf(e)));
     expect(text).toContain("Pass");
@@ -129,7 +130,7 @@ describe("lang ve metinler", () => {
     expect(text).not.toMatch(/Pas\b|Gönder|doğru/);
   });
 
-  it("cevap kutusu etiketi, sessize alma, skor satırı", () => {
+  it("answer box label, mute toggle, score line", () => {
     const form = AnswerForm({
       clue: "c",
       answerText: "",
@@ -148,7 +149,7 @@ describe("lang ve metinler", () => {
     ).toBe("2 correct 1 wrong 3 pass");
   });
 
-  it("yükleme, hata ve canlı bölge ekranları lang=en taşır", () => {
+  it("loading, error and live region screens carry lang=en", () => {
     expect(LoadingScreen({ locale: "en" }).props.lang).toBe("en");
     const err = StartErrorScreen({ onRetry: vi.fn(), locale: "en" });
     expect(err.props.lang).toBe("en");
@@ -160,7 +161,7 @@ describe("lang ve metinler", () => {
     expect(textOf(PlayLiveRegion({ loading: true }))).toBe("Harfler diziliyor");
   });
 
-  it("sonuç ekranı lang=en ve İngilizce metin; 'Play again' orada", () => {
+  it("results screen carries lang=en and English copy; 'Play again' is present", () => {
     const tree = ResultsScreen({
       correctCount: 19,
       wrongCount: 4,
@@ -177,7 +178,7 @@ describe("lang ve metinler", () => {
     expect(textOf(tree)).toContain("Home");
   });
 
-  it("cevapsız kalan satır erken bitişte de doğru söylenir: 'Unanswered'", () => {
+  it("unanswered row reads 'Unanswered' even on early finish", () => {
     const tree = ResultsScreen({
       correctCount: 0,
       wrongCount: 0,
@@ -194,7 +195,7 @@ describe("lang ve metinler", () => {
     expect(textOf(tree)).not.toMatch(/ran out/i);
   });
 
-  it("bitirme hatası ve hız sınırı metinleri dile uyar", () => {
+  it("finish error and rate-limit copy follow locale", () => {
     const failed = { busy: false, failed: true, retryAfterSeconds: null };
     expect(finishFailureMessage(failed, "en")).toBe("Could not finish the game.");
     expect(finishFailureMessage(failed)).toBe("Oyun bitirilemedi.");
@@ -202,7 +203,7 @@ describe("lang ve metinler", () => {
   });
 });
 
-describe("şikâyet formu", () => {
+describe("report form", () => {
   const TYPES = ["alt_answer_valid", "wrong_answer", "bad_clue", "inappropriate"] as const;
   const LABELS = {
     tr: [
@@ -231,7 +232,7 @@ describe("şikâyet formu", () => {
   const radiosOf = (tree: TreeElement) =>
     findAll(tree, (el) => el.type === "input" && el.props.type === "radio", { expand: true });
 
-  it("dört seçenek iki dilde de sırayla ve açık etiketlerle çizilir", () => {
+  it("renders four options in order with clear labels in both locales", () => {
     for (const locale of ["tr", "en"] as const) {
       const form = ReportForm({
         questionId: 7,
@@ -252,7 +253,7 @@ describe("şikâyet formu", () => {
     }
   });
 
-  it("gönderilen JSON gövdesi iki dilde aynı: tür değeri etikete bağlı değil", async () => {
+  it("submitted JSON payload is identical in both locales: type is independent of label", async () => {
     const bodies: Record<string, unknown[]> = { tr: [], en: [] };
     let current: "tr" | "en" = "tr";
     vi.stubGlobal(
@@ -316,7 +317,7 @@ describe("şikâyet formu", () => {
     expect(bodies.en).toHaveLength(4);
   });
 
-  it("not alanı İngilizce yer tutucu taşır", () => {
+  it("note field carries English placeholder", () => {
     const en = ReportForm({
       questionId: 7,
       options: reportOptions(WRONG_ROW),
@@ -336,23 +337,41 @@ describe("şikâyet formu", () => {
   });
 });
 
-type Harness = { selected: () => string | null; deps: PlayWiringDeps };
+type Harness = {
+  selected: () => string | null;
+  phase: () => PlayPhase;
+  ring: () => RingState;
+  deps: PlayWiringDeps;
+};
 
-function harness(fetchGame: PlayWiringDeps["fetchGame"], locale?: "tr" | "en"): Harness {
+function harness(
+  fetchGame: PlayWiringDeps["fetchGame"],
+  locale?: "tr" | "en",
+  overrides: {
+    submitAnswer?: PlayWiringDeps["submitAnswer"];
+    submitFinish?: PlayWiringDeps["submitFinish"];
+  } = {},
+): Harness {
   let selected: string | null = null;
+  let phase: PlayPhase = "loading";
+  let ring: RingState = {};
   const noop = () => {};
   const deps: PlayWiringDeps = {
     locale,
     fetchGame,
-    submitAnswer: async () => ({ ok: true, outcome: "correct" }),
-    submitFinish: async () => ({ ok: false }) as never,
+    submitAnswer: overrides.submitAnswer ?? (async () => ({ ok: true, outcome: "correct" })),
+    submitFinish: overrides.submitFinish ?? (async () => ({ ok: false }) as never),
     playOutcomeSound: noop,
     now: () => 1_000,
     onUnauthorized: noop,
-    setPhase: noop,
+    setPhase: (next) => {
+      phase = next;
+    },
     setSessionId: noop,
     setQuestionsByLetter: (_: Map<string, QuestionInfo>) => {},
-    setRing: noop,
+    setRing: (next) => {
+      ring = next;
+    },
     setSelectedLetter: (letter) => {
       selected = letter;
     },
@@ -367,10 +386,10 @@ function harness(fetchGame: PlayWiringDeps["fetchGame"], locale?: "tr" | "en"): 
     setReports: noop,
     setStarting: noop,
   };
-  return { selected: () => selected, deps };
+  return { selected: () => selected, phase: () => phase, ring: () => ring, deps };
 }
 
-describe("oyun başlatma", () => {
+describe("game start", () => {
   function recordingFetch() {
     const bodies: unknown[] = [];
     const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {
@@ -389,14 +408,14 @@ describe("oyun başlatma", () => {
     return { bodies, fetchImpl: fetchImpl as unknown as typeof fetch };
   }
 
-  it("istek dili gövdede taşır; verilmezse tr", async () => {
+  it("carries locale in the request body; defaults to tr when omitted", async () => {
     const { bodies, fetchImpl } = recordingFetch();
     await fetchNewGame(fetchImpl, {}, "en");
     await fetchNewGame(fetchImpl);
     expect(bodies).toEqual([{ locale: "en" }, { locale: "tr" }]);
   });
 
-  it("İngilizce oyunda ilk harf İngilizce alfabe sırasına göre seçilir", async () => {
+  it("picks the first letter in English alphabetical order in an English game", async () => {
     const { fetchImpl } = recordingFetch();
     const h = harness(() => fetchNewGame(fetchImpl, {}, "en"), "en");
     const wiring = createPlayWiring(h.deps);
@@ -404,13 +423,13 @@ describe("oyun başlatma", () => {
     expect(h.selected()).toBe("j");
   });
 
-  it("'Yeniden oyna': sayfanın dili PlayClient'ın bağlantısından geçip iki başlatmada da gider", async () => {
-    // PlayClient hook kullanır, çizilemez: üretim yolunun parçaları kaynakta
-    // sabitlenir (play-wiring.test.ts'teki answerHandler kalıbı), davranış
-    // aynı fabrikalarla çalıştırılır.
+  it("'Play again': page locale flows through PlayClient wiring across both starts", async () => {
+    // PlayClient uses hooks and cannot be rendered here: pin the production
+    // pieces in source (same pattern as play-wiring.test.ts answerHandler)
+    // and exercise behavior with the same factories.
     const dir = __dirname;
     const page = readFileSync(join(dir, "page.tsx"), "utf8");
-    expect(page).toContain("const locale = parseLocale(dil);");
+    expect(page).toContain("const locale = parseLocale(lang);");
     expect(page).toContain("<PlayClient key={locale} locale={locale} signedIn={signedIn} />");
     const client = readFileSync(join(dir, "play-client.tsx"), "utf8");
     expect(client).toMatch(/createPlayWiring\(\{\s+locale,/);
@@ -439,7 +458,7 @@ describe("oyun başlatma", () => {
         passCount: 0,
         durationSeconds: 1,
         answerKey: [],
-        // PlayClient'ın verdiği işleyicinin aynısı.
+        // Same handler PlayClient passes.
         onPlayAgain: () => void wiring.starter.start(),
         locale: "en",
       });
@@ -450,5 +469,66 @@ describe("oyun başlatma", () => {
       vi.unstubAllGlobals();
     }
     expect(bodies).toEqual([{ locale: "en" }, { locale: "en" }]);
+  });
+});
+
+describe("early finish command", () => {
+  it("typing 'finish' ends an English game early via resolveAnswer without submitting an answer", async () => {
+    const submit = vi.fn();
+    const finishGame = vi.fn();
+
+    await resolveAnswer(
+      {
+        sessionId: 1,
+        selectedLetter: "a",
+        ring: selectLetter(ALL_EN, "a"),
+        alphabet: ENGLISH_ALPHABET,
+        locale: "en",
+        questionIdForLetter: () => 10,
+      },
+      {
+        submit,
+        playOutcome: vi.fn(),
+        setRing: vi.fn(),
+        setSelectedLetter: vi.fn(),
+        setAnswerText: vi.fn(),
+        setError: vi.fn(),
+        finishGame,
+      },
+      "finish",
+    );
+
+    expect(submit).not.toHaveBeenCalled();
+    expect(finishGame).toHaveBeenCalledTimes(1);
+  });
+
+  it("typing 'finish' in play-wiring with locale='en' finishes the game early", async () => {
+    const submitAnswer = vi.fn(async () => ({ ok: true as const, outcome: "correct" as const }));
+    const submitFinish = vi.fn(async () => ({
+      ok: true as const,
+      result: { correctCount: 0, wrongCount: 0, passCount: 0, answerKey: [] },
+    }));
+    const h = harness(
+      async () => ({
+        ok: true,
+        game: {
+          sessionId: 42,
+          questions: [
+            { questionId: 1, letter: "a", clue: "c1" },
+            { questionId: 2, letter: "b", clue: "c2" },
+          ],
+        },
+      }),
+      "en",
+      { submitAnswer, submitFinish },
+    );
+    const wiring = createPlayWiring(h.deps);
+    await wiring.starter.start();
+
+    await wiring.resolveCurrent("finish", h.ring());
+    await vi.waitFor(() => expect(h.phase()).toBe("finished"));
+
+    expect(submitAnswer).not.toHaveBeenCalled();
+    expect(submitFinish).toHaveBeenCalledWith(42);
   });
 });

@@ -32,7 +32,7 @@ function belowTouchFloor(tree: Parameters<typeof findAll>[0]): string[] {
 }
 
 describe("SignInScreen", () => {
-  it("normal giriş ekranında wordmark, '26 harf, 5 dakika', giriş metni ve Google butonunu gösterir", () => {
+  it("shows wordmark, '26 harf, 5 dakika', sign-in copy and Google button on the normal sign-in screen", () => {
     const googleSignInAction = vi.fn(async () => {});
     const tree = SignInScreen({ refused: false, googleSignInAction });
     const text = textOf(tree);
@@ -53,7 +53,7 @@ describe("SignInScreen", () => {
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
-  it("reddedilen girişte 'Giriş yapılamadı' metnini ve 'Başka hesapla giriş yap' butonunu gösterir", () => {
+  it("shows 'Giriş yapılamadı' and 'Başka hesapla giriş yap' button on refused sign-in", () => {
     const tree = SignInScreen({
       refused: true,
       googleSignInAction: vi.fn(async () => {}),
@@ -71,7 +71,7 @@ describe("SignInScreen", () => {
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
-  it("yerel geliştirici girişi açıkken ayrı formda ve gerçek butondan belirgin biçimde ayrı çizilir", () => {
+  it("renders local dev sign-in in a separate form, visually distinct from the real button", () => {
     const googleSignInAction = vi.fn(async () => {});
     const devSignInAction = vi.fn(async () => {});
     const tree = SignInScreen({
@@ -103,7 +103,7 @@ describe("buildSignInScreenProps", () => {
   const signInWithAnotherAccount = vi.fn(async () => {});
   const signInAsDeveloper = vi.fn(async () => {});
 
-  it("AccessDenied hatasını reddedildi ekranına ve hesap seçtiren aksiyona eşler", () => {
+  it("maps AccessDenied error to the refused screen and account-selection action", () => {
     const denied = buildSignInScreenProps({
       error: "AccessDenied",
       devLoginEnabled: false,

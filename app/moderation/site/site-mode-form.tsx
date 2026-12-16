@@ -18,7 +18,7 @@ export function SiteModeForm({ current }: { current: SiteMode }) {
     if (sending || mode === current) return;
     setSending(mode);
     setFailed(false);
-    const result = await postJson("/api/moderasyon/site-mode", { mode }, (json) =>
+    const result = await postJson("/api/moderation/site-mode", { mode }, (json) =>
       json && typeof json === "object" && isSiteMode((json as { mode?: unknown }).mode) ? json : null,
     );
     setSending(null);

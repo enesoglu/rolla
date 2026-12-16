@@ -25,10 +25,10 @@ export function buildSignInScreenProps(input: {
 }
 
 /**
- * Giriş ve "Giriş yapılamadı" ekranı. Hook içermez; düz fonksiyon olarak
- * çağrılabilir. Yerel geliştirici girişi yalnızca üst sayfa dev koşullarını
- * doğrulayıp `devSignInAction` verdiğinde, gerçek butondan belirgin biçimde
- * ayrı olarak çizilir.
+ * Sign-in and "Sign-in failed" screen. Hook-free; callable as a plain
+ * function. Local developer sign-in is rendered only when the parent page
+ * verifies dev conditions and passes `devSignInAction`, visually separated
+ * from the real button.
  */
 export function SignInScreen({
   refused,

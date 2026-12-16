@@ -9,9 +9,9 @@ describe("ModerationNav", () => {
     const links = findAll(tree, (el) => typeof el.props.href === "string");
 
     expect(links.map((l) => [textOf(l), l.props.href, l.props["aria-current"]])).toEqual([
-      ["Şikâyetler", "/moderasyon", undefined],
-      ["Üyeler", "/moderasyon/uyeler", "page"],
-      ["Site modu", "/moderasyon/site", undefined],
+      ["Şikâyetler", "/moderation", undefined],
+      ["Üyeler", "/moderation/members", "page"],
+      ["Site modu", "/moderation/site", undefined],
       ["Oyuna dön", "/play", undefined],
     ]);
   });
@@ -27,7 +27,7 @@ describe("ModerationNav", () => {
     const links = findAll(tree, (el) => typeof el.props.href === "string");
 
     expect(links.map((l) => [textOf(l), l.props.href, l.props["aria-current"]])).toEqual([
-      ["Şikâyetler", "/moderasyon", "page"],
+      ["Şikâyetler", "/moderation", "page"],
       ["Oyuna dön", "/play", undefined],
     ]);
   });

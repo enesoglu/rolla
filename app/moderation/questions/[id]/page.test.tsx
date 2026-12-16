@@ -35,7 +35,7 @@ beforeEach(() => {
   detailMock.mockReset();
 });
 
-describe("/moderasyon/soru/[id] page", () => {
+describe("/moderation/questions/[id] page", () => {
   it("rejects the user role with the no-access screen and reads no question data", async () => {
     signedInAs("user");
 
@@ -45,10 +45,10 @@ describe("/moderasyon/soru/[id] page", () => {
     expect(detailMock).not.toHaveBeenCalled();
   });
 
-  it("sends a visitor who is not signed in to /giris and reads no question data", async () => {
+  it("sends a visitor who is not signed in to /login and reads no question data", async () => {
     authMock.mockResolvedValue(null);
 
-    await expect(render("5")).rejects.toThrow("NEXT_REDIRECT:/giris");
+    await expect(render("5")).rejects.toThrow("NEXT_REDIRECT:/login");
     expect(detailMock).not.toHaveBeenCalled();
   });
 

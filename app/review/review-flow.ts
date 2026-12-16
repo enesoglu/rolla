@@ -1,32 +1,33 @@
 /**
- * Kontrol ekranının akışı: kuyruğu yükle, hüküm al, sıradakini yükle.
+ * Review screen flow: load the queue, record a verdict, load the next one.
  *
- * KontrolClient hook kullandığı için düz testte çalıştırılamıyor; akışın kendisi
- * burada, state ve yan etkiler `actions` ile dışarıdan veriliyor (bkz.
- * lib/finish-flow.ts ve app/play/game-start.ts — aynı stil). İstemcinin
- * bağlantı katmanı (üretim uç noktaları, hüküm işleyicisinin GÖRÜLEN soruya
- * bağlanması, başlık odağı) kontrol-wiring.ts'tedir.
+ * ReviewClient uses hooks so it cannot run in a plain unit test; the flow itself
+ * lives here with state and side effects injected via `actions` (see
+ * lib/finish-flow.ts and app/play/game-start.ts for the same style). The
+ * client wiring layer (production endpoints, binding verdict handlers to the
+ * SHOWN question, heading focus) lives in review-wiring.ts.
  *
- * Kurallar:
- *  - TEK uçan istek kilidi taşır (çift dokunuşta ikinci istek hiç başlamaz) ve
- *    hüküm ile sıradaki soru AYNI kilitte yürür: hüküm uçarken yeni soru
- *    istenmez, hüküm bitmeden öncekine dönülmez.
- *  - Hüküm, üyenin GÖRDÜĞÜ soruya bağlıdır: `judge` çağrısının soru kimliği
- *    akışın elindekiyle uyuşmazsa istek hiç atılmaz. Ekran ilerleyip kilidi
- *    bıraktıktan sonra eski bir çizimin olayı (React'in eski prop'larından
- *    gelebilir) yeni soruya hükmetmiş olurdu — oyun akışı aynı durumu halka
- *    bağlanarak çözer (bkz. app/play/play-wiring.ts `answerHandler`).
- *  - Başarısız hüküm soruyu ekranda bırakır ve kısa bir metin gösterir; üye
- *    aynı soruya yeniden hükmedebilir (aynı hüküm sunucuda hiçbir şeyi
- *    değiştirmez). 403 ve 404 başarısızlık DEĞİLDİR: sunucu hükmü reddetti
- *    (soru çekildi, üye geri alındı) — kuyruk yenilenir, sıradaki soru gelir.
- *  - Hüküm kaydedilip sıradaki soru GELMEZSE (ağ koptu) soru ekranda kalır,
- *    "kaydedildi" işareti taşır ve tek yaptığı iş GET olan bir düğme kalır:
- *    hükümü tekrar göndermek kandırmaca olurdu, sunucuda duruyor.
- *  - 401'de akış susar ve `onUnauthorized`'ı çağırır; katkıların geri
- *    alındığını hem GET'in 403'ü hem POST'un 403'ü söyler — POST'unki
- *    gövdeden okunur ve doğrudan "revoked" aşamasına geçer (izleyen GET
- *    429 alsa bile gerekçe eldededir).
+ * Rules:
+ *  - Carries a SINGLE in-flight lock (double tap never starts a second request),
+ *    and verdict + next question share the SAME lock: no new question is fetched
+ *    while a verdict is in flight, and nothing reverts before it finishes.
+ *  - Verdicts are bound to the question the member SAW: if `judge`'s questionId
+ *    does not match the flow's current question, no request is sent. Otherwise
+ *    an event from a stale render (via old React props) could judge the new
+ *    question — the game flow solves the same problem by binding to the ring
+ *    (see app/play/play-wiring.ts `answerHandler`).
+ *  - A failed verdict keeps the question on screen with a short message; the
+ *    member can judge the same question again (the same verdict is idempotent on
+ *    the server). 403 and 404 are NOT failures: the server rejected the verdict
+ *    (question pulled or member revoked) — refresh the queue to get the next
+ *    question.
+ *  - If the verdict was saved but the next question FAILS to load (network
+ *    dropped), the question stays on screen marked "saved" with a button whose
+ *    only action is GET: resending the verdict would be misleading since it is
+ *    already on the server.
+ *  - On 401 the flow stays quiet and calls `onUnauthorized`; revocation is
+ *    reported by 403 on both GET and POST — POST reads the reason from the body
+ *    and switches straight to "revoked" (even if the follow-up GET gets 429).
  */
 import { rateLimitedMessage } from "../../lib/resolve-answer";
 import type { Verdict } from "../../lib/review-queue";
@@ -40,23 +41,23 @@ import {
 } from "../../lib/submit-review";
 import type { RequestFailure } from "../../lib/post-json";
 
-export type KontrolPhase = "loading" | "question" | "empty" | "error" | "revoked";
+export type ReviewPhase = "loading" | "question" | "empty" | "error" | "revoked";
 
-export type KontrolState = {
-  phase: KontrolPhase;
-  /** phase "question" iken dolu, başka türlü null. */
+export type ReviewState = {
+  phase: ReviewPhase;
+  /** Present when phase is "question", otherwise null. */
   question: ReviewQuestionPayload | null;
   judgedToday: number;
   /**
-   * Hüküm kaydedildi ama sıradaki soru gelmedi: soru ekranda "kaydedildi"
-   * işaretiyle durur, tek eylem GET olan "Sıradaki soru" düğmesidir.
+   * Verdict was saved, but the next question failed to load: the question stays
+   * on screen marked "saved", and the only action is GET via "Sıradaki soru".
    */
   saved: boolean;
-  /** Son hüküm isteği başarısızsa kısa mesaj; soru ekranda kalır. */
+  /** Short message when the last verdict request failed; question stays on screen. */
   failure: string | null;
 };
 
-export const INITIAL_KONTROL_STATE: KontrolState = {
+export const INITIAL_REVIEW_STATE: ReviewState = {
   phase: "loading",
   question: null,
   judgedToday: 0,
@@ -64,62 +65,62 @@ export const INITIAL_KONTROL_STATE: KontrolState = {
   failure: null,
 };
 
-/** Hüküm isteği başarısız: 429'da sunucunun süresi, yoksa sade metin. */
+/** Verdict request failed: server wait seconds on 429, plain text otherwise. */
 export function verdictFailureMessage(failure: RequestFailure): string {
   return failure.retryAfterSeconds !== undefined
     ? rateLimitedMessage(failure.retryAfterSeconds)
     : "Hüküm kaydedilemedi; yeniden dene.";
 }
 
-export type KontrolActions = {
+export type ReviewActions = {
   /** GET /api/review. */
   fetchQueue: () => Promise<ReviewRequestResult>;
   /**
-   * POST /api/review. Failure'ı 403 gerekçesiyle taşır (bkz.
+   * POST /api/review. Carries the 403 reason on failure (see
    * lib/submit-review.ts `ReviewEndpointFailure`).
    */
-  submit: (request: SubmitReviewRequest) => Promise<
-    ({ ok: false } & ReviewEndpointFailure) | { ok: true }
-  >;
-  /** Sayfa hâlâ ekranda mı; kalktıysa state'e hiç dokunulmaz. */
+  submit: (
+    request: SubmitReviewRequest,
+  ) => Promise<({ ok: false } & ReviewEndpointFailure) | { ok: true }>;
+  /** Whether the page is still mounted; state is left untouched once unmounted. */
   isMounted: () => boolean;
-  /** Oturum ölmüşse (401): /giris'e yönlendir. */
+  /** Session expired (401): redirect to /login. */
   onUnauthorized: () => void;
-  /** İsteğin uçuşu (butonların aria-disabled'ı); seçimli. */
+  /** Request in flight (aria-disabled on buttons); optional. */
   onBusyChange?: (busy: boolean) => void;
-  /** Tek state güncellemesi; akışın elindeki state'in aynısı verilir. */
-  setState: (state: KontrolState) => void;
+  /** Single state update; receives the flow's current state object. */
+  setState: (state: ReviewState) => void;
 };
 
-export type KontrolFlow = {
-  /** Akışın elindeki state; istemci çizimini bunu okuyarak yapar. */
-  readonly state: KontrolState;
+export type ReviewFlow = {
+  /** Flow's current state; client renders by reading this. */
+  readonly state: ReviewState;
   readonly busy: boolean;
-  /** İlk yükleme, "Yeniden dene" ve "Sıradaki soru": kuyruğu getir. */
+  /** Initial load, "Yeniden dene" and "Sıradaki soru": fetch the queue. */
   load: () => Promise<void>;
   /**
-   * Bir hüküm gönderir. `shownQuestionId` üyenin ekranda GÖRDÜĞÜ sorudur;
-   * akışın elindeki soru başka ise istek hiç atılmaz. Başarılıysa sıradaki
-   * soru kendiliğinden gelir; 403/404'te kuyruk yenilenir.
+   * Sends a verdict. `shownQuestionId` is the question the member SAW on
+   * screen; if it differs from the flow's question, no request is sent. On
+   * success, fetches the next question automatically; on 403/404, refreshes the
+   * queue.
    */
   judge: (shownQuestionId: number, verdict: Verdict) => Promise<void>;
 };
 
-export function createKontrolFlow(actions: KontrolActions): KontrolFlow {
-  let state = INITIAL_KONTROL_STATE;
+export function createReviewFlow(actions: ReviewActions): ReviewFlow {
+  let state = INITIAL_REVIEW_STATE;
   const flight = createSingleFlight(actions.onBusyChange);
 
-  function commit(next: KontrolState): void {
+  function commit(next: ReviewState): void {
     state = next;
     actions.setState(next);
   }
 
   /**
-   * Kuyruk yanıtını state'e yazar. Kilitsiz: çağıran kilidi taşır.
-   * `verdictJustSaved`: bu getirme, KAYDEDİLMİŞ bir hükmün ardından geliyor;
-   * GET başarısız olursa soru "kaydedildi" işaretiyle ekranda kalır, kayıp
-   * sayılmaz. Yenilenme (403/404 sonrası) veya ilk yüklemede ise hata ekranı
-   * dürüsttür.
+   * Writes the queue response to state. Unlocked: caller holds the flight lock.
+   * `verdictJustSaved`: this fetch follows a SAVED verdict; if GET fails, the
+   * question stays on screen marked "saved" instead of being lost. On refresh
+   * (after 403/404) or initial load, showing the error screen is accurate.
    */
   async function applyQueue(verdictJustSaved: boolean): Promise<void> {
     const result = await actions.fetchQueue();
@@ -130,14 +131,14 @@ export function createKontrolFlow(actions: KontrolActions): KontrolFlow {
         actions.onUnauthorized();
         return;
       }
-      // GET'in 403'ü tek anlama gelir: katkılar geri alınmış. Ekranın vereceği
-      // metin kontrol-wiring/screen katmanındadır; akış fazı söyler.
+      // GET 403 has one meaning: contributions were revoked. Copy lives in the
+      // review-wiring/screen layer; the flow only reports the phase.
       if (result.status === 403) {
         commit({ ...state, phase: "revoked", question: null, saved: false, failure: null });
         return;
       }
       if ((verdictJustSaved || state.saved) && state.question) {
-        // Hüküm sunucuda; yalnız sıradaki soru gelmedi. Soru ekranda kalır.
+        // Verdict is on the server; only the next question failed to arrive. Keep the question.
         commit({ ...state, phase: "question", saved: true, failure: null });
         return;
       }
@@ -170,9 +171,9 @@ export function createKontrolFlow(actions: KontrolActions): KontrolFlow {
 
     judge(shownQuestionId, verdict) {
       return flight.run(async () => {
-        // Üyenin gördüğü soru bu mudur? Değilse (akış çoktan ilerledi, olay
-        // eski bir çizimden geldi) ya da soru hükmedilmiş olarak "kaydedildi"
-        // işaretiyle duruyorsa istek hiç atılmaz.
+        // Is this the question the member saw? If not (flow already moved on,
+        // event came from a stale render) or if it is already marked "saved",
+        // do not send any request.
         const question = state.question;
         if (
           state.phase !== "question" ||
@@ -191,21 +192,21 @@ export function createKontrolFlow(actions: KontrolActions): KontrolFlow {
             actions.onUnauthorized();
             return;
           }
-          // Katkıların geri alındığı red gerekçesini POST'UN KENDİSİ söyler:
-          // hız limiti paylaşımlı olduğundan izleyen GET 429 alabilir — o
-          // zaman da üye generic yükleme hatası görürdü. Gerekçe gövdeden
-          // geldi (lib/submit-review.ts), GET'e gerek kalmadan gösterilir.
+          // Revocation reason comes from POST itself: since the rate limit is
+          // shared, a follow-up GET might hit 429 and show a generic load error.
+          // The reason came in the body (lib/submit-review.ts) so we transition
+          // immediately without needing GET.
           if (result.status === 403 && result.serverReason === REVOKED_MEMBER_MESSAGE) {
             commit({ ...state, phase: "revoked", question: null, saved: false, failure: null });
             return;
           }
-          // Diğer 403'ler (bayat soru) ve 404: yeniden denemek boşuna,
-          // kuyruğu yenile, sıradaki gelsin.
+          // Other 403s (stale question) and 404: retrying is pointless, refresh
+          // the queue for the next question.
           if (result.status === 403 || result.status === 404) {
             await applyQueue(false);
             return;
           }
-          // Ağ/zaman aşımı/429: soru ekranda kalır, üye yeniden hükmedebilir.
+          // Network/timeout/429: keep the question on screen so the member can try again.
           commit({ ...state, failure: verdictFailureMessage(result) });
           return;
         }

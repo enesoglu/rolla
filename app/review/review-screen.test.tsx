@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Verdict } from "../../lib/review-queue";
 import { REVOKED_MEMBER_MESSAGE, type ReviewQuestionPayload } from "../../lib/submit-review";
 import { findAll, textOf, byTag, buttonLabelled, type TreeElement } from "../../tests/support/element-tree";
-import { KontrolScreen, type KontrolScreenProps } from "./kontrol-screen";
+import { ReviewScreen, type ReviewScreenProps } from "./review-screen";
 
 const QUESTION: ReviewQuestionPayload = {
   questionId: 7,
@@ -34,8 +34,8 @@ function belowTouchFloor(tree: Parameters<typeof findAll>[0]): string[] {
 }
 
 /** Question phase screen with defaults. */
-function questionScreen(overrides: Partial<KontrolScreenProps> = {}) {
-  return KontrolScreen({
+function questionScreen(overrides: Partial<ReviewScreenProps> = {}) {
+  return ReviewScreen({
     phase: "question",
     question: QUESTION,
     judgedToday: 12,
@@ -44,8 +44,8 @@ function questionScreen(overrides: Partial<KontrolScreenProps> = {}) {
   });
 }
 
-describe("KontrolScreen — soru görünümü", () => {
-  it('başlık "Bu tanım doğru mu?" ve "Bugün N soruya baktın" satırıdır', () => {
+describe("ReviewScreen — question view", () => {
+  it('renders heading "Bu tanım doğru mu?" and "Bugün N soruya baktın"', () => {
     const tree = questionScreen();
     const text = textOf(tree);
 
@@ -58,7 +58,7 @@ describe("KontrolScreen — soru görünümü", () => {
     expect(text).toContain(QUESTION.clue);
   });
 
-  it("cevabı küçük kobalt plakalarla gösterir; uzun cevaplar kırılır", () => {
+  it("renders the answer as small cobalt plates; long answers wrap", () => {
     const tree = questionScreen();
     const plates = findAll(tree, (el) => classesOf(el).includes("plate--current"), {
       expand: true,
@@ -69,15 +69,15 @@ describe("KontrolScreen — soru görünümü", () => {
       expect(classesOf(plate)).toContain("h-9");
       expect(classesOf(plate)).toContain("w-9");
     }
-    // Satır kırılması: plaka satırı flex-wrap taşır.
+    // Line wrapping: the plate row carries flex-wrap.
     const rows = findAll(tree, (el) => classesOf(el).includes("flex-wrap"), { expand: true });
     expect(rows.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("ekran okuyucu cevabı tek sözcük olarak duyar, harf harf değil", () => {
+  it("exposes the answer to screen readers as a single word, not letter by letter", () => {
     const tree = questionScreen();
 
-    // Plaka SATIRI bütünüyle gizlidir: içindeki harfler tek tek okunmaz.
+    // The entire plate row is hidden so individual letters are not read aloud.
     const plateRow = findAll(
       tree,
       (el) => String(el.props["aria-hidden"]) === "true" && classesOf(el).includes("flex-wrap"),
@@ -86,12 +86,12 @@ describe("KontrolScreen — soru görünümü", () => {
     expect(plateRow).toHaveLength(1);
     expect(findAll(plateRow[0], (el) => classesOf(el).includes("plate--current"))).toHaveLength(6);
 
-    // Cevap tek paragrafta, tek sözcük olarak durur.
+    // Answer sits in a single paragraph as one word.
     const srTexts = findAll(tree, (el) => classesOf(el).includes("sr-only"), { expand: true });
     expect(srTexts.map((el) => textOf(el))).toEqual(["Cevap: zeytin"]);
   });
 
-  it('üç tam genişlik buton: "Doğru" (kobalt), "Hatalı" (kırmızı), "Emin değilim" (sade)', () => {
+  it('renders three full-width buttons: "Doğru" (cobalt), "Hatalı" (red), "Emin değilim" (plain)', () => {
     const tree = questionScreen();
     const labels = ["Doğru", "Hatalı", "Emin değilim"];
 
@@ -109,7 +109,7 @@ describe("KontrolScreen — soru görünümü", () => {
     expect(classesOf(emin)).not.toContain("bg-cobalt");
   });
 
-  it("buton doğru hükmü bildirir", () => {
+  it("passes the matching verdict when a button is clicked", () => {
     const onVerdict = vi.fn();
     const tree = questionScreen({ onVerdict });
 
@@ -126,7 +126,7 @@ describe("KontrolScreen — soru görünümü", () => {
     expect(onVerdict).toHaveBeenCalledTimes(3);
   });
 
-  it("istek uçarken butonlar aria-disabled olur ve tıklama sessizce yok sayılır", () => {
+  it("marks buttons aria-disabled and ignores clicks while a request is in flight", () => {
     const onVerdict = vi.fn();
     const tree = questionScreen({ busy: true, onVerdict });
 
@@ -140,7 +140,7 @@ describe("KontrolScreen — soru görünümü", () => {
     expect(onVerdict).not.toHaveBeenCalled();
   });
 
-  it("başarısız hüküm kısa metinle duyurulur, soru ekranda kalır", () => {
+  it("announces a failed verdict with short copy and keeps the question on screen", () => {
     const tree = questionScreen({ failure: "Hüküm kaydedilemedi; yeniden dene." });
     const text = textOf(tree);
 
@@ -150,7 +150,7 @@ describe("KontrolScreen — soru görünümü", () => {
     expect(alerts.map((el) => textOf(el))).toEqual(["Hüküm kaydedilemedi; yeniden dene."]);
   });
 
-  it("sayaç yok, puan yok: dakika ve skor geçmez", () => {
+  it("has no timer and no score: no minutes or points in text", () => {
     const text = textOf(questionScreen());
 
     expect(text).not.toMatch(/\d{2}:\d{2}/);
@@ -158,9 +158,9 @@ describe("KontrolScreen — soru görünümü", () => {
   });
 });
 
-describe("KontrolScreen — kuyruk boş, hata ve katkı geri alınmış", () => {
-  it('boş kuyruk: "Şimdilik bakacak soru kalmadı" ve "Oyna" düğmesi', () => {
-    const tree = KontrolScreen({ phase: "empty", judgedToday: 4 });
+describe("ReviewScreen — empty queue, error and revoked member", () => {
+  it('empty queue: shows "Şimdilik bakacak soru kalmadı" and "Oyna" link', () => {
+    const tree = ReviewScreen({ phase: "empty", judgedToday: 4 });
 
     const text = textOf(tree);
     expect(text).toContain("Şimdilik bakacak soru kalmadı");
@@ -171,17 +171,17 @@ describe("KontrolScreen — kuyruk boş, hata ve katkı geri alınmış", () => 
     expect(textOf(playLinks[0])).toBe("Oyna");
   });
 
-  it("yüklenme: başlık yerinde kalır, kısa bir metin vardır", () => {
-    const tree = KontrolScreen({ phase: "loading", judgedToday: 0 });
+  it("loading: keeps the heading in place with short status copy", () => {
+    const tree = ReviewScreen({ phase: "loading", judgedToday: 0 });
 
     const text = textOf(tree);
     expect(text).toContain("Bu tanım doğru mu?");
     expect(text).toContain("Sorular yükleniyor");
   });
 
-  it("hata: kısa metin ve 'Yeniden dene' düğmesi tekrar dener", () => {
+  it("error: shows short copy and 'Yeniden dene' button retries", () => {
     const onRetry = vi.fn();
-    const tree = KontrolScreen({ phase: "error", judgedToday: 0, onRetry });
+    const tree = ReviewScreen({ phase: "error", judgedToday: 0, onRetry });
 
     const text = textOf(tree);
     expect(text).toContain("Sorular gelmedi");
@@ -192,26 +192,26 @@ describe("KontrolScreen — kuyruk boş, hata ve katkı geri alınmış", () => 
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it("katkıları geri alınmış üye reddin sebebini okur", () => {
-    const tree = KontrolScreen({ phase: "revoked", judgedToday: 0 });
+  it("revoked member reads the reason for refusal and gets a link home", () => {
+    const tree = ReviewScreen({ phase: "revoked", judgedToday: 0 });
 
     const headings = findAll(tree, byTag("h1"), { expand: true });
     expect(headings).toHaveLength(1);
     expect(textOf(headings[0])).toBe(REVOKED_MEMBER_MESSAGE);
-    // Hüküm düğmesi de "yeniden dene" de yok: katılmayacak.
+    // No verdict buttons and no retry: member cannot participate.
     expect(findAll(tree, byTag("button"), { expand: true })).toEqual([]);
-    // Ama sayfa çıkmaz sokak değil: ana sayfaya bağlantı var.
+    // Avoid a dead end: link back home is present.
     const home = findAll(tree, (el) => el.props?.href === "/", { expand: true });
     expect(home).toHaveLength(1);
     expect(textOf(home[0])).toBe("Ana sayfa");
   });
 });
 
-describe("KontrolScreen — hüküm kaydedildi, sıradaki soru gelmedi", () => {
-  it("soru ekranda kalır, kaydedildi işareti ve yalnız GET yapan düğme vardır", () => {
+describe("ReviewScreen — verdict saved, next question failed to load", () => {
+  it("keeps the question on screen with saved notice and a GET-only button", () => {
     const onNext = vi.fn();
     const onVerdict = vi.fn();
-    const tree = KontrolScreen({
+    const tree = ReviewScreen({
       phase: "question",
       question: QUESTION,
       judgedToday: 12,
@@ -225,7 +225,7 @@ describe("KontrolScreen — hüküm kaydedildi, sıradaki soru gelmedi", () => {
     expect(text).toContain(QUESTION.clue);
     expect(text).toContain("Hüküm kaydedildi.");
 
-    // Üç hüküm düğmesi yok: hüküm sunucuda, yeniden göndermek kandırmaca olur.
+    // No verdict buttons: verdict is already on the server, resending would mislead.
     for (const label of ["Doğru", "Hatalı", "Emin değilim"]) {
       expect(findAll(tree, buttonLabelled(label), { expand: true })).toEqual([]);
     }
@@ -236,9 +236,9 @@ describe("KontrolScreen — hüküm kaydedildi, sıradaki soru gelmedi", () => {
     expect(onVerdict).not.toHaveBeenCalled();
   });
 
-  it("'Sıradaki soru' düğmesi istek uçarken aria-disabled olur", () => {
+  it("'Sıradaki soru' button is aria-disabled while request is in flight", () => {
     const onNext = vi.fn();
-    const tree = KontrolScreen({
+    const tree = ReviewScreen({
       phase: "question",
       question: QUESTION,
       judgedToday: 0,
@@ -255,15 +255,15 @@ describe("KontrolScreen — hüküm kaydedildi, sıradaki soru gelmedi", () => {
   });
 });
 
-describe("KontrolScreen — dokunma hedefi", () => {
-  it("her etkileşimli öğe en az 44×44'tür", () => {
+describe("ReviewScreen — touch targets", () => {
+  it("every interactive element is at least 44×44", () => {
     const trees = [
       questionScreen(),
-      KontrolScreen({ phase: "empty", judgedToday: 0 }),
-      KontrolScreen({ phase: "error", judgedToday: 0, onRetry: () => {} }),
-      KontrolScreen({ phase: "revoked", judgedToday: 0 }),
-      KontrolScreen({ phase: "loading", judgedToday: 0 }),
-      KontrolScreen({ phase: "question", question: QUESTION, judgedToday: 0, saved: true, onNext: () => {} }),
+      ReviewScreen({ phase: "empty", judgedToday: 0 }),
+      ReviewScreen({ phase: "error", judgedToday: 0, onRetry: () => {} }),
+      ReviewScreen({ phase: "revoked", judgedToday: 0 }),
+      ReviewScreen({ phase: "loading", judgedToday: 0 }),
+      ReviewScreen({ phase: "question", question: QUESTION, judgedToday: 0, saved: true, onNext: () => {} }),
     ];
 
     for (const tree of trees) {

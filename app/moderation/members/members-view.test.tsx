@@ -150,8 +150,8 @@ describe("MembersView", () => {
     const prev = links.find((l) => textOf(l) === "Önceki sayfa");
     const next = links.find((l) => textOf(l) === "Sonraki sayfa");
 
-    expect(prev?.props.href).toBe("/moderasyon/uyeler?filtre=herkes");
-    expect(next?.props.href).toBe("/moderasyon/uyeler?filtre=herkes&sayfa=3");
+    expect(prev?.props.href).toBe("/moderation/members?filter=all");
+    expect(next?.props.href).toBe("/moderation/members?filter=all&page=3");
     expect(textOf(tree)).toContain("Sayfa 2 / 3");
     expect(belowTouchFloor(tree)).toEqual([]);
   });
@@ -239,8 +239,8 @@ describe("MembersView", () => {
 
     const manualLinks = findAll(statusBox, (el) => typeof el.props.href === "string");
     expect(manualLinks.map((l) => [textOf(l), l.props.href])).toEqual([
-      ["İ — İnce uzun çivi", "/moderasyon/soru/17"],
-      ["Ş — Yağmurda açılan siper", "/moderasyon/soru/29"],
+      ["İ — İnce uzun çivi", "/moderation/questions/17"],
+      ["Ş — Yağmurda açılan siper", "/moderation/questions/29"],
     ]);
   });
 
@@ -270,7 +270,7 @@ describe("MembersView", () => {
     });
 
     expect(textOf(tree)).toContain("İncelenecek sorular");
-    const links = findAll(tree, (el) => el.props.href === "/moderasyon/soru/17");
+    const links = findAll(tree, (el) => el.props.href === "/moderation/questions/17");
     expect(links.map((l) => textOf(l))).toEqual(["İ — İnce uzun çivi"]);
   });
 

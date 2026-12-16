@@ -19,7 +19,7 @@ import { getPendingQueue } from "../../lib/moderation-queue";
 import { getSuspiciousQuestions } from "../../lib/moderation-triage";
 import { textOf } from "../../tests/support/element-tree";
 import { NoAccess } from "./no-access";
-import ModerasyonPage from "./page";
+import ModerationPage from "./page";
 
 const authMock = vi.mocked(auth) as unknown as ReturnType<typeof vi.fn>;
 const queueMock = vi.mocked(getPendingQueue);
@@ -27,8 +27,8 @@ const triageMock = vi.mocked(getSuspiciousQuestions);
 
 const signedInAs = (role: string) => authMock.mockResolvedValue({ user: { id: "u1", role } });
 
-const render = (query: { tur?: string | string[] } = {}) =>
-  ModerasyonPage({ searchParams: Promise.resolve(query) });
+const render = (query: { type?: string | string[] } = {}) =>
+  ModerationPage({ searchParams: Promise.resolve(query) });
 
 beforeEach(() => {
   authMock.mockReset();
@@ -36,7 +36,7 @@ beforeEach(() => {
   triageMock.mockClear();
 });
 
-describe("/moderasyon page", () => {
+describe("/moderation page", () => {
   it("rejects the user role with the no-access screen and reads no queue or triage data", async () => {
     signedInAs("user");
 
@@ -48,10 +48,10 @@ describe("/moderasyon page", () => {
     expect(triageMock).not.toHaveBeenCalled();
   });
 
-  it("sends a visitor who is not signed in to /giris and reads no queue or triage data", async () => {
+  it("sends a visitor who is not signed in to /login and reads no queue or triage data", async () => {
     authMock.mockResolvedValue(null);
 
-    await expect(render()).rejects.toThrow("NEXT_REDIRECT:/giris");
+    await expect(render()).rejects.toThrow("NEXT_REDIRECT:/login");
     expect(queueMock).not.toHaveBeenCalled();
     expect(triageMock).not.toHaveBeenCalled();
   });
@@ -84,18 +84,18 @@ describe("/moderasyon page", () => {
     expect(triageMock).toHaveBeenCalledTimes(1);
   });
 
-  it("filters the queue by the ?tur= report type", async () => {
+  it("filters the queue by the ?type= report type", async () => {
     signedInAs("moderator");
 
-    await render({ tur: "bad_clue" });
+    await render({ type: "bad_clue" });
 
     expect(queueMock).toHaveBeenCalledWith({ type: "bad_clue" });
   });
 
-  it("ignores a ?tur= value that is not a report type", async () => {
+  it("ignores a ?type= value that is not a report type", async () => {
     signedInAs("moderator");
 
-    await render({ tur: "nonsense" });
+    await render({ type: "nonsense" });
 
     expect(queueMock).toHaveBeenCalledWith({ type: undefined });
   });

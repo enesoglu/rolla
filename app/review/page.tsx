@@ -2,23 +2,24 @@ import { redirect } from "next/navigation";
 
 import { auth } from "../../auth";
 import { checkModerationAccess } from "../../lib/moderation-access";
-import KontrolClient from "./kontrol-client";
+import ReviewClient from "./review-client";
 
 /**
- * Kontrol ekranının sunucu tarafı kapısı. Sözlük kontrolü moderasyona özel:
- * giriş yapmamış ziyaretçi /giris'e, normal üye ana sayfaya gider. Kuyruğun
- * kendisi uç noktada (app/api/review) ve o da aynı rolü ister; burada yalnız
- * kapı var. Moderatörler kapalı modda da geçtiği için mod burada sorulmaz.
+ * Server-side gate for the review screen. Clue review is restricted to
+ * moderators and admins: signed-out visitors go to /login, regular members go
+ * home. The queue itself is on the endpoint (app/api/review), which enforces the
+ * same role; this only gates the page. Site closed mode is not checked because
+ * moderators pass through closed mode.
  */
-export default async function KontrolPage() {
+export default async function ReviewPage() {
   const session = await auth();
   const access = checkModerationAccess(session);
   if (access.kind === "unauthenticated") {
-    redirect("/giris");
+    redirect("/login");
   }
   if (access.kind !== "allowed") {
     redirect("/");
   }
 
-  return <KontrolClient />;
+  return <ReviewClient />;
 }

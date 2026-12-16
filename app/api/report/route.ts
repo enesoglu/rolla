@@ -8,12 +8,12 @@ import { parseReportNote } from "../../../lib/report-note";
 import { rateLimiter, rateLimitResponse } from "../../../lib/rate-limit";
 import { parseBodyId, readJsonBody } from "../../../lib/read-json-body";
 
-/** Oyuncunun seçebileceği şikâyet türleri. */
+/** Report types a player can choose. */
 const PLAYER_REPORT_TYPES = [
-  "alt_answer_valid", // yazdığım da geçerli bir cevaptı
-  "bad_clue", // soru bozuk / anlaşılmıyor
-  "wrong_answer", // kabul edilen cevap tanımla uyuşmuyor
-  "inappropriate", // uygunsuz içerik
+  "alt_answer_valid", // my answer was correct too
+  "bad_clue", // clue is broken or unclear
+  "wrong_answer", // accepted answer does not match the clue
+  "inappropriate", // inappropriate content
 ] as const;
 
 type PlayerReportType = (typeof PLAYER_REPORT_TYPES)[number];
@@ -24,19 +24,19 @@ function isPlayerReportType(value: unknown): value is PlayerReportType {
 
 function revokedResponse() {
   return NextResponse.json(
-    { error: "Katkıların geri alındığı için bildirim gönderemezsin." },
+    { error: "Revoked members cannot submit reports" },
     { status: 403 },
   );
 }
 
 export async function POST(request: Request) {
-  // Members only, never guests; closed site → 503 (lib/player-gate.ts).
+  // Members only, never guests; closed site -> 503 (lib/player-gate.ts).
   const gate = await gateSignedIn();
   if (!gate.ok) return gate.response;
   const userId = gate.userId;
 
-  // Sıra: giriş (401) → limit (429) → gövde (400/413). Şikâyet kuyruğunu
-  // tek başına doldurmak, kotasını yakmadan mümkün olmamalı.
+  // Order: sign-in (401) -> rate limit (429) -> body (400/413). Flooding the
+  // report queue must still spend quota.
   const limit = rateLimiter.check("report", userId);
   if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
 
@@ -48,7 +48,7 @@ export async function POST(request: Request) {
   const questionId = parseBodyId(body.questionId);
   if (sessionId === null || questionId === null || !isPlayerReportType(body.type)) {
     return NextResponse.json(
-      { error: "sessionId, questionId ve geçerli bir type zorunlu" },
+      { error: "sessionId, questionId, and a valid type are required" },
       { status: 400 },
     );
   }
@@ -60,8 +60,8 @@ export async function POST(request: Request) {
   }
 
   /**
-   * Şikâyet anındaki güven skoru dondurulur; katkıları geri alınmış üye ise
-   * hiçbir bildirim yazamadan 403 ile reddedilir.
+   * Snapshot the trust score at report time; if the member's contributions
+   * have been revoked, reject with 403 before writing anything.
    */
   const [reporter] = await db
     .select({
@@ -75,9 +75,9 @@ export async function POST(request: Request) {
   if ((reporter?.contributionsRevokedAt ?? null) !== null) return revokedResponse();
 
   /**
-   * Soru, şikâyetçinin OYNADIĞI bir oturumdan gelmeli. Bu tek kontrol iki işi
-   * birden yapıyor: oturum sahipliğini doğruluyor, ve oynamadan soru havuzunu
-   * tarayıp toplu şikâyet yağdırmayı engelliyor.
+   * The question must come from a session PLAYED by the reporter. This single
+   * check verifies session ownership and prevents scanning the question pool to
+   * flood reports without playing.
    */
   const [played] = await db
     .select({
@@ -97,7 +97,7 @@ export async function POST(request: Request) {
 
   if (!played) {
     return NextResponse.json(
-      { error: "Bu soruyu bu oturumda oynamadınız" },
+      { error: "You did not play this question in this session" },
       { status: 403 },
     );
   }
@@ -131,9 +131,9 @@ export async function POST(request: Request) {
         note: parsedNote.note,
         weightAtReport: reporter?.trustScore ?? 0.5,
       })
-      // Aynı üye aynı soruya aynı türden bir kez şikâyet edebilir (unique index).
-      // İkinci gönderim hata değil, sessizce yok sayılır — kullanıcı açısından
-      // "zaten bildirdin" ile "bildirildi" aynı sonuç.
+      // The same member can report a question once per type (unique index).
+      // A duplicate submission is not an error and is silently ignored — from
+      // the player's perspective "already reported" and "reported" are the same.
       .onConflictDoNothing({
         target: [questionReports.questionId, questionReports.userId, questionReports.type],
       })

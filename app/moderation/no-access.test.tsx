@@ -28,7 +28,7 @@ describe("NoAccess", () => {
     expect(ADMIN_ONLY_TEXT).toBe("Bu sayfa yalnız yöneticilere açık.");
     expect(textOf(tree)).toContain(ADMIN_ONLY_TEXT);
     expect(textOf(tree)).not.toContain("moderatörlere ve yöneticilere açık");
-    const links = findAll(tree, (el) => el.props.href === "/moderasyon");
+    const links = findAll(tree, (el) => el.props.href === "/moderation");
     expect(links).toHaveLength(1);
   });
 

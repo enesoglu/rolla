@@ -19,7 +19,7 @@ function renderRow(row: TriageRow) {
         ))}
 
         <Link
-          href={`/moderasyon/soru/${row.questionId}`}
+          href={`/moderation/questions/${row.questionId}`}
           className={ROW_LINK_CLASS}
         >
           İncele
@@ -63,7 +63,7 @@ export function TriageSection({
         {percent(thresholds.lowCorrectRate)} altındaysa ya da anında pas oranı{" "}
         {percent(thresholds.highInstantPassRate)} ve üzeriyse listelenir. Bir
         reddedilen cevap {thresholds.hotRejectedCount} veya daha çok kez
-        yazıldıysa ya da /kontrol’de en az {thresholds.brokenVerdicts} üye
+        yazıldıysa ya da /review’de en az {thresholds.brokenVerdicts} üye
         “hatalı” dediyse, tek başına yeter.
       </p>
     </section>

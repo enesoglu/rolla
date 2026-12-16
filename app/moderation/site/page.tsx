@@ -9,7 +9,7 @@ import { SiteModeForm } from "./site-mode-form";
 import { SiteModeView } from "./site-mode-view";
 
 /**
- * Admin-only site-mode page (/moderasyon/site). Not affected by the site mode:
+ * Admin-only site-mode page (/moderation/site). Not affected by the site mode:
  * an admin can reopen a closed site from here.
  */
 export default async function SiteModePage() {

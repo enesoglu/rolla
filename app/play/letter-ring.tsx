@@ -6,19 +6,19 @@ import { DEFAULT_LOCALE, TEXTS, type Locale } from "../../lib/texts";
 import { emptyLoopCells, loopCell, stripOrder, type LoopCell } from "./loop-layout";
 import { EmptyPlate, Plate, ringStatusToPlateState } from "./plate";
 
-/** Cevap kutusu ipucunu ekran okuyucuya bununla bağlar (aria-describedby). */
+/** Links the answer input to the clue for screen readers (aria-describedby). */
 export const CLUE_ID = "ipucu";
 
 type LetterRingProps = {
   ring: RingState;
   onSelectLetter: (letter: string) => void;
-  /** Halkanın ortasında (kısa görünür yükseklikte şeridin altında) gösterilen ipucu. */
+  /** Clue shown in the center of the loop (below the strip at short viewport heights). */
   clue?: string | null;
-  /** Halkanın dili: harfler ve etiketler buradan; verilmezse Türkçe. */
+  /** Loop locale: determines letters and labels; defaults to Turkish. */
   locale?: Locale;
-  /** Verilmezse `locale`nin alfabesi. */
+  /** Defaults to `locale`'s alphabet. */
   alphabet?: readonly string[];
-  /** Şerit görünümünde kaydırılan öğe; yeni harfte başa alınır. */
+  /** Scrollable element in strip view; reset to start on letter change. */
   trackRef?: Ref<HTMLDivElement>;
 };
 
@@ -37,9 +37,9 @@ function slotStyle(cell: LoopCell, order: number): LoopSlotStyle {
 }
 
 /**
- * 8 × 7 dikdörtgen emaye harf halkası; ipucu ortadaki 6 × 5 alanda durur.
- * Görünür yükseklik küçüldüğünde (klavye açıkken) yalnızca CSS ile tek satırlık
- * yatay şeride dönüşür ve ipucu şeridin altına iner. Hook içermez.
+ * 8 × 7 rectangular enamel letter loop; clue sits in the central 6 × 5 area.
+ * Collapses via CSS alone into a single-row horizontal strip with the clue
+ * underneath when visible height shrinks (keyboard open). Hook-free.
  */
 export function LetterRing({
   ring,

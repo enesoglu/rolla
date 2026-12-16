@@ -35,7 +35,7 @@ function belowTouchFloor(tree: Parameters<typeof findAll>[0]): string[] {
 }
 
 describe("LoadingScreen", () => {
-  it("halkayı oyun ekranının konumunda çizer, plakalar buton değildir ve ekran okuyucudan gizlidir", () => {
+  it("renders the loop in game-screen position; plates are not buttons and are hidden from screen readers", () => {
     const tree = LoadingScreen();
 
     expect(tree.type).toBe("main");
@@ -55,7 +55,7 @@ describe("LoadingScreen", () => {
     expect(findAll(tree, byTag("button"), { expand: true })).toEqual([]);
   });
 
-  it("kısa ekranda oyunun tek satırlık şerit düzenini alır: data-compact taşır", () => {
+  it("uses the single-row strip layout on short screens: carries data-compact", () => {
     const tree = LoadingScreen({ compact: true });
 
     expect(tree.props["data-compact"]).toBe(true);
@@ -65,7 +65,7 @@ describe("LoadingScreen", () => {
     expect(full.props["data-compact"]).toBeUndefined();
   });
 
-  it("metni yalnızca GÖRÜNÜR taşır: duyuruyu PlayLiveRegion yapar, kendisi canlı bölge değildir", () => {
+  it("carries visual-only text: PlayLiveRegion announces, LoadingScreen is not a live region", () => {
     const tree = LoadingScreen();
 
     expect(textOf(tree)).toContain("Harfler diziliyor");
@@ -74,7 +74,7 @@ describe("LoadingScreen", () => {
 });
 
 describe("PlayLiveRegion", () => {
-  it("role='status' ile sürekli durur; yükleme başlayınca metni 'Harfler diziliyor' olur", () => {
+  it("stays mounted with role='status'; text becomes 'Harfler diziliyor' when loading starts", () => {
     const idle = PlayLiveRegion({ loading: false });
     const loading = PlayLiveRegion({ loading: true });
 
@@ -84,14 +84,14 @@ describe("PlayLiveRegion", () => {
       expect(classesOf(region)).toContain("sr-only");
     }
 
-    // Boşken hiçbir şey duyurmaz; yüklemede tek metin duyurulur.
+    // Announces nothing when empty; announces a single string while loading.
     expect(textOf(idle)).toBe("");
     expect(textOf(loading)).toBe("Harfler diziliyor");
   });
 });
 
 describe("StartErrorScreen", () => {
-  it("tasarım metnini, 'Yeniden dene' butonunu ve 'Ana sayfa' bağlantısını gösterir", () => {
+  it("renders error copy, 'Yeniden dene' button and 'Ana sayfa' link", () => {
     const onRetry = vi.fn();
     const tree = StartErrorScreen({ onRetry });
     const text = textOf(tree);
@@ -118,7 +118,7 @@ describe("StartErrorScreen", () => {
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
-  it("istek uçarken 'Yeniden dene' aria-disabled olur ve tıklamayı yok sayar", () => {
+  it("marks 'Yeniden dene' aria-disabled and ignores clicks while in flight", () => {
     const onRetry = vi.fn();
     const tree = StartErrorScreen({ onRetry, busy: true });
     const [retryButton] = findAll(tree, buttonLabelled("Yeniden dene"), { expand: true });
@@ -130,7 +130,7 @@ describe("StartErrorScreen", () => {
     expect(onRetry).not.toHaveBeenCalled();
   });
 
-  it("hız limitine takıldıysa beklenecek süreyi söyler, genel metni değil", () => {
+  it("states the wait time instead of generic copy when rate limited", () => {
     const onRetry = vi.fn();
     const tree = StartErrorScreen({ onRetry, rateLimitSeconds: 17 });
     const text = textOf(tree);

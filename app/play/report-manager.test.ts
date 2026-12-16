@@ -51,8 +51,8 @@ function createManagerHarness(options: { send?: typeof postReport } = {}) {
   };
 }
 
-describe("createReportManager — gönderim kilidi, hata ve oyun sıfırlama", () => {
-  it("gönderim sürerken ikinci gönderimi ve vazgeçi yok sayar; başarısız sonuçta hata durumuna geçer", async () => {
+describe("createReportManager — submit lock, errors and game reset", () => {
+  it("ignores duplicate submit and cancel while sending; enters failed state on error", async () => {
     let resolveSend!: (result: ReportSendResult) => void;
     const sendReport = vi.fn(
       () =>
@@ -67,7 +67,7 @@ describe("createReportManager — gönderim kilidi, hata ve oyun sıfırlama", (
     h.manager.handlers.onTypeChange(ITEM.questionId, "bad_clue");
     h.manager.handlers.onNoteChange(ITEM.questionId, "ipucu eksik");
 
-    // Gönderim başlar; çift tıklama ve gönderim sırasında Vazgeç yok sayılır
+    // Sending starts; double click and Cancel during send are ignored
     h.manager.handlers.onSend(ITEM);
     h.manager.handlers.onSend(ITEM);
     h.manager.handlers.onCancel(ITEM.questionId);
@@ -79,7 +79,7 @@ describe("createReportManager — gönderim kilidi, hata ve oyun sıfırlama", (
       failed: false,
     });
 
-    // Başarısız sonuç (ör. ağ hatası -> postReport network failure döner)
+    // Failed result (e.g., network error -> postReport returns network failure)
     resolveSend({ ok: false, reason: "network" });
     await Promise.resolve();
     await Promise.resolve();
@@ -92,7 +92,7 @@ describe("createReportManager — gönderim kilidi, hata ve oyun sıfırlama", (
       done: false,
     });
 
-    // Tekrar deneme başarılı olur
+    // Retry succeeds
     sendReport.mockImplementationOnce(async (): Promise<ReportSendResult> => ({ ok: true }));
     h.manager.handlers.onSend(ITEM);
     await Promise.resolve();
@@ -107,7 +107,7 @@ describe("createReportManager — gönderim kilidi, hata ve oyun sıfırlama", (
     });
   });
 
-  it("429 ile reddedilirse satır beklenecek saniyeyi taşır; başarılı tekrar temizler", async () => {
+  it("carries wait seconds on 429 and clears them on successful retry", async () => {
     let resolveSend!: (result: ReportSendResult) => void;
     const sendReport = vi.fn(
       () =>
@@ -146,7 +146,7 @@ describe("createReportManager — gönderim kilidi, hata ve oyun sıfırlama", (
     });
   });
 
-  it("reset'ten sonra eski isteğin geç gelen yanıtı satırları değiştirmez", async () => {
+  it("late response from an old request after reset does not mutate rows", async () => {
     let resolveOldReport!: (result: ReportSendResult) => void;
     const sendReport = vi.fn(
       () =>
@@ -161,11 +161,11 @@ describe("createReportManager — gönderim kilidi, hata ve oyun sıfırlama", (
     h.manager.handlers.onTypeChange(ITEM.questionId, "wrong_answer");
     h.manager.handlers.onSend(ITEM);
 
-    // "Yeniden oyna": clearGameState hem manager'ı sıfırlar hem satırları boşaltır
+    // "Play again": clearGameState resets the manager and clears rows
     h.manager.reset();
     h.clearReports();
 
-    // Eski oyunun şikâyet isteği sonradan tamamlanır
+    // Old game's report request completes later
     resolveOldReport({ ok: true });
     await Promise.resolve();
     await Promise.resolve();

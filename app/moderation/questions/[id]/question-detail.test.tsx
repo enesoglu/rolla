@@ -207,7 +207,7 @@ describe("QuestionDetailView", () => {
   });
 
   it("links back to the queue", () => {
-    const back = findAll(QuestionDetailView({ detail }), (el) => el.props.href === "/moderasyon");
+    const back = findAll(QuestionDetailView({ detail }), (el) => el.props.href === "/moderation");
 
     expect(back).toHaveLength(1);
   });

@@ -36,7 +36,7 @@ describe("TriageSection", () => {
 
     const links = findAll(tree, (el) => typeof el.props.href === "string");
 
-    expect(links.map((el) => el.props.href)).toEqual(["/moderasyon/soru/4", "/moderasyon/soru/8"]);
+    expect(links.map((el) => el.props.href)).toEqual(["/moderation/questions/4", "/moderation/questions/8"]);
     for (const link of links) expect(textOf(link)).toBe("İncele");
   });
 
@@ -109,10 +109,10 @@ describe("TriageSection", () => {
     expect(text).toContain("9 veya daha çok kez");
   });
 
-  it("names the member verdicts of /kontrol among the reasons, with their threshold", () => {
+  it("names the member verdicts of /review among the reasons, with their threshold", () => {
     const text = textOf(TriageSection({ rows: [], thresholds }));
 
-    expect(text).toContain("/kontrol");
+    expect(text).toContain("/review");
     expect(text).toContain("en az 4 üye “hatalı” dediyse");
   });
 

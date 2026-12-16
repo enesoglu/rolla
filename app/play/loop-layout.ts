@@ -1,9 +1,9 @@
 /**
- * 8 × 7 dikdörtgen harf halkasının saf yerleşim hesabı.
+ * Pure layout math for the 8 × 7 rectangular letter loop.
  *
- * 8 sütun × 7 satırlık ızgaranın kenarı tam 26 hücredir:
- * üst kenar 8 + sağ kenar 6 + alt kenar 7 + sol kenar 5 = 26.
- * İçteki 6 × 5 alan (sütun 2..7, satır 2..6) ipucuna ayrılır.
+ * The perimeter of an 8-column × 7-row grid is exactly 26 cells:
+ * top edge 8 + right edge 6 + bottom edge 7 + left edge 5 = 26.
+ * The inner 6 × 5 area (cols 2..7, rows 2..6) holds the clue.
  */
 
 export const LOOP_COLS = 8;
@@ -11,55 +11,56 @@ export const LOOP_ROWS = 7;
 export const LOOP_CAPACITY = 2 * LOOP_COLS + 2 * (LOOP_ROWS - 2);
 
 export type LoopCell = {
-  /** 1-tabanlı CSS Grid satırı (1..7). */
+  /** 1-based CSS Grid row (1..7). */
   row: number;
-  /** 1-tabanlı CSS Grid sütunu (1..8). */
+  /** 1-based CSS Grid column (1..8). */
   col: number;
 };
 
 function assertValidCount(count: number): void {
   if (!Number.isInteger(count) || count < 0 || count > LOOP_CAPACITY) {
-    throw new RangeError(`Harf sayısı 0..${LOOP_CAPACITY} aralığında tam sayı olmalı: ${count}`);
+    throw new RangeError(`Letter count must be an integer in 0..${LOOP_CAPACITY}: ${count}`);
   }
 }
 
 function perimeterCell(slot: number): LoopCell {
-  // Üst kenar: sol üstten (1, 1) sağ üste (1, 8)
+  // Top edge: top-left (1, 1) to top-right (1, 8)
   if (slot < LOOP_COLS) {
     return { row: 1, col: slot + 1 };
   }
 
-  // Sağ kenar: (2, 8) -> (7, 8)
+  // Right edge: (2, 8) -> (7, 8)
   const rightEnd = LOOP_COLS + LOOP_ROWS - 1;
   if (slot < rightEnd) {
     return { row: slot - LOOP_COLS + 2, col: LOOP_COLS };
   }
 
-  // Alt kenar: (7, 7) -> (7, 1)
+  // Bottom edge: (7, 7) -> (7, 1)
   const bottomEnd = rightEnd + LOOP_COLS - 1;
   if (slot < bottomEnd) {
     return { row: LOOP_ROWS, col: LOOP_COLS - (slot - rightEnd + 1) };
   }
 
-  // Sol kenar: (6, 1) -> (2, 1)
+  // Left edge: (6, 1) -> (2, 1)
   return { row: LOOP_ROWS - (slot - bottomEnd + 1), col: 1 };
 }
 
 /**
- * Verilen harf indeksini ve toplam harf sayısını 8 × 7 ızgaranın kenarındaki
- * hücreye eşler. Sol üstten (satır 1, sütun 1) başlar ve saat yönünde ilerler.
+ * Maps a letter index and total count to a cell on the perimeter of the 8 × 7
+ * grid. Starts at top-left (row 1, col 1) and proceeds clockwise.
  */
 export function loopCell(index: number, count: number): LoopCell {
   assertValidCount(count);
   if (!Number.isInteger(index) || index < 0 || index >= count) {
-    throw new RangeError(`Harf indeksi 0..${count - 1} aralığında tam sayı olmalı: ${index}`);
+    throw new RangeError(`Letter index must be an integer in 0..${count - 1}: ${index}`);
   }
   return perimeterCell(index);
 }
 
 /**
- * Alfabe 26 harften kısaysa (ör. 25 harfli İngilizce alfabe) kenarın sonunda
- * boş plaka olarak kalacak hücreleri saat yönü sırasıyla döner.
+ * When the alphabet is shorter than 26 letters (e.g., 25-letter English
+ * alphabet), returns the remaining perimeter cells as empty plates in clockwise
+ * order.
  */
 export function emptyLoopCells(count: number): LoopCell[] {
   assertValidCount(count);
@@ -71,9 +72,10 @@ export function emptyLoopCells(count: number): LoopCell[] {
 }
 
 /**
- * Kısa görünür yükseklikte (klavye açıkken) yatay şeritteki CSS `order` değeri:
- * aktif harf baştan üçüncü yuvaya (önceki iki harfin hemen sağına) yerleşir,
- * böylece JS olmadan görünür alanda kalır ve tüm halka saat yönünde sarar.
+ * CSS `order` value in the horizontal strip on short viewports (keyboard open):
+ * places the active letter at the third slot from the start (right after the
+ * two preceding letters), keeping it visible without JS while wrapping the
+ * whole loop clockwise.
  */
 export function stripOrder(index: number, count: number, activeIndex: number): number {
   if (activeIndex < 0 || count <= 1) return index;

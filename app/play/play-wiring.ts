@@ -1,12 +1,12 @@
 /**
- * Oyun sayfasının TÜM bağlantı mantığı: başlatma, cevap, bitirme, şikâyet
- * odaklaması. PlayClient hook içerir, düz testte çağrılamaz; bu fabrika
- * hook içermeyen tek parçadır ve PlayClient ile testler AYNI örnekleri
- * kullanır — PlayClient buradaki korumaların hiçbirini atlayamaz.
+ * ALL client wiring logic for the play page: starting, answering, finishing,
+ * report focus management. PlayClient uses hooks so it cannot run in plain
+ * tests; this factory is the single hook-free piece and PlayClient and tests
+ * share the SAME instances — PlayClient cannot bypass any guard here.
  *
- * Okuma/yazma dengesi: fabrika bir kez örneklenir, canlı değerleri kendi
- * aynasında tutar (her sarmalanan setter önce aynayı, sonra React state'i
- * yazar); ayna, test düzeneğinde düz değişkenlerle beslenir.
+ * Read/write sync: the factory is instantiated once and keeps live values in
+ * its own mirrors (each wrapped setter writes the mirror first, then React
+ * state); in tests, the mirrors feed plain variables.
  */
 import { ALPHABETS } from "../../lib/alphabet";
 import { GAME_DURATION_MS, isExpired } from "../../lib/countdown";
@@ -39,8 +39,8 @@ import type { ReportRowRefs } from "./results-screen";
 const GAME_DURATION_SECONDS = GAME_DURATION_MS / 1000;
 
 /**
- * Bitirme isteği başarısızsa gösterilecek metin: 429'da beklenecek süre,
- * başka başarısızlıkta genel cümle. 401 için bkz. lib/finish-flow.ts başlığı.
+ * Message shown when finishing the game fails: wait seconds on 429, generic
+ * copy otherwise. For 401 see lib/finish-flow.ts header.
  */
 export function finishFailureMessage(
   state: FinishState,
@@ -52,9 +52,8 @@ export function finishFailureMessage(
 }
 
 /**
- * Kullanılan oyun süresini saniye cinsinden istemci saatinden hesaplar ve
- * 0..300 sn aralığına sıkıştırır. Sunucu bir süre göndermediği için tek
- * kaynak istemcinin kendi saati.
+ * Computes elapsed play seconds from the client clock, clamped to 0..300 s.
+ * The server does not send a duration, so the client clock is the sole source.
  */
 export function resolveElapsedSeconds(
   startedAt: number | null,
@@ -65,11 +64,11 @@ export function resolveElapsedSeconds(
 }
 
 /**
- * Cevap uçarken oyun değişebilirse (süre biter, "Yeniden oyna" yeni oyun
- * açar, sonuç ekranı gelir) eski oyunun geç gelen sonucu hiçbir şeyi
- * değiştirmesin: `submit` her durumda iletilir — istek çoktan atılmıştır —
- * ama sonucun uygulandığı her callback yalnızca cevabın ait olduğu oyun
- * hâlâ sürüyorsa çağrılır.
+ * If the game can change while an answer is in flight (time expires, "Play
+ * again" opens a new game, results appear), a late response from the old game
+ * must change nothing: `submit` always goes out (already sent), while every
+ * result-applying callback runs only if the game this answer belongs to is
+ * still live.
  */
 export function guardResolveActions(
   actions: ResolveActions,
@@ -93,8 +92,8 @@ export function guardResolveActions(
 }
 
 /**
- * Şikâyet satırının odak geçişleri: açılınca ilk seçeneğe, iptal edince
- * "Bildir" düğmesine, gönderilince teşekkür metnine odak gider.
+ * Focus transitions for a report row: opening focuses the first option,
+ * cancelling focuses the report trigger button, submitting focuses the thank-you text.
  */
 export type ReportFocusPart = "firstOption" | "trigger" | "thanks";
 
@@ -122,27 +121,27 @@ export function reportFocusTargets(
 
 export type PlayWiringDeps = {
   /**
-   * Oyunun dili; verilmezse Türkçe. Halka sırası ve hata metinleri buradan.
-   * Yeni oyun isteğine `fetchGame` kendi dilini taşır (PlayClient aynı değeri verir).
+   * Game locale; defaults to Turkish. Drives ring order and error copy.
+   * `fetchGame` carries its own locale on start (PlayClient passes the same value).
    */
   locale?: Locale;
-  /** Yeni oyun isteği (bkz. game-start.ts `fetchNewGame`). */
+  /** New game request (see game-start.ts `fetchNewGame`). */
   fetchGame: () => Promise<StartGameResult>;
-  /** Cevap/pas isteği (bkz. lib/submit-answer.ts). */
+  /** Answer/pass request (see lib/submit-answer.ts). */
   submitAnswer: ResolveActions["submit"];
-  /** Oyunu bitirme isteği (bkz. lib/submit-finish.ts). */
+  /** Finish game request (see lib/submit-finish.ts). */
   submitFinish: FinishActions["submit"];
-  /** Yalnızca BAŞARILI cevapta ses (bkz. lib/resolve-answer.ts sözleşmesi). */
+  /** Outcome sound ONLY on successful answer (see lib/resolve-answer.ts contract). */
   playOutcomeSound: (outcome: AnswerOutcome) => void;
-  /** İstemci saati; testte sahte saat verilir. */
+  /** Client clock; tests inject a fake clock. */
   now?: () => number;
-  /** Sayfa hâlâ mount mu? Geç gelen cevap sayfa gidince yok sayılır. */
+  /** Whether the page is still mounted; late answers are ignored after unmount. */
   isMounted?: () => boolean;
-  /** Oyun başlatmada 401: /giris'e yönlendirme. */
+  /** 401 on game start: redirect to /login. */
   onUnauthorized: () => void;
 
-  // React state setter'ları. Bağlantı mantığı canlı değerleri okuduğu için
-  // her setter sarmalanır: önce aşağıdaki aynalar, sonra React güncellenir.
+  // React state setters. Since wiring reads live values, each setter is
+  // wrapped: mirror first, then React state.
   setPhase: (phase: PlayPhase) => void;
   setSessionId: (id: number | null) => void;
   setQuestionsByLetter: (map: Map<string, QuestionInfo>) => void;
@@ -163,34 +162,35 @@ export type PlayWiringDeps = {
 export type PlayWiring = {
   starter: GameStarter;
   reportManager: ReportManager;
-  /** Sonuç satırlarının odak hedefleri (ResultsScreen'a verilir). */
+  /** Focus targets for result rows (passed to ResultsScreen). */
   reportRowRefs: ReportRowRefs;
-  /** O anki oyunun cevap kilidi; yeni oyunda taze örnek. */
+  /** Current game's answer lock; fresh instance per new game. */
   readonly answerFlight: SingleFlight;
   /**
-   * Son başlatma 429 ile reddedildiyse beklenecek saniye; başka başarısızlıkta
-   * ya da başarıda null. Hata ekranı metni bunu okur.
+   * Wait seconds if the last game start was rejected with 429; null on other
+   * failures or success. StartErrorScreen reads this.
    */
   readonly startRateLimitSeconds: number | null;
   /**
-   * Formun cevap işleyicisi; PlayClient AnswerForm'a bunu verir. `shownRing`,
-   * ekranda çizili halkadır. Her cevap ve her yeni oyun yeni bir halka nesnesi
-   * yazar ve bu fabrika onu ekrandan bir an önce görür: ekran henüz yetişmemişse
-   * (aynı harf kalsa da, yeni oyun aynı harfle açılsa da) eski metin yeni soruya
-   * gitmesin diye istek atılmaz.
+   * Form answer handler; PlayClient passes this to AnswerForm. `shownRing` is
+   * the ring currently rendered on screen. Every answer and every new game
+   * writes a new ring object, which this factory sees before the screen catches
+   * up: if the screen hasn't caught up yet (even on the same letter or a new
+   * game starting on the same letter), no request is sent so stale text never
+   * hits a new question.
    */
   answerHandler(shownRing: RingState): (answer: string) => Promise<boolean>;
   /**
-   * Cevabı işler. Dönen `true`: cevabın ait olduğu oyun hâlâ sürüyor (odak geri
-   * verilebilir). `false`: oyun bitti/yeniden başladı — geç gelen cevap hiçbir
-   * şeyi değiştirmez, AnswerForm odağı geri VERMEZ.
+   * Resolves the answer. Returning `true` means the game this answer belongs
+   * to is still live (focus can return). `false` means the game ended or
+   * restarted — a late answer mutates nothing and AnswerForm does NOT return focus.
    */
   resolveCurrent(answer: string, shownRing: RingState): Promise<boolean>;
   finishGame(trigger?: FinishTrigger): Promise<void>;
   handleSelectLetter(letter: string): void;
-  /** Sayaç tıkı: saati ilerletir, süre dolduysa otomatik bitirir. */
+  /** Timer tick: advances the clock and auto-finishes if expired. */
   handleTick(): Promise<void>;
-  /** reports değişince çağrılır: odak geçişlerini uygular. */
+  /** Called when reports change: applies focus transitions. */
   syncReportsFocus(next: Record<number, RowReportState>): void;
 };
 
@@ -200,7 +200,7 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
   const now = deps.now ?? Date.now;
   const isMounted = deps.isMounted ?? (() => true);
 
-  // Aynalar: fabrika bir kez örnekendiği için canlı değerler burada durur.
+  // Mirrors: since the factory is instantiated once, live values live here.
   let sessionId: number | null = null;
   let questionsByLetter = new Map<string, QuestionInfo>();
   let ring: RingState = {};
@@ -234,10 +234,10 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
   }
 
   /**
-   * "Sürüyor" işareti: oturum kimliği sonuç ekranında şikâyet formları için
-   * yaşamaya devam ettiği için "cevabın hangi oyuna ait" sorusu ayrı bir
-   * jetonla cevaplanır. phase "playing" olunca taze jeton, oyun bitince /
-   * yeni oyun açılınca düşer; sayfa gidince `isMounted` devreye girer.
+   * "Live" token: since `sessionId` stays alive on the results screen for
+   * report forms, "which game does this answer belong to" is tracked with a
+   * separate token. Fresh token when phase becomes "playing", cleared when the
+   * game finishes or a new game starts; `isMounted` handles page unmount.
    */
   let gameToken: object | null = null;
   function setPhaseTracked(next: PlayPhase) {
@@ -246,21 +246,22 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
   }
 
   /**
-   * Oyunun bitiş anı: oyuncu (veya saat) oyunu bitirdiği anda yakalanır,
-   * bitirme isteğinin yanıtı beklendiği için DEĞİL. Elle tekrar denemeler ilk
-   * anı korur; başarısız bitirmeden sonra başka bir harf cevaplanınca silinir
-   * ki sonraki bitiş kendi anını yakalasın. Bitirme uçarken dönen cevap onu
-   * silmez: o istek başarısız olursa tekrar deneme yine ilk anı kullanır.
+   * End timestamp of the game: captured when the player (or clock) ends the
+   * game, NOT when the finish response arrives. Manual retries preserve the
+   * first timestamp; cleared if another letter is answered after a failed
+   * finish so the next finish captures its own time. An answer returning while
+   * finish is in flight does not clear it so a failed finish retry still uses
+   * the initial timestamp.
    */
   let endedAt: number | null = null;
   let finishInFlight = false;
 
   let finishFlow: FinishFlow = createFinishFlow(deps.setFinishState);
 
-  // Aynı anda tek cevap/pas isteği. `pending` yalnızca arayüzü yansıtır; asıl
-  // kilit `flight` içinde ve senkron (bkz. lib/single-flight.ts). Yeni oyunda
-  // uçuş taze örneklenir ki uçarken kalan eski cevap yeni oyunu kilitlemesin;
-  // eski uçuşun `pending` güncellemesi de yerini yitirdiği için sessiz kalır.
+  // One answer/pass request at a time. `pending` only mirrors UI; the real lock
+  // lives in `flight` synchronously (see lib/single-flight.ts). A fresh flight is
+  // created per game so an old in-flight answer never blocks the new game, and
+  // its `pending` updates go quiet once superseded.
   let answerFlight: SingleFlight | null = null;
   function freshAnswerFlight(): SingleFlight {
     const flight: SingleFlight = createSingleFlight((busy) => {
@@ -276,8 +277,7 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
     updateReports: (updater) => setReportsW(updater(reports)),
   });
 
-  // Şikâyet satırı odak hedefleri: ResultsScreen ref'leri buraya takar,
-  // syncReportsFocus değişime göre odaklar.
+  // Report row focus targets: ResultsScreen attaches refs here, syncReportsFocus focuses on change.
   type RowNodeRefs = {
     trigger: { current: HTMLButtonElement | null };
     firstOption: { current: HTMLInputElement | null };
@@ -310,8 +310,8 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
   }
 
   function finishGame(trigger: FinishTrigger = "manual") {
-    // Uçan istek kendi anını taşır: arada dönen bir cevap `endedAt`i silse de
-    // gösterilen süre değişmez.
+    // In-flight request carries its own timestamp: even if an answer returns
+    // mid-flight and clears `endedAt`, the displayed duration does not change.
     const finishedAt = endedAt ?? now();
     endedAt = finishedAt;
     finishInFlight = true;
@@ -331,7 +331,7 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
 
   async function resolveCurrent(answer: string, shownRing: RingState) {
     const token = gameToken;
-    // Oyun bitti ama form henüz ekrandan kalkmadı: cevap gönderilmez.
+    // Game ended, form just hasn't unmounted yet: do not send answer.
     if (token === null) return false;
     const isGameLive = () => isMounted() && gameToken === token;
     if (shownRing !== ring) return isGameLive();
@@ -349,8 +349,8 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
         {
           submit: deps.submitAnswer,
           playOutcome: deps.playOutcomeSound,
-          // Başarısız bitirmeden sonra oyun sürer: kalan bitiş anı silinir ki
-          // sonraki bitiş kendi anını yakalasın.
+          // After a failed finish the game continues: clear saved end timestamp
+          // so the next finish captures its own time.
           setRing: (next) => {
             if (!finishInFlight) endedAt = null;
             setRingW(next);
@@ -379,13 +379,13 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
     const tick = now();
     deps.setNow(tick);
     if (startedAt !== null && isExpired(startedAt, GAME_DURATION_MS, tick)) {
-      // Otomatik: başarısız bir denemeden sonra susar, oyuncu elle tekrar dener.
+      // Auto: stops after a failed attempt; player retries manually.
       return finishGame("auto");
     }
     return Promise.resolve();
   }
 
-  // Oyun başlatmada 429: beklenecek saniye hata ekranında gösterilir.
+  // 429 on game start: wait seconds are displayed on the error screen.
   let startRateLimitSeconds: number | null = null;
   async function fetchGameTracked() {
     const result = await deps.fetchGame();

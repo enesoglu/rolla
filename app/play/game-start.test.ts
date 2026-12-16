@@ -208,7 +208,7 @@ function createHarness(options: {
 }
 
 describe("fetchNewGame", () => {
-  it("200 ve geçerli gövdede oyunu döner", async () => {
+  it("returns ok=true and the game on 200 with a valid body", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(GAME_ONE));
 
     expect(await fetchNewGame(fetchImpl as unknown as typeof fetch)).toEqual({
@@ -217,7 +217,7 @@ describe("fetchNewGame", () => {
     });
   });
 
-  it("ağ hatası fırlattığında asılı kalmaz, ok=false döner", async () => {
+  it("returns ok=false without hanging when fetch throws a network error", async () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError("Failed to fetch");
     });
@@ -228,10 +228,10 @@ describe("fetchNewGame", () => {
     });
   });
 
-  it("429: sunucunun söylediği beklenecek saniyeyi taşır; başlık yoksa taşımaz", async () => {
+  it("429: carries the server's wait seconds when Retry-After is present; omits otherwise", async () => {
     const limited = vi.fn(
       async () =>
-        new Response(JSON.stringify({ error: "Çok fazla istek" }), {
+        new Response(JSON.stringify({ error: "Too many requests" }), {
           status: 429,
           headers: { "Content-Type": "application/json", "Retry-After": "17" },
         }),
@@ -243,16 +243,16 @@ describe("fetchNewGame", () => {
       retryAfterSeconds: 17,
     });
 
-    const noHeader = vi.fn(async () => jsonResponse({ error: "Çok fazla istek" }, 429));
+    const noHeader = vi.fn(async () => jsonResponse({ error: "Too many requests" }, 429));
     expect(await fetchNewGame(noHeader as unknown as typeof fetch)).toEqual({
       ok: false,
       unauthorized: false,
     });
   });
 
-  it("401 yanıtını unauthorized=true olarak ayırır; 500 ve bozuk gövdede unauthorized=false döner", async () => {
-    const unauth = vi.fn(async () => jsonResponse({ error: "Giriş gerekli" }, 401));
-    const serverErr = vi.fn(async () => jsonResponse({ error: "Hata" }, 500));
+  it("separates 401 as unauthorized=true; returns unauthorized=false for 500 and invalid bodies", async () => {
+    const unauth = vi.fn(async () => jsonResponse({ error: "Sign-in required" }, 401));
+    const serverErr = vi.fn(async () => jsonResponse({ error: "Error" }, 500));
     const htmlBody = vi.fn(async () => new Response("<html/>", { status: 200 }));
 
     expect(await fetchNewGame(unauth as unknown as typeof fetch)).toEqual({
@@ -270,8 +270,8 @@ describe("fetchNewGame", () => {
   });
 });
 
-describe("createGameStarter — başlangıç hatası, 401, yeniden dene ve yeniden oyna", () => {
-  it("fırlatan istek (ağ yok) 'Yükleniyor'da kalmaz, 'error' durumuna geçer; 'Yeniden dene' sayfayı yenilemeden başlatır", async () => {
+describe("createGameStarter — start error, 401, retry and play again", () => {
+  it("does not stay stuck on loading when fetch throws; transitions to error and retries without reload", async () => {
     let attempt = 0;
     const rawFetch = vi.fn(async () => {
       attempt += 1;
@@ -287,7 +287,7 @@ describe("createGameStarter — başlangıç hatası, 401, yeniden dene ve yenid
     expect(h.state.phase).toBe("error");
     expect(h.onUnauthorized).not.toHaveBeenCalled();
 
-    // "Yeniden dene"
+    // "Try again"
     await h.starter.start();
     expect(rawFetch).toHaveBeenCalledTimes(2);
     expect(h.state.phase).toBe("playing");
@@ -297,8 +297,8 @@ describe("createGameStarter — başlangıç hatası, 401, yeniden dene ve yenid
     expect(h.state.nowValue).toBe(5_000);
   });
 
-  it("401 yanıtında hata ekranına düşmeden /giris yönlendirmesini tetikler", async () => {
-    const rawFetch = vi.fn(async () => jsonResponse({ error: "Giriş gerekli" }, 401));
+  it("triggers /login redirect without falling into error screen on 401", async () => {
+    const rawFetch = vi.fn(async () => jsonResponse({ error: "Sign-in required" }, 401));
     const h = createHarness({
       fetchGame: () => fetchNewGame(rawFetch as unknown as typeof fetch),
     });
@@ -309,7 +309,7 @@ describe("createGameStarter — başlangıç hatası, 401, yeniden dene ve yenid
     expect(h.state.phase).toBe("loading");
   });
 
-  it("'Yeniden oyna' önceki oyunun TÜM durumunu temizler ve yeni oyunun da bitirilebilmesini sağlar", async () => {
+  it("'Play again' clears ALL state from the previous game and lets the new game finish too", async () => {
     const games = [GAME_ONE, GAME_TWO];
     let clock = 10_000;
     const fetchGame = vi.fn(async (): Promise<StartGameResult> => ({
@@ -322,11 +322,11 @@ describe("createGameStarter — başlangıç hatası, 401, yeniden dene ve yenid
       now: () => clock,
     });
 
-    // 1. oyun başlar
+    // Game 1 starts
     await h.starter.start();
     expect(h.state.sessionId).toBe(10);
 
-    // 1. oyun biter (finishFlow.finished = true olur), metin/hata/süre/şikâyet formu dolar
+    // Game 1 finishes (finishFlow.finished = true), text/error/duration/report form populated
     const firstFinishResult: FinishResult = {
       correctCount: 1,
       wrongCount: 1,
@@ -351,7 +351,7 @@ describe("createGameStarter — başlangıç hatası, 401, yeniden dene ve yenid
     h.reportManager.handlers.onNoteChange(SAMPLE_ITEM.questionId, "eski oyunun notu");
     expect(h.state.reports[SAMPLE_ITEM.questionId]?.open).toBe(true);
 
-    // 2. oyun ("Yeniden oyna"): ağ yanıtı dönmeden ÖNCE bile tüm eski durum silinmiş olmalı
+    // Game 2 ("Play again"): all old state must be cleared even BEFORE the network response returns
     let releaseSecondGame!: (res: StartGameResult) => void;
     fetchGame.mockImplementationOnce(
       () =>
@@ -376,10 +376,10 @@ describe("createGameStarter — başlangıç hatası, 401, yeniden dene ve yenid
     expect(h.state.finishResult).toBeNull();
     expect(h.state.finishState).toEqual({ busy: false, failed: false, retryAfterSeconds: null });
     expect(h.state.reports).toEqual({});
-    // Uçarken kalan eski cevabın isteği de yeni oyunu kilitlemesin
+    // An in-flight old answer request must not lock the new game either
     expect(h.resetAnswerFlight).toHaveBeenCalledTimes(2);
 
-    // Ağ yanıtı gelir -> 2. oyun temiz halkayla, yeni harfle ve taze sayaçla başlar
+    // Network responds -> Game 2 starts with clean ring, new letter and fresh timer
     releaseSecondGame({ ok: true, game: GAME_TWO });
     await pendingSecondStart;
 
@@ -392,7 +392,7 @@ describe("createGameStarter — başlangıç hatası, 401, yeniden dene ve yenid
     expect(h.state.startedAt).toBe(90_000);
     expect(h.state.nowValue).toBe(90_000);
 
-    // Yeni finishFlow örneği sayesinde 2. oyun da bitirilebilir (eski kilit kalmamıştır)
+    // Thanks to the fresh finishFlow instance, Game 2 can also finish (no stale lock)
     const onSecondFinished = vi.fn();
     await h.state.finishFlow.run("manual", h.state.sessionId, {
       submit: async () => ({
@@ -404,7 +404,7 @@ describe("createGameStarter — başlangıç hatası, 401, yeniden dene ve yenid
     expect(onSecondFinished).toHaveBeenCalledTimes(1);
   });
 
-  it("çift dokunuşla art arda iki kez başlatıldığında yalnızca TEK istek atar", async () => {
+  it("sends only ONE request when double-tapped to start twice in a row", async () => {
     let resolveFetch!: (res: StartGameResult) => void;
     const fetchGame = vi.fn(
       () =>
@@ -428,8 +428,8 @@ describe("createGameStarter — başlangıç hatası, 401, yeniden dene ve yenid
   });
 });
 
-describe("createGameStarter + createReportManager — yeni oyunda eski şikâyetin dönüşü", () => {
-  it("şikâyet uçarken 'Yeniden oyna' basılırsa eski isteğin geç gelen yanıtı yeni oyuna sızmaz", async () => {
+describe("createGameStarter + createReportManager — old report returning during new game", () => {
+  it("late response from an in-flight report does not leak into a new game after 'Play again'", async () => {
     let resolveOldReport!: (result: ReportSendResult) => void;
     const sendReport = vi.fn(
       () =>
@@ -448,11 +448,11 @@ describe("createGameStarter + createReportManager — yeni oyunda eski şikâyet
     h.reportManager.handlers.onTypeChange(SAMPLE_ITEM.questionId, "wrong_answer");
     h.reportManager.handlers.onSend(SAMPLE_ITEM);
 
-    // Yeni oyun başlar
+    // New game starts
     await h.starter.start();
     expect(h.state.reports).toEqual({});
 
-    // Eski oyunun şikâyet isteği sonradan tamamlanır
+    // Old game's report request completes later
     resolveOldReport({ ok: true });
     await Promise.resolve();
     await Promise.resolve();
