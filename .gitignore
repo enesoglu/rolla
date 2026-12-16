@@ -6,6 +6,7 @@ __pycache__/
 .DS_Store
 .next/
 *.tsbuildinfo
+.idea/
 
 # Regenerable or downloadable data stays out of the repository
 data/v12.gts.sqlite3.db
