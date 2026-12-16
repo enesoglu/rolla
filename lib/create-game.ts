@@ -1,20 +1,19 @@
 /**
- * Yeni oyun oturumu: oturum satırı + seçilen her soru için önceden yazılmış
- * game_answers satırı (outcome='unanswered'). Route'tan ayrıldı çünkü `auth()`
- * düz testte çağrılamıyor; kimlik doğrulama route'ta kalıyor.
+ * Creates a new game session: inserts the session row and pre-inserts one
+ * `game_answers` row (`outcome='unanswered'`) per selected question. Separated
+ * from the route handler because `auth()` cannot run in plain tests.
  *
- * `question_stats.shown` BURADA artmaz. Oturum kurulurken hiçbir soru
- * "gösterilmiş" değil: oyuncu /play'i açıp hiç oynamadan kapatabilir (ya da
- * geliştirmede StrictMode / Fast Refresh sayfayı yeniden kurar), 26 sorunun
- * hepsi gösterilmiş sayılırdı ve doğru-bilme oranının paydası şişerdi. `shown`,
- * sorunun oturumda ilk kez sonuçlandığı anda artar (lib/record-answer.ts).
+ * `question_stats.shown` is NOT incremented here: opening `/play` and closing
+ * it without playing must not inflate `shown` or depress solve rates. `shown`
+ * increments only when a question first resolves in a session
+ * (lib/record-answer.ts).
  */
 import { gameAnswers, gameSessions, locale as localeEnum } from "../db/schema";
 import { db } from "./db";
 
 export type SelectedQuestion = { id: number; letter: string };
 
-/** Havuzun dili; DB enum'undan gelir, olası değerler şemayla aynı kalır. */
+/** Pool locale; derived from the DB enum so valid values stay in sync. */
 export type GameLocale = (typeof localeEnum.enumValues)[number];
 
 /**

@@ -8,12 +8,12 @@ const jsonResponse = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status });
 
 const VALID_QUEUE: ReviewQueuePayload = {
-  question: { questionId: 7, letter: "z", clue: "test ipucu", answer: "zeytin" },
+  question: { questionId: 7, letter: "z", clue: "test clue", answer: "zeytin" },
   judgedToday: 12,
 };
 
-describe("fetchReviewQuestion — yanıtın çözümlenmesi", () => {
-  it("soru, harf, tanım, cevap ve bugünkü sayıyı değer olarak verir", async () => {
+describe("fetchReviewQuestion — response parsing", () => {
+  it("returns question, letter, clue, answer, and today's count", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(VALID_QUEUE));
 
     await expect(fetchReviewQuestion({ fetchImpl: asFetch(fetchImpl) })).resolves.toEqual({
@@ -22,7 +22,7 @@ describe("fetchReviewQuestion — yanıtın çözümlenmesi", () => {
     });
   });
 
-  it("kuyruk boşken question null kalır, sayı yine doludur", async () => {
+  it("returns question: null with count when queue is empty", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ question: null, judgedToday: 3 }));
 
     await expect(fetchReviewQuestion({ fetchImpl: asFetch(fetchImpl) })).resolves.toEqual({
@@ -32,17 +32,17 @@ describe("fetchReviewQuestion — yanıtın çözümlenmesi", () => {
   });
 
   it.each([
-    ["soru alanları eksik", { question: { questionId: 7, letter: "z" }, judgedToday: 0 }],
-    ["harf sayı", { question: { questionId: 7, letter: 5, clue: "x", answer: null }, judgedToday: 0 }],
-    ["answer sayı", { question: { questionId: 7, letter: "z", clue: "x", answer: 9 }, judgedToday: 0 }],
-    ["questionId kesikli", { question: { questionId: 1.5, letter: "z", clue: "x", answer: null }, judgedToday: 0 }],
-    ["judgedToday negatif", { question: null, judgedToday: -1 }],
-    ["judgedToday kesikli", { question: null, judgedToday: 1.5 }],
-    ["judgedToday yok", { question: null }],
-    ["question yok", {}],
-    ["dizi", []],
+    ["missing question fields", { question: { questionId: 7, letter: "z" }, judgedToday: 0 }],
+    ["numeric letter", { question: { questionId: 7, letter: 5, clue: "x", answer: null }, judgedToday: 0 }],
+    ["numeric answer", { question: { questionId: 7, letter: "z", clue: "x", answer: 9 }, judgedToday: 0 }],
+    ["non-integer questionId", { question: { questionId: 1.5, letter: "z", clue: "x", answer: null }, judgedToday: 0 }],
+    ["negative judgedToday", { question: null, judgedToday: -1 }],
+    ["non-integer judgedToday", { question: null, judgedToday: 1.5 }],
+    ["missing judgedToday", { question: null }],
+    ["missing question", {}],
+    ["array", []],
     ["null", null],
-  ])("bozuk gövde %s → invalid, fırlatma yok", async (_label, body) => {
+  ])("malformed body %s -> invalid without throwing", async (_label, body) => {
     const fetchImpl = vi.fn(async () => jsonResponse(body));
 
     await expect(fetchReviewQuestion({ fetchImpl: asFetch(fetchImpl) })).resolves.toEqual({
@@ -52,7 +52,7 @@ describe("fetchReviewQuestion — yanıtın çözümlenmesi", () => {
     });
   });
 
-  it("bozuk JSON gövdesi → invalid", async () => {
+  it("malformed JSON body -> invalid", async () => {
     const fetchImpl = vi.fn(async () => new Response("{locale:", { status: 200 }));
 
     await expect(fetchReviewQuestion({ fetchImpl: asFetch(fetchImpl) })).resolves.toMatchObject({
@@ -62,9 +62,9 @@ describe("fetchReviewQuestion — yanıtın çözümlenmesi", () => {
   });
 });
 
-describe("fetchReviewQuestion — OK olmayan yanıt ve ağ", () => {
-  it("401 ayrı işaretlenir: istemci hata metni yerine /giris'e gider", async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse({ error: "Giriş gerekli" }, 401));
+describe("fetchReviewQuestion — non-OK responses and network", () => {
+  it("flags 401 as unauthorized so the client redirects to /login", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ error: "Sign-in required" }, 401));
 
     await expect(fetchReviewQuestion({ fetchImpl: asFetch(fetchImpl) })).resolves.toMatchObject({
       ok: false,
@@ -73,7 +73,7 @@ describe("fetchReviewQuestion — OK olmayan yanıt ve ağ", () => {
     });
   });
 
-  it("429'da sunucunun söylediği bekleme süresi taşınır", async () => {
+  it("carries Retry-After on 429", async () => {
     const fetchImpl = vi.fn(
       async () =>
         new Response(JSON.stringify({ error: "x" }), {
@@ -91,7 +91,7 @@ describe("fetchReviewQuestion — OK olmayan yanıt ve ağ", () => {
     });
   });
 
-  it("ağ hatası fırlatmaz, network failure olur", async () => {
+  it("turns network errors into network failure without throwing", async () => {
     const fetchImpl = vi.fn(async () => {
       throw new Error("offline");
     });
@@ -103,7 +103,7 @@ describe("fetchReviewQuestion — OK olmayan yanıt ve ağ", () => {
     });
   });
 
-  it("takılan istek zaman aşımıyla kesilir: timeout failure", async () => {
+  it("aborts a hung request and returns timeout failure", async () => {
     const fetchImpl = vi.fn(
       (_url: unknown, init?: { signal?: AbortSignal }) =>
         new Promise((_resolve, reject) => {
@@ -117,10 +117,10 @@ describe("fetchReviewQuestion — OK olmayan yanıt ve ağ", () => {
   });
 });
 
-describe("submitReview — POST tarafı", () => {
+describe("submitReview — POST", () => {
   const request = { questionId: 7, verdict: "broken" as const };
 
-  it("ok yanıtını { ok: true } olarak indirger; istek POST ve gövdeli", async () => {
+  it("reduces ok response to { ok: true } with POST JSON body", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }));
 
     await expect(submitReview(request, { fetchImpl: asFetch(fetchImpl) })).resolves.toEqual({
@@ -132,7 +132,7 @@ describe("submitReview — POST tarafı", () => {
     expect(JSON.parse(String(init.body))).toEqual(request);
   });
 
-  it("403'ün gövdesindeki gerekçe failure ile taşınır — GET 429 verse bile eldedir", async () => {
+  it("carries 403 reason in serverReason", async () => {
     const fetchImpl = vi.fn(async () =>
       jsonResponse({ error: "Katkıların geri alındığı için soru kontrolüne katılamazsın." }, 403),
     );
@@ -145,7 +145,7 @@ describe("submitReview — POST tarafı", () => {
     });
   });
 
-  it("403 gövdesi okunamazsa failure sadedir; red zaten bellidir", async () => {
+  it("returns plain HTTP failure when 403 body is unreadable", async () => {
     const fetchImpl = vi.fn(async () => new Response("{locale:", { status: 403 }));
 
     await expect(submitReview(request, { fetchImpl: asFetch(fetchImpl) })).resolves.toEqual({
@@ -155,10 +155,10 @@ describe("submitReview — POST tarafı", () => {
     });
   });
 
-  it("403 olmayan reddin gövdesi taşınmaz; 429 yine bekleme süresi verir", async () => {
+  it("omits serverReason on non-403 errors and carries Retry-After on 429", async () => {
     const fetchImpl = vi.fn(
       async () =>
-        new Response(JSON.stringify({ error: "Çok hızlı" }), {
+        new Response(JSON.stringify({ error: "Too fast" }), {
           status: 429,
           headers: { "Retry-After": "12" },
         }),
@@ -172,7 +172,7 @@ describe("submitReview — POST tarafı", () => {
     });
   });
 
-  it("ağ hatası fırlatmaz, network failure olur", async () => {
+  it("returns network failure without throwing", async () => {
     const fetchImpl = vi.fn(async () => {
       throw new Error("offline");
     });
@@ -183,7 +183,7 @@ describe("submitReview — POST tarafı", () => {
     });
   });
 
-  it("ok alandan yoksun gövde invalid'dir", async () => {
+  it("treats body missing { ok: true } as invalid", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({}));
 
     await expect(submitReview(request, { fetchImpl: asFetch(fetchImpl) })).resolves.toMatchObject({
@@ -192,7 +192,7 @@ describe("submitReview — POST tarafı", () => {
     });
   });
 
-  it("takılan istek zaman aşımıyla kesilir: timeout failure", async () => {
+  it("aborts a hung request and returns timeout failure", async () => {
     const fetchImpl = vi.fn(
       (_url: unknown, init?: { signal?: AbortSignal }) =>
         new Promise((_resolve, reject) => {

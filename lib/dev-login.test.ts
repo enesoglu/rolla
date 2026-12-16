@@ -1,5 +1,5 @@
-// DB'ye dokunuyor: hedef yerel değilse ya da NODE_ENV=production ise çalışmayı
-// reddeder. DB'ye dokunan ilk import'tan ÖNCE gelmek zorunda (bkz. tests/db-test-guard.test.ts).
+// Touches the DB: refuses to run unless the target is local and NODE_ENV !== "production".
+// Must precede the first import that touches the DB (see tests/db-test-guard.test.ts).
 import "../tests/support/require-local-database";
 import { randomUUID } from "node:crypto";
 
@@ -11,10 +11,8 @@ import { db } from "./db";
 import { createDevSession, isDevLoginEnabled } from "./dev-login";
 
 /**
- * Her test kendi tek kullanımlık e-postasını üretir ve SADECE onu temizler.
- * Gerçek `dev@localhost` hesabı (ve ona bağlı game_sessions/question_stats/
- * rejected_answers gibi oynanış telemetrisi) bu
- * testlerin hiçbirinde adı bile geçmiyor, dolayısıyla dokunulamaz.
+ * Each test generates a disposable email and cleans up ONLY that user, leaving
+ * `dev@localhost` and its gameplay telemetry untouched.
  */
 function uniqueTestEmail(): string {
   return `dev-test-${randomUUID()}@localhost`;
@@ -36,7 +34,7 @@ describe("lib/dev-login", () => {
     await cleanupTestUser(testEmail);
   });
 
-  it("ALLOW_DEV_LOGIN tanımsızken reddeder, oturum açılmaz", async () => {
+  it("rejects when ALLOW_DEV_LOGIN is unset and creates no user or session", async () => {
     testEmail = uniqueTestEmail();
     vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv("ALLOW_DEV_LOGIN", undefined);
@@ -48,7 +46,7 @@ describe("lib/dev-login", () => {
     expect(user).toBeUndefined();
   });
 
-  it("production'da ALLOW_DEV_LOGIN=1 olsa bile reddeder", async () => {
+  it("rejects in production even when ALLOW_DEV_LOGIN=1", async () => {
     testEmail = uniqueTestEmail();
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("ALLOW_DEV_LOGIN", "1");
@@ -57,7 +55,7 @@ describe("lib/dev-login", () => {
     await expect(createDevSession(testEmail)).rejects.toThrow();
   });
 
-  it("ikisi de sağlandığında gerçek bir oturum satırı oluşturur, rol 'user'dır", async () => {
+  it("creates a real session row with role 'user' when both flags are enabled", async () => {
     testEmail = uniqueTestEmail();
     vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv("ALLOW_DEV_LOGIN", "1");
@@ -66,8 +64,8 @@ describe("lib/dev-login", () => {
     const { sessionToken, expires } = await createDevSession(testEmail);
     expect(expires.getTime()).toBeGreaterThan(Date.now());
 
-    // auth() next/headers'a bağımlı, düz testte çağrılamıyor — auth()'un
-    // database stratejisinde birebir kullandığı adapter sorgusuyla doğrula.
+    // `auth()` depends on next/headers and cannot run in plain tests; verify
+    // using the exact table query Auth.js's database strategy reads.
     const [row] = await db
       .select()
       .from(sessions)

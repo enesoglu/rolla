@@ -40,7 +40,7 @@ export type SubmitResolveResult = { ok: true; response: ResolveResponse } | Requ
 export type ResolveAction = "reject" | "pull" | "add-answer";
 
 export function resolveUrl(reportId: number, action: ResolveAction): string {
-  return `/api/moderasyon/reports/${reportId}/${action}`;
+  return `/api/moderation/reports/${reportId}/${action}`;
 }
 
 export function parseResolveResponse(json: unknown): ResolveResponse | null {

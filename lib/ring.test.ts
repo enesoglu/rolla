@@ -11,13 +11,13 @@ import {
 import { summarizeSession } from "./session";
 
 describe("createRing", () => {
-  it("tüm harfleri idle olarak başlatır", () => {
+  it("initializes all letters as idle", () => {
     expect(createRing(["a", "ç"])).toEqual({ a: "idle", ç: "idle" });
   });
 });
 
-describe("selectLetter / markOutcome geçiş matrisi", () => {
-  it("passed -> active -> correct geçerlidir", () => {
+describe("selectLetter / markOutcome transition matrix", () => {
+  it("allows passed -> active -> correct", () => {
     let ring = createRing(["ç"]);
     ring = markOutcome(ring, "ç", "passed");
     expect(ring.ç).toBe("passed");
@@ -29,7 +29,7 @@ describe("selectLetter / markOutcome geçiş matrisi", () => {
     expect(ring.ç).toBe("correct");
   });
 
-  it("correct sonrası selectLetter/markOutcome no-op'tur", () => {
+  it("treats selectLetter/markOutcome after correct as no-ops", () => {
     let ring = createRing(["ç"]);
     ring = markOutcome(ring, "ç", "correct");
 
@@ -37,7 +37,7 @@ describe("selectLetter / markOutcome geçiş matrisi", () => {
     expect(markOutcome(ring, "ç", "wrong")).toEqual(ring);
   });
 
-  it("başka bir harf seçilince önceki active harf idle'a döner", () => {
+  it("returns the previously active letter to idle when another is selected", () => {
     let ring = createRing(["a", "b"]);
     ring = selectLetter(ring, "a");
     expect(ring.a).toBe("active");
@@ -47,7 +47,7 @@ describe("selectLetter / markOutcome geçiş matrisi", () => {
     expect(ring.b).toBe("active");
   });
 
-  it("bilinmeyen harf için no-op'tur", () => {
+  it("is a no-op for unknown letters", () => {
     const ring = createRing(["a"]);
     expect(selectLetter(ring, "z")).toEqual(ring);
     expect(markOutcome(ring, "z", "correct")).toEqual(ring);
@@ -55,21 +55,21 @@ describe("selectLetter / markOutcome geçiş matrisi", () => {
 });
 
 describe("isComplete", () => {
-  it("tüm harfler terminalken true döner", () => {
+  it("returns true when all letters are terminal", () => {
     let ring = createRing(["a", "b"]);
     ring = markOutcome(ring, "a", "correct");
     ring = markOutcome(ring, "b", "wrong");
     expect(isComplete(ring)).toBe(true);
   });
 
-  it("passed olan harf varken false döner", () => {
+  it("returns false while any letter is passed", () => {
     let ring = createRing(["a", "b"]);
     ring = markOutcome(ring, "a", "correct");
     ring = markOutcome(ring, "b", "passed");
     expect(isComplete(ring)).toBe(false);
   });
 
-  it("boş halkada true döner (dejenere durum)", () => {
+  it("returns true for an empty ring", () => {
     expect(isComplete(createRing([]))).toBe(true);
   });
 });
@@ -77,24 +77,24 @@ describe("isComplete", () => {
 describe("pickNextLetter", () => {
   const alphabet = ["a", "b", "ç", "d"];
 
-  it("başlangıçtan alfabe sırasında ilk oynanabilir harfi bulur", () => {
+  it("picks the first playable letter from the start", () => {
     const ring = createRing(alphabet);
     expect(pickNextLetter(ring, alphabet, null)).toBe("a");
   });
 
-  it("terminal ve oynanamaz (halkada olmayan) harfleri atlar", () => {
+  it("skips terminal and missing letters", () => {
     let ring = createRing(["a", "ç"]);
     ring = markOutcome(ring, "a", "correct");
     expect(pickNextLetter(ring, alphabet, null)).toBe("ç");
   });
 
-  it("mevcut harften sonra alfabetik sırayla devam eder ve sarmalanır", () => {
+  it("advances in alphabet order and wraps around", () => {
     const ring = createRing(alphabet);
     expect(pickNextLetter(ring, alphabet, "b")).toBe("ç");
     expect(pickNextLetter(ring, alphabet, "d")).toBe("a");
   });
 
-  it("oynanabilir harf kalmadıysa null döner", () => {
+  it("returns null when no playable letters remain", () => {
     let ring = createRing(["a", "b"]);
     ring = markOutcome(ring, "a", "correct");
     ring = markOutcome(ring, "b", "wrong");
@@ -102,15 +102,15 @@ describe("pickNextLetter", () => {
   });
 });
 
-describe("tallyRing — canlı sayaçlar", () => {
+describe("tallyRing — live counters", () => {
   const zero = { correctCount: 0, wrongCount: 0, passCount: 0 };
 
-  it("yeni halkada hepsi sıfır (idle harfler sayılmaz)", () => {
+  it("starts at zero for a fresh ring (idle letters are excluded)", () => {
     expect(tallyRing(createRing(["a", "b", "c"]))).toEqual(zero);
     expect(tallyRing(createRing([]))).toEqual(zero);
   });
 
-  it("doğru, yanlış ve pas sonrası ilgili sayaç tam bir artıyor", () => {
+  it("increments the corresponding counter on correct, wrong, and passed", () => {
     let ring = createRing(["a", "b", "c", "d"]);
 
     ring = markOutcome(ring, "a", "correct");
@@ -123,7 +123,7 @@ describe("tallyRing — canlı sayaçlar", () => {
     expect(tallyRing(ring)).toEqual({ correctCount: 1, wrongCount: 1, passCount: 1 });
   });
 
-  it("pas geçilen harf sonradan cevaplanınca Pas'tan düşüp Doğru'ya ekleniyor", () => {
+  it("moves a passed letter from passCount to correctCount when answered", () => {
     let ring = createRing(["a", "b"]);
     ring = markOutcome(ring, "a", "passed");
     expect(tallyRing(ring)).toEqual({ correctCount: 0, wrongCount: 0, passCount: 1 });
@@ -134,7 +134,7 @@ describe("tallyRing — canlı sayaçlar", () => {
     expect(tallyRing(ring)).toEqual({ correctCount: 1, wrongCount: 0, passCount: 0 });
   });
 
-  it("aynı harf yeniden pas geçilince Pas iki kez sayılmıyor", () => {
+  it("does not double-count passCount when re-passing the same letter", () => {
     let ring = createRing(["a"]);
     ring = markOutcome(ring, "a", "passed");
     ring = selectLetter(ring, "a");
@@ -143,7 +143,7 @@ describe("tallyRing — canlı sayaçlar", () => {
     expect(tallyRing(ring)).toEqual({ correctCount: 0, wrongCount: 0, passCount: 1 });
   });
 
-  it("terminal harfe yapılan sonraki işlemler (no-op) sayaçları değiştirmez", () => {
+  it("ignores operations on terminal letters", () => {
     let ring = createRing(["a", "b"]);
     ring = markOutcome(ring, "a", "correct");
     ring = markOutcome(ring, "b", "wrong");
@@ -158,19 +158,18 @@ describe("tallyRing — canlı sayaçlar", () => {
     expect(before).toEqual({ correctCount: 1, wrongCount: 1, passCount: 0 });
   });
 
-  it("aktif harf hiçbir sayaca girmez — daha önce pas geçilmiş olsa bile (halkada görünen neyse o)", () => {
+  it("excludes the active letter even if previously passed", () => {
     let ring = createRing(["a", "b"]);
     ring = markOutcome(ring, "a", "passed");
     ring = markOutcome(ring, "b", "passed");
     expect(tallyRing(ring).passCount).toBe(2);
 
-    // Pas geçilmiş "a"ya dönüldü: halkada aktif görünüyor, sayaçta yok.
     ring = selectLetter(ring, "a");
     expect(ring.a).toBe("active");
     expect(tallyRing(ring)).toEqual({ correctCount: 0, wrongCount: 0, passCount: 1 });
   });
 
-  it("aktif olmayan harfler çözüldüğünde sunucunun bitiş sayımıyla birebir aynı", () => {
+  it("matches server summarizeSession when no letter is active", () => {
     let ring = createRing(["a", "b", "c", "ç", "d"]);
     ring = markOutcome(ring, "a", "correct");
     ring = markOutcome(ring, "b", "correct");

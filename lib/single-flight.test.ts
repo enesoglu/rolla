@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createSingleFlight } from "./single-flight";
 
-/** Elle bitirilebilen bir iş: "uçan istek" simülasyonu. */
+/** Deferred job handle for simulating an in-flight request. */
 function deferred() {
   let resolve!: () => void;
   let reject!: (error: Error) => void;
@@ -14,7 +14,7 @@ function deferred() {
 }
 
 describe("createSingleFlight", () => {
-  it("iş sürerken busy, bitince değil", async () => {
+  it("is busy while running and idle once finished", async () => {
     const flight = createSingleFlight();
     const job = deferred();
 
@@ -27,14 +27,14 @@ describe("createSingleFlight", () => {
     expect(flight.busy).toBe(false);
   });
 
-  it("iş sürerken gelen ikinci çağrı işi HİÇ çalıştırmaz", async () => {
+  it("ignores a second call while a job is in flight", async () => {
     const flight = createSingleFlight();
     const job = deferred();
     const first = vi.fn(() => job.promise);
     const second = vi.fn(async () => {});
 
     const running = flight.run(first);
-    await flight.run(second); // hemen döner, beklemez
+    await flight.run(second);
 
     expect(first).toHaveBeenCalledTimes(1);
     expect(second).not.toHaveBeenCalled();
@@ -43,7 +43,7 @@ describe("createSingleFlight", () => {
     await running;
   });
 
-  it("kilit senkron: aynı tick'te (await arası olmadan) gelen çağrılar da tek iş çalıştırır", async () => {
+  it("locks synchronously so calls in the same tick run only once", async () => {
     const flight = createSingleFlight();
     const job = deferred();
     const task = vi.fn(() => job.promise);
@@ -55,7 +55,7 @@ describe("createSingleFlight", () => {
     await Promise.all(all);
   });
 
-  it("iş bitince yeni iş çalışabilir", async () => {
+  it("allows a new job after the previous one completes", async () => {
     const flight = createSingleFlight();
     const task = vi.fn(async () => {});
 
@@ -65,36 +65,35 @@ describe("createSingleFlight", () => {
     expect(task).toHaveBeenCalledTimes(2);
   });
 
-  it("iş hata ile bitince kilit açılır ve hata yutulmaz", async () => {
+  it("releases the lock and rethrows when a job rejects", async () => {
     const flight = createSingleFlight();
     const job = deferred();
 
     const running = flight.run(() => job.promise);
-    const assertion = expect(running).rejects.toThrow("ağ koptu");
-    job.reject(new Error("ağ koptu"));
+    const assertion = expect(running).rejects.toThrow("network dropped");
+    job.reject(new Error("network dropped"));
     await assertion;
 
     expect(flight.busy).toBe(false);
 
-    // Başarısız tek istek oyunu kilitlememeli: sonraki iş çalışır.
     const next = vi.fn(async () => {});
     await flight.run(next);
     expect(next).toHaveBeenCalledTimes(1);
   });
 
-  it("iş senkron fırlatsa da kilit açılır", async () => {
+  it("releases the lock when a job throws synchronously", async () => {
     const flight = createSingleFlight();
 
     await expect(
       flight.run(() => {
-        throw new Error("hemen patladı");
+        throw new Error("threw synchronously");
       }),
-    ).rejects.toThrow("hemen patladı");
+    ).rejects.toThrow("threw synchronously");
 
     expect(flight.busy).toBe(false);
   });
 
-  it("onBusyChange: başlangıçta true, bitişte false; yok sayılan çağrı bildirim üretmez", async () => {
+  it("calls onBusyChange(true) then (false) and ignores suppressed calls", async () => {
     const changes: boolean[] = [];
     const flight = createSingleFlight((busy) => changes.push(busy));
     const job = deferred();
@@ -108,7 +107,7 @@ describe("createSingleFlight", () => {
     expect(changes).toEqual([true, false]);
   });
 
-  it("hata durumunda da onBusyChange(false) çağrılır", async () => {
+  it("calls onBusyChange(false) even on error", async () => {
     const changes: boolean[] = [];
     const flight = createSingleFlight((busy) => changes.push(busy));
 

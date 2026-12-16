@@ -6,33 +6,33 @@ const started = 1_000_000;
 const duration = 5 * 60 * 1000;
 
 describe("remainingSeconds", () => {
-  it("başlangıçta tam süreyi döner", () => {
+  it("returns full duration at start", () => {
     expect(remainingSeconds(started, duration, started)).toBe(duration / 1000);
   });
 
-  it("tam bitiş anında sıfır döner", () => {
+  it("returns 0 at exact expiration", () => {
     expect(remainingSeconds(started, duration, started + duration)).toBe(0);
   });
 
-  it("bitişten sonra negatife düşmez, sıfırda kalır", () => {
+  it("clamps to 0 after expiration", () => {
     expect(remainingSeconds(started, duration, started + duration + 10_000)).toBe(0);
   });
 });
 
 describe("isExpired", () => {
-  it("başlangıçta false döner", () => {
+  it("returns false at start", () => {
     expect(isExpired(started, duration, started)).toBe(false);
   });
 
-  it("tam bitiş anında true döner", () => {
+  it("returns true at exact expiration", () => {
     expect(isExpired(started, duration, started + duration)).toBe(true);
   });
 
-  it("bitişten sonra true döner", () => {
+  it("returns true after expiration", () => {
     expect(isExpired(started, duration, started + duration + 1)).toBe(true);
   });
 });
 
-it("GAME_DURATION_MS 5 dakikadır", () => {
+it("GAME_DURATION_MS is 5 minutes", () => {
   expect(GAME_DURATION_MS).toBe(5 * 60 * 1000);
 });

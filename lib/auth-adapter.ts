@@ -1,7 +1,6 @@
 /**
- * Auth.js Drizzle adapter, tek yerde kurulur. auth.ts ve lib/dev-login.ts
- * aynı örneği paylaşır — döngüsel import olmasın diye burada, ikisinin
- * arasında değil.
+ * Shared Auth.js Drizzle adapter instance. Both `auth.ts` and `lib/dev-login.ts`
+ * import it from here to avoid a circular dependency.
  */
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
 

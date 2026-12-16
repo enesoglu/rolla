@@ -15,7 +15,7 @@ const asFetch = (fn: unknown) => fn as typeof fetch;
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-/** Sunucunun /api/game/finish'in gerçekten döndürdüğü biçim. */
+/** Shape returned by /api/game/finish. */
 const VALID_BODY = {
   sessionId: 7,
   correctCount: 3,
@@ -26,7 +26,7 @@ const VALID_BODY = {
     {
       letter: "a",
       questionId: 11,
-      clue: "İpucu",
+      clue: "Clue 1",
       outcome: "correct",
       submittedAnswer: "elma",
       correctAnswer: "elma",
@@ -34,7 +34,7 @@ const VALID_BODY = {
     {
       letter: "b",
       questionId: 12,
-      clue: "İpucu 2",
+      clue: "Clue 2",
       outcome: "unanswered",
       submittedAnswer: null,
       correctAnswer: null,
@@ -53,8 +53,8 @@ function hangingFetch() {
   );
 }
 
-describe("submitFinish — başarılı istek", () => {
-  it("geçerli yanıtı döner", async () => {
+describe("submitFinish — successful request", () => {
+  it("returns a valid finish response", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(VALID_BODY));
 
     const result = await submitFinish(7, { fetchImpl: asFetch(fetchImpl) });
@@ -62,13 +62,13 @@ describe("submitFinish — başarılı istek", () => {
     expect(result).toEqual({ ok: true, result: VALID_BODY });
   });
 
-  it("boş cevap anahtarı (hiç sorusu olmayan oyun) da geçerli", async () => {
+  it("accepts an empty answer key", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ ...VALID_BODY, answerKey: [] }));
 
     expect(await submitFinish(7, { fetchImpl: asFetch(fetchImpl) })).toMatchObject({ ok: true });
   });
 
-  it("doğru uca, doğru gövdeyle ve iptal sinyaliyle POST atar", async () => {
+  it("POSTs to /api/game/finish with sessionId and abort signal", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(VALID_BODY));
 
     await submitFinish(7, { fetchImpl: asFetch(fetchImpl) });
@@ -81,7 +81,7 @@ describe("submitFinish — başarılı istek", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("zamanaşımı sayacı temizlenir (sızıntı yok)", async () => {
+  it("clears the timeout timer after success", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(VALID_BODY));
 
     await submitFinish(7, { fetchImpl: asFetch(fetchImpl) });
@@ -90,9 +90,9 @@ describe("submitFinish — başarılı istek", () => {
   });
 });
 
-describe("submitFinish — OK olmayan yanıt başarı sayılmaz", () => {
+describe("submitFinish — non-OK response is a failure", () => {
   it.each([400, 401, 403, 404, 429, 500, 502, 503])("HTTP %i", async (status) => {
-    const fetchImpl = vi.fn(async () => jsonResponse({ error: "hata" }, status));
+    const fetchImpl = vi.fn(async () => jsonResponse({ error: "error" }, status));
 
     expect(await submitFinish(7, { fetchImpl: asFetch(fetchImpl) })).toEqual({
       ok: false,
@@ -101,7 +101,7 @@ describe("submitFinish — OK olmayan yanıt başarı sayılmaz", () => {
     });
   });
 
-  it("gövde geçerli görünse bile 500 başarı sayılmaz", async () => {
+  it("does not treat 500 as success even when body looks valid", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(VALID_BODY, 500));
 
     expect(await submitFinish(7, { fetchImpl: asFetch(fetchImpl) })).toEqual({
@@ -112,23 +112,23 @@ describe("submitFinish — OK olmayan yanıt başarı sayılmaz", () => {
   });
 });
 
-describe("submitFinish — 2xx ama geçersiz gövde sonuç ekranını çökertmez", () => {
+describe("submitFinish — 2xx with invalid body does not crash results screen", () => {
   const item = VALID_BODY.answerKey[0];
 
   it.each([
-    ["JSON olmayan gövde (ör. proxy HTML sayfası)", () => new Response("<html/>", { status: 200 })],
-    ["boş nesne", () => jsonResponse({})],
-    ["null gövde", () => jsonResponse(null)],
-    ["dizi gövde", () => jsonResponse([])],
-    ["sayaçlar yok", () => jsonResponse({ answerKey: [] })],
-    ["sayaç yanlış tipte", () => jsonResponse({ ...VALID_BODY, correctCount: "3" })],
-    ["cevap anahtarı yok", () => jsonResponse({ ...VALID_BODY, answerKey: undefined })],
-    ["cevap anahtarı dizi değil", () => jsonResponse({ ...VALID_BODY, answerKey: {} })],
-    ["öğede harf yok", () => jsonResponse({ ...VALID_BODY, answerKey: [{ ...item, letter: 1 }] })],
-    ["öğede bilinmeyen sonuç", () => jsonResponse({ ...VALID_BODY, answerKey: [{ ...item, outcome: "belki" }] })],
-    ["öğede submittedAnswer yanlış tipte", () => jsonResponse({ ...VALID_BODY, answerKey: [{ ...item, submittedAnswer: 5 }] })],
-    ["öğe nesne değil", () => jsonResponse({ ...VALID_BODY, answerKey: ["a"] })],
-  ])("%s → invalid", async (_label, makeResponse) => {
+    ["non-JSON body (e.g. proxy HTML)", () => new Response("<html/>", { status: 200 })],
+    ["empty object", () => jsonResponse({})],
+    ["null body", () => jsonResponse(null)],
+    ["array body", () => jsonResponse([])],
+    ["missing counts", () => jsonResponse({ answerKey: [] })],
+    ["wrong count type", () => jsonResponse({ ...VALID_BODY, correctCount: "3" })],
+    ["missing answerKey", () => jsonResponse({ ...VALID_BODY, answerKey: undefined })],
+    ["non-array answerKey", () => jsonResponse({ ...VALID_BODY, answerKey: {} })],
+    ["non-string item letter", () => jsonResponse({ ...VALID_BODY, answerKey: [{ ...item, letter: 1 }] })],
+    ["unknown item outcome", () => jsonResponse({ ...VALID_BODY, answerKey: [{ ...item, outcome: "maybe" }] })],
+    ["wrong item submittedAnswer type", () => jsonResponse({ ...VALID_BODY, answerKey: [{ ...item, submittedAnswer: 5 }] })],
+    ["non-object answerKey item", () => jsonResponse({ ...VALID_BODY, answerKey: ["a"] })],
+  ])("%s -> invalid", async (_label, makeResponse) => {
     const fetchImpl = vi.fn(async () => makeResponse());
 
     expect(await submitFinish(7, { fetchImpl: asFetch(fetchImpl) })).toEqual({
@@ -137,14 +137,14 @@ describe("submitFinish — 2xx ama geçersiz gövde sonuç ekranını çökertme
     });
   });
 
-  it("parseFinishResult: geçerli gövdeyi olduğu gibi döner, geçersizde null", () => {
+  it("parseFinishResult returns valid body as-is and null for invalid", () => {
     expect(parseFinishResult(VALID_BODY)).toBe(VALID_BODY);
     expect(parseFinishResult({ ...VALID_BODY, wrongCount: null })).toBeNull();
   });
 });
 
-describe("submitFinish — ağ hatası ve zaman aşımı", () => {
-  it("bağlantı koparsa fırlatmaz, network döner", async () => {
+describe("submitFinish — network error and timeout", () => {
+  it("returns network failure instead of throwing", async () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError("Failed to fetch");
     });
@@ -155,7 +155,7 @@ describe("submitFinish — ağ hatası ve zaman aşımı", () => {
     });
   });
 
-  it("takılan istek tam 10 sn dolunca iptal edilir; öncesinde beklemeye devam eder", async () => {
+  it("aborts a hung request at exact 10s timeout", async () => {
     const fetchImpl = hangingFetch();
     let settled = false;
 
@@ -172,7 +172,7 @@ describe("submitFinish — ağ hatası ve zaman aşımı", () => {
     expect((fetchImpl.mock.calls[0][1] as RequestInit).signal!.aborted).toBe(true);
   });
 
-  it("başlıklar geldikten sonra takılan gövde de zaman aşımına uğrar", async () => {
+  it("times out if the body hangs after headers arrive", async () => {
     const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
       const res = new Response(null, { status: 200 });
       vi.spyOn(res, "json").mockImplementation(
@@ -192,7 +192,7 @@ describe("submitFinish — ağ hatası ve zaman aşımı", () => {
     expect(await pending).toEqual({ ok: false, reason: "timeout" });
   });
 
-  it("özel timeoutMs uygulanır ve zaman aşımından sonra sayaç temizdir", async () => {
+  it("honors custom timeoutMs and cleans up timer", async () => {
     const fetchImpl = hangingFetch();
 
     const pending = submitFinish(7, { fetchImpl: asFetch(fetchImpl), timeoutMs: 250 });
@@ -203,23 +203,22 @@ describe("submitFinish — ağ hatası ve zaman aşımı", () => {
   });
 });
 
-describe("cevap isteği ve finish isteği AYNI hata yolunu kullanır", () => {
-  it("varsayılan zaman aşımı aynı sabit: 10 sn", () => {
+describe("submitAnswer and submitFinish share the same error path", () => {
+  it("use the same 10s default timeout constant", () => {
     expect(SUBMIT_TIMEOUT_MS).toBe(REQUEST_TIMEOUT_MS);
     expect(REQUEST_TIMEOUT_MS).toBe(10_000);
   });
 
-  /** Her durumda iki istek de birebir aynı başarısızlığı üretmeli. */
   const CASES: [string, () => Promise<Response>, object][] = [
     ["HTTP 500", async () => jsonResponse({}, 500), { ok: false, reason: "http", status: 500 }],
     ["HTTP 401", async () => jsonResponse({}, 401), { ok: false, reason: "http", status: 401 }],
     ["HTTP 404", async () => jsonResponse({}, 404), { ok: false, reason: "http", status: 404 }],
-    ["ağ hatası", async () => Promise.reject(new TypeError("Failed to fetch")), { ok: false, reason: "network" }],
-    ["JSON olmayan 2xx", async () => new Response("<html/>", { status: 200 }), { ok: false, reason: "invalid" }],
-    ["boş nesne 2xx", async () => jsonResponse({}), { ok: false, reason: "invalid" }],
+    ["network error", async () => Promise.reject(new TypeError("Failed to fetch")), { ok: false, reason: "network" }],
+    ["non-JSON 2xx", async () => new Response("<html/>", { status: 200 }), { ok: false, reason: "invalid" }],
+    ["empty object 2xx", async () => jsonResponse({}), { ok: false, reason: "invalid" }],
   ];
 
-  it.each(CASES)("%s: iki istek de aynı sonucu verir", async (_label, respond, expected) => {
+  it.each(CASES)("%s: both produce the same failure result", async (_label, respond, expected) => {
     const answer = await submitAnswer(
       { sessionId: 1, questionId: 2, answer: "x" },
       { fetchImpl: asFetch(vi.fn(respond)) },
@@ -230,7 +229,7 @@ describe("cevap isteği ve finish isteği AYNI hata yolunu kullanır", () => {
     expect(finish).toEqual(expected);
   });
 
-  it("zaman aşımı: iki istek de aynı sonucu ve aynı anda verir", async () => {
+  it("timeout: both produce the same failure at the same instant", async () => {
     const answerFetch = hangingFetch();
     const finishFetch = hangingFetch();
 

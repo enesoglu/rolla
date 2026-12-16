@@ -3,23 +3,21 @@ import { describe, expect, it } from "vitest";
 import { ANSWER_MAX_LENGTH, isAnswerTooLong } from "./answer-length";
 
 describe("answer length limit", () => {
-  it("100 karakter kabul, 101 reddiştir", () => {
+  it("accepts 100 characters and rejects 101", () => {
     expect(isAnswerTooLong("x".repeat(100))).toBe(false);
     expect(isAnswerTooLong("x".repeat(101))).toBe(true);
   });
 
-  it("100 KARAKTER sayılır, 100 UTF-16 birimi değil: 100 emoji kısa kalır", () => {
-    // 100 emoji, `.length` için 200'dür; Postgres'in karakter sayacıyla aynı
-    // ölçü kullanılmazsa kutu, sunucunun kabul ettiği bir cevabı bloklardı.
+  it("counts Unicode code points, not UTF-16 units: 100 emoji are allowed", () => {
     expect(isAnswerTooLong("🧿".repeat(100))).toBe(false);
     expect(isAnswerTooLong("🧿".repeat(101))).toBe(true);
   });
 
-  it("sabit duruyor: kutu ve sunucu bu sayı üzerinden anlaşıyor", () => {
+  it("keeps ANSWER_MAX_LENGTH at 100", () => {
     expect(ANSWER_MAX_LENGTH).toBe(100);
   });
 
-  it("boş cevap kısa sayılır (pas da buradan geçer)", () => {
+  it("allows an empty answer (passes go through here too)", () => {
     expect(isAnswerTooLong("")).toBe(false);
   });
 });

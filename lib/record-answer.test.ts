@@ -1,5 +1,5 @@
-// DB'ye dokunuyor: hedef yerel değilse ya da NODE_ENV=production ise çalışmayı
-// reddeder. DB'ye dokunan ilk import'tan ÖNCE gelmek zorunda (bkz. tests/db-test-guard.test.ts).
+// Touches the DB: refuses to run unless the target is local and NODE_ENV !== "production".
+// Must precede the first import that touches the DB (see tests/db-test-guard.test.ts).
 import "../tests/support/require-local-database";
 import { and, eq, sql } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -18,9 +18,10 @@ import {
   warmPool,
   WRONG,
 } from "../tests/support/db-fixtures";
+import { GAME_DURATION_MS } from "./countdown";
 import { db } from "./db";
 import { finishGame } from "./finish-game";
-import { recordAnswer } from "./record-answer";
+import { recordAnswer, SERVER_GAME_GRACE_MS } from "./record-answer";
 
 beforeAll(warmPool);
 afterEach(cleanupFixtures);
@@ -55,11 +56,8 @@ async function storedRow(f: Fixture) {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Satırın answered_at'ini, VERİTABANI saatiyle `seconds` saniye öncesine çeker.
- * answered_at artık veritabanı saatiyle yazıldığı için testler "kısa bir süre
- * bekleyip" aradaki farka güvenemez: yerel Docker VM'inin saati zaman zaman
- * geri sarıyor (birkaç yüz ms - ~1 sn), iki işlem arasındaki fark 0'a sabitlenip
- * testi aralıklı kırıyordu. Referansı açıkça kurmak belirleyici olur.
+ * Backdates the row's `answered_at` by `seconds` on the DATABASE clock so tests
+ * do not rely on wall-clock sleeps (local Docker VM clocks can step backward).
  */
 async function backdateAnsweredAt(f: Fixture, seconds: number) {
   await db
@@ -68,8 +66,8 @@ async function backdateAnsweredAt(f: Fixture, seconds: number) {
     .where(and(eq(gameAnswers.sessionId, f.sessionId), eq(gameAnswers.questionId, f.questionId)));
 }
 
-describe("recordAnswer — aynı cevabı iki kez göndermek sayaçları bir artırır", () => {
-  it("yanlış cevap, arka arkaya: wrong ve rejected_answers birer artar", async () => {
+describe("recordAnswer — submitting the same answer twice increments counters once", () => {
+  it("wrong answer sequentially: increments wrong and rejected_answers once", async () => {
     const f = await createFixture();
 
     const first = await submit(f, WRONG);
@@ -86,7 +84,7 @@ describe("recordAnswer — aynı cevabı iki kez göndermek sayaçları bir art�
     });
   });
 
-  it("yanlış cevap, aynı anda (yarış): wrong ve rejected_answers yine birer artar", async () => {
+  it("wrong answer concurrently: increments wrong and rejected_answers once", async () => {
     const f = await createFixture();
 
     const results = await times(8, () => submit(f, WRONG));
@@ -101,7 +99,7 @@ describe("recordAnswer — aynı cevabı iki kez göndermek sayaçları bir art�
     });
   });
 
-  it("doğru cevap, arka arkaya ve aynı anda: correct bir artar", async () => {
+  it("correct answer sequentially and concurrently: increments correct once", async () => {
     const sequential = await createFixture();
     await submit(sequential, RIGHT);
     await submit(sequential, RIGHT);
@@ -113,7 +111,7 @@ describe("recordAnswer — aynı cevabı iki kez göndermek sayaçları bir art�
     expect(await counters(concurrent.questionId)).toMatchObject({ correct: 1, shown: 1 });
   });
 
-  it("pas, arka arkaya ve aynı anda: passed bir artar", async () => {
+  it("pass sequentially and concurrently: increments passed once", async () => {
     const sequential = await createFixture();
     await pass(sequential);
     await pass(sequential);
@@ -125,7 +123,7 @@ describe("recordAnswer — aynı cevabı iki kez göndermek sayaçları bir art�
     expect(await counters(concurrent.questionId)).toMatchObject({ passed: 1, shown: 1 });
   });
 
-  it("aynı soru farklı oturumlarda gerçekten ayrı olaylardır: her biri sayılır", async () => {
+  it("same question in different sessions counts once per session", async () => {
     const first = await createFixture();
     const secondSessionId = await createSession(first.userId, [
       { questionId: first.questionId, letter: "z" },
@@ -143,8 +141,8 @@ describe("recordAnswer — aynı cevabı iki kez göndermek sayaçları bir art�
   });
 });
 
-describe("recordAnswer — geçerli akışlar bozulmuyor", () => {
-  it("pas geçip sonra doğru cevaplamak: passed 1, correct 1, shown 1", async () => {
+describe("recordAnswer — valid flows", () => {
+  it("pass then correct answer: passed 1, correct 1, shown 1", async () => {
     const f = await createFixture();
 
     await pass(f);
@@ -160,7 +158,7 @@ describe("recordAnswer — geçerli akışlar bozulmuyor", () => {
     expect((await storedRow(f)).outcome).toBe("correct");
   });
 
-  it("aynı harfi ikinci turda yeniden pas geçmek passed'ı ikinci kez saymaz ama satırı günceller", async () => {
+  it("re-passing on a second lap updates answeredAt without recounting passed", async () => {
     const f = await createFixture();
 
     await pass(f);
@@ -171,13 +169,11 @@ describe("recordAnswer — geçerli akışlar bozulmuyor", () => {
 
     expect(again).toEqual({ status: "ok", outcome: "passed" });
     expect(row.outcome).toBe("passed");
-    // answered_at, sonradan gelen cevabın elapsed_ms ölçümünün referansı:
-    // yeniden pas onu ileri taşımaya devam ediyor.
     expect(row.answeredAt!.getTime()).toBeGreaterThan(firstPassAt.getTime());
     expect(await counters(f.questionId)).toMatchObject({ passed: 1, shown: 1 });
   });
 
-  it("terminal cevaptan sonra gelen her şey yok sayılır", async () => {
+  it("anything sent after a terminal answer is ignored", async () => {
     const f = await createFixture();
 
     await submit(f, RIGHT);
@@ -197,8 +193,8 @@ describe("recordAnswer — geçerli akışlar bozulmuyor", () => {
   });
 });
 
-describe("recordAnswer — shown yalnızca sorunun İLK sonuçlandığı anda artar", () => {
-  it("doğrudan cevap: shown 1", async () => {
+describe("recordAnswer — shown increments only on the FIRST resolution in a session", () => {
+  it("direct correct answer: shown 1", async () => {
     const f = await createFixture();
 
     await submit(f, RIGHT);
@@ -206,7 +202,7 @@ describe("recordAnswer — shown yalnızca sorunun İLK sonuçlandığı anda ar
     expect(await counters(f.questionId)).toMatchObject({ shown: 1, correct: 1 });
   });
 
-  it("doğrudan yanlış cevap: shown 1", async () => {
+  it("direct wrong answer: shown 1", async () => {
     const f = await createFixture();
 
     await submit(f, WRONG);
@@ -214,7 +210,7 @@ describe("recordAnswer — shown yalnızca sorunun İLK sonuçlandığı anda ar
     expect(await counters(f.questionId)).toMatchObject({ shown: 1, wrong: 1 });
   });
 
-  it("pas: shown 1; aynı soru sonradan cevaplanınca shown TEKRAR artmaz", async () => {
+  it("pass: shown 1; answering later does not increment shown again", async () => {
     const f = await createFixture();
 
     await pass(f);
@@ -224,7 +220,7 @@ describe("recordAnswer — shown yalnızca sorunun İLK sonuçlandığı anda ar
     expect(await counters(f.questionId)).toMatchObject({ shown: 1, passed: 1, wrong: 1 });
   });
 
-  it("pas → pas → doğru: shown yine 1", async () => {
+  it("pass -> pass -> correct: shown stays 1", async () => {
     const f = await createFixture();
 
     await pass(f);
@@ -234,13 +230,13 @@ describe("recordAnswer — shown yalnızca sorunun İLK sonuçlandığı anda ar
     expect(await counters(f.questionId)).toMatchObject({ shown: 1, passed: 1, correct: 1 });
   });
 
-  it("dokunulmamış soru (hiç sonuçlanmadı) shown artırmaz", async () => {
+  it("untouched question does not increment shown", async () => {
     const f = await createFixture();
 
     expect(await statsFor(f.questionId)).toMatchObject({ shown: 0, hasRow: false });
   });
 
-  it("aynı soru iki ayrı oturumda ilk kez sonuçlanırsa her oturum bir kez sayılır", async () => {
+  it("same question in two sessions increments shown once per session", async () => {
     const first = await createFixture();
     const secondSessionId = await createSession(first.userId, [
       { questionId: first.questionId, letter: "z" },
@@ -255,8 +251,8 @@ describe("recordAnswer — shown yalnızca sorunun İLK sonuçlandığı anda ar
   });
 });
 
-describe("recordAnswer — aynı anda gelen FARKLI istekler tutarlı kalır", () => {
-  it("doğru ve yanlış yarışırsa tek bir sonuç kazanır, sayaçlar ve yanıtlar ona uyar", async () => {
+describe("recordAnswer — concurrent DIFFERENT requests stay consistent", () => {
+  it("concurrent right and wrong race picks one winner and aligns counters and responses", async () => {
     const f = await createFixture();
 
     const results = await Promise.all([
@@ -267,7 +263,7 @@ describe("recordAnswer — aynı anda gelen FARKLI istekler tutarlı kalır", ()
     const stored = (await storedRow(f)).outcome;
     expect(["correct", "wrong"]).toContain(stored);
 
-    // Kaybeden istek kendi hesapladığını değil, gerçekten saklananı bildirir.
+    // Losing requests report the actually stored outcome.
     expect(results.every((r) => r.status === "ok" && r.outcome === stored)).toBe(true);
     expect(await counters(f.questionId)).toEqual({
       shown: 1,
@@ -278,25 +274,22 @@ describe("recordAnswer — aynı anda gelen FARKLI istekler tutarlı kalır", ()
     });
   });
 
-  it("pas ile doğru cevap yarışırsa doğru cevap terminal kalır, pas onu geri almaz", async () => {
+  it("concurrent pass and right answer race keeps right answer terminal", async () => {
     const f = await createFixture();
 
     await Promise.all([...Array.from({ length: 3 }, () => pass(f)), submit(f, RIGHT)]);
 
-    // Doğru cevap her durumda kazanır (pas terminal olamaz); geç kalan bir pas
-    // eski durumu okuyup üstüne "passed" yazmamalı.
     expect((await storedRow(f)).outcome).toBe("correct");
     const c = await counters(f.questionId);
     expect(c.correct).toBe(1);
     expect(c.wrong).toBe(0);
     expect(c.passed).toBeLessThanOrEqual(1);
-    // Pas mı doğru mu önce kazanırsa kazansın, soru İLK kez tam bir kez sonuçlanır.
     expect(c.shown).toBe(1);
   });
 });
 
-describe("recordAnswer — sahiplik ve bulunamayan satır", () => {
-  it("başkasının oturumuna cevap yazılamaz, hiçbir sayaç artmaz", async () => {
+describe("recordAnswer — ownership and missing row", () => {
+  it("forbids writing to another player's session without touching counters", async () => {
     const owner = await createFixture();
     const intruderId = await createUser();
 
@@ -319,7 +312,7 @@ describe("recordAnswer — sahiplik ve bulunamayan satır", () => {
     expect((await storedRow(owner)).outcome).toBe("unanswered");
   });
 
-  it("oturumda olmayan soru için not_found döner", async () => {
+  it("returns not_found for a question not in the session", async () => {
     const f = await createFixture();
     const otherQuestionId = await createQuestion("y");
 
@@ -335,16 +328,8 @@ describe("recordAnswer — sahiplik ve bulunamayan satır", () => {
 });
 
 /**
- * Süre TEK saatten gelir: answered_at ve elapsed_ms tamamen veritabanı saatiyle
- * yazılır/hesaplanır. Eskiden answered_at uygulamanın `new Date()`iyle yazılıyor,
- * elapsed_ms `Date.now()` − (DB'nin now()'ıyla yazılmış started_at) idi: iki saat
- * aynı çıkarmada buluşuyordu. Üretimde ikisi aynı makinede olduğu için zararsızdı,
- * DB ayrı bir hosta taşınırsa (ya da yerel Docker'ın ~1 sn kayan saatinde)
- * `avg_answer_ms` sessizce çöp üretirdi.
- *
- * Sapmayı taklit etmek için uygulamanın `Date`ini ±1 saat kaydırırız (yalnızca
- * Date: zamanlayıcılar gerçek kalır, DB sürücüsü etkilenmez). Tek saat
- * kullanılıyorsa sonuç bundan HİÇ etkilenmemeli.
+ * Elapsed time uses a SINGLE clock (the database): `answered_at` and
+ * `elapsed_ms` are computed on the DB server, unaffected by app clock skew.
  */
 async function avgAnswerMs(questionId: number): Promise<number | null> {
   const [row] = await db
@@ -354,16 +339,16 @@ async function avgAnswerMs(questionId: number): Promise<number | null> {
   return row?.avg ?? null;
 }
 
-describe("recordAnswer — geçen süre tek saatten (veritabanı) gelir", () => {
+describe("recordAnswer — elapsed time uses a single clock (database)", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
   it.each([
-    ["1 saat GERİDE", -HOUR_MS],
-    ["1 saat İLERİDE", HOUR_MS],
-    ["sapma yok", 0],
-  ])("uygulama saati %s olsa da elapsed_ms negatif değil ve küçük", async (_label, offset) => {
+    ["1h BEHIND", -HOUR_MS],
+    ["1h AHEAD", HOUR_MS],
+    ["no skew", 0],
+  ])("elapsed_ms is non-negative and small even when app clock is %s", async (_label, offset) => {
     const f = await createFixture();
     skewAppClock(offset);
 
@@ -372,14 +357,13 @@ describe("recordAnswer — geçen süre tek saatten (veritabanı) gelir", () => 
     const row = await storedRow(f);
     expect(row.elapsedMs).not.toBeNull();
     expect(row.elapsedMs!).toBeGreaterThanOrEqual(0);
-    // Oturum az önce açıldı: gerçek süre saniyeler, ±1 saat değil.
     expect(row.elapsedMs!).toBeLessThan(60_000);
   });
 
   it.each([
-    ["1 saat GERİDE", -HOUR_MS],
-    ["1 saat İLERİDE", HOUR_MS],
-  ])("uygulama saati %s olsa da answered_at veritabanı saatidir", async (_label, offset) => {
+    ["1h BEHIND", -HOUR_MS],
+    ["1h AHEAD", HOUR_MS],
+  ])("answered_at uses the DB clock even when app clock is %s", async (_label, offset) => {
     const f = await createFixture();
     skewAppClock(offset);
 
@@ -391,12 +375,13 @@ describe("recordAnswer — geçen süre tek saatten (veritabanı) gelir", () => 
     expect(drift).toBeLessThan(30_000);
   });
 
-  it("pas → cevap: ilk dokunuş oturum başlangıcından, ikincisi pastan itibaren ölçülür; uygulama saatinden bağımsız", async () => {
+  it("pass -> answer: first touch is measured from session start, second from pass, independent of app clock", async () => {
     const f = await createFixture();
-    // Oturum 10 dakika önce başlamış (DB saatiyle): iki referansı ayırt edilebilir kılar.
+    // Session started 1 minute ago (DB clock) so the two references are clearly distinct
+    // while still within the round duration.
     await db
       .update(gameSessions)
-      .set({ startedAt: sql`now() - interval '10 minutes'` })
+      .set({ startedAt: sql`now() - interval '1 minute'` })
       .where(eq(gameSessions.id, f.sessionId));
 
     skewAppClock(-HOUR_MS);
@@ -404,22 +389,22 @@ describe("recordAnswer — geçen süre tek saatten (veritabanı) gelir", () => 
     vi.useRealTimers();
     const passElapsed = (await storedRow(f)).elapsedMs!;
 
-    // Pas DB saatiyle 5 sn önce olmuş sayılır (bkz. backdateAnsweredAt).
+    // Pass is backdated 5 seconds on the DB clock (see backdateAnsweredAt).
     await backdateAnsweredAt(f, 5);
     skewAppClock(HOUR_MS);
     await submit(f, RIGHT);
     const answerElapsed = (await storedRow(f)).elapsedMs!;
 
-    // İlk dokunuş: referans oturum başlangıcı (~10 dk = 600 sn).
-    expect(passElapsed).toBeGreaterThan(590_000);
-    expect(passElapsed).toBeLessThan(630_000);
-    // İkincisi: referans PASIN answered_at'i (~5 sn), oturum başlangıcı (~10 dk)
-    // DEĞİL; ve iki çağrı arasında uygulama saati 2 saat sıçramasına rağmen.
+    // First touch: measured from session start (~1 min = 60s).
+    expect(passElapsed).toBeGreaterThan(50_000);
+    expect(passElapsed).toBeLessThan(90_000);
+    // Second touch: measured from the pass's answered_at (~5s), not session start (~60s),
+    // even though the app clock jumped 2 hours between calls.
     expect(answerElapsed).toBeGreaterThan(3_000);
     expect(answerElapsed).toBeLessThan(30_000);
   });
 
-  it("veritabanı saati geri sararsa (referans gelecekte) süre 0'a sabitlenir, negatif olmaz", async () => {
+  it("clamps elapsed_ms to 0 if DB clock stepped back (reference in the future)", async () => {
     const f = await createFixture();
     await db
       .update(gameSessions)
@@ -431,7 +416,7 @@ describe("recordAnswer — geçen süre tek saatten (veritabanı) gelir", () => 
     expect((await storedRow(f)).elapsedMs).toBe(0);
   });
 
-  it("önceki pasın answered_at'i gelecekteyse de süre 0'a sabitlenir", async () => {
+  it("clamps elapsed_ms to 0 if prior pass answered_at is in the future", async () => {
     const f = await createFixture();
     await pass(f);
     await db
@@ -444,7 +429,7 @@ describe("recordAnswer — geçen süre tek saatten (veritabanı) gelir", () => 
     expect((await storedRow(f)).elapsedMs).toBe(0);
   });
 
-  it("avg_answer_ms DB'nin hesapladığı süreden beslenir; uygulama saati sapsa da çöp üretmez", async () => {
+  it("avg_answer_ms uses DB-computed elapsed_ms regardless of app clock skew", async () => {
     const first = await createFixture();
     skewAppClock(-HOUR_MS);
     await submit(first, WRONG);
@@ -452,10 +437,8 @@ describe("recordAnswer — geçen süre tek saatten (veritabanı) gelir", () => 
 
     const firstElapsed = (await storedRow(first)).elapsedMs!;
     expect(firstElapsed).toBeGreaterThanOrEqual(0);
-    // İlk çözülen: ortalama tam olarak o sürenin kendisi.
     expect(await avgAnswerMs(first.questionId)).toBe(firstElapsed);
 
-    // Aynı soru başka bir oturumda, bu kez saat İLERİDE: ortalama iki gerçek sürenin ortası.
     const secondSessionId = await createSession(first.userId, [
       { questionId: first.questionId, letter: "z" },
     ]);
@@ -472,7 +455,7 @@ describe("recordAnswer — geçen süre tek saatten (veritabanı) gelir", () => 
     );
   });
 
-  it("yinelenen (kaybeden) istek süreyi ve answered_at'i değiştirmez", async () => {
+  it("duplicate (losing) request does not overwrite elapsed_ms or answered_at", async () => {
     const f = await createFixture();
     await submit(f, WRONG);
     const before = await storedRow(f);
@@ -486,15 +469,14 @@ describe("recordAnswer — geçen süre tek saatten (veritabanı) gelir", () => 
   });
 });
 
-describe("recordAnswer — ortalama süre eşzamanlı cevaplarda kaybolmaz", () => {
-  it("aynı soruya eşzamanlı iki oturumdan cevap: ortalama iki örneğin ortasıdır", async () => {
+describe("recordAnswer — avg_answer_ms is not lost under concurrency", () => {
+  it("concurrent answers from two sessions average both samples", async () => {
     const first = await createFixture();
     const secondSessionId = await createSession(first.userId, [
       { questionId: first.questionId, letter: "z" },
     ]);
     const second: Fixture = { ...first, sessionId: secondSessionId };
 
-    // Oturumlar farklı sürelerde başlamış: iki örnek birbirinden açıkça ayrılır.
     await db
       .update(gameSessions)
       .set({ startedAt: sql`now() - interval '8 seconds'` })
@@ -504,8 +486,6 @@ describe("recordAnswer — ortalama süre eşzamanlı cevaplarda kaybolmaz", () 
       .set({ startedAt: sql`now() - interval '24 seconds'` })
       .where(eq(gameSessions.id, second.sessionId));
 
-    // Eşzamanlı: ikisi de aynı question_stats satırına yazar. Ortalama
-    // okuma-yazma ile JS'te hesaplanırsa ikincisi birincinin örneğini ezer.
     await Promise.all([submit(first, WRONG), submit(second, WRONG)]);
 
     const firstElapsed = (await storedRow(first)).elapsedMs!;
@@ -516,8 +496,8 @@ describe("recordAnswer — ortalama süre eşzamanlı cevaplarda kaybolmaz", () 
   });
 });
 
-describe("recordAnswer — bitmiş oturum", () => {
-  it("oyun bitince cevap da pas da alınmaz; sayaçlar ve satır değişmez", async () => {
+describe("recordAnswer — finished and expired sessions", () => {
+  it("once finished, neither answers nor passes are accepted; counters and row stay untouched", async () => {
     const f = await createFixture();
     await finishGame({ userId: f.userId, sessionId: f.sessionId });
 
@@ -533,9 +513,85 @@ describe("recordAnswer — bitmiş oturum", () => {
     });
     expect((await storedRow(f)).outcome).toBe("unanswered");
   });
+
+  it("refuses answers when startedAt is older than GAME_DURATION_MS + SERVER_GAME_GRACE_MS", async () => {
+    const f = await createFixture();
+    const expiredMs = GAME_DURATION_MS + SERVER_GAME_GRACE_MS + 1_000;
+    await db
+      .update(gameSessions)
+      .set({ startedAt: sql`now() - (${expiredMs} * interval '1 millisecond')` })
+      .where(eq(gameSessions.id, f.sessionId));
+
+    expect(await submit(f, RIGHT)).toEqual({ status: "finished" });
+    expect(await pass(f)).toEqual({ status: "finished" });
+
+    expect(await statsFor(f.questionId)).toMatchObject({
+      hasRow: false,
+      shown: 0,
+      correct: 0,
+      wrong: 0,
+      passed: 0,
+      rejectedTotal: 0,
+    });
+    expect((await storedRow(f)).outcome).toBe("unanswered");
+  });
+
+  it("accepts answers within the grace period (e.g. 5s past 300s)", async () => {
+    const f = await createFixture();
+    const withinGraceMs = GAME_DURATION_MS + 5_000;
+    await db
+      .update(gameSessions)
+      .set({ startedAt: sql`now() - (${withinGraceMs} * interval '1 millisecond')` })
+      .where(eq(gameSessions.id, f.sessionId));
+
+    expect(await submit(f, RIGHT)).toEqual({ status: "ok", outcome: "correct" });
+    expect(await counters(f.questionId)).toMatchObject({ shown: 1, correct: 1 });
+    expect((await storedRow(f)).outcome).toBe("correct");
+  });
+
+  it("inside-tx endedAt check with FOR SHARE rejects an answer when finish commits mid-flight", async () => {
+    const f = await createFixture();
+
+    let releaseFinish!: () => void;
+    const finishLocked = new Promise<void>((resolve) => {
+      releaseFinish = resolve;
+    });
+    let enterLock!: () => void;
+    const lockHeld = new Promise<void>((resolve) => {
+      enterLock = resolve;
+    });
+
+    // Hold an exclusive lock on game_sessions while setting ended_at (uncommitted).
+    // recordAnswer's initial plain SELECT sees ended_at IS NULL, then blocks on
+    // SELECT ... FOR SHARE inside its transaction until this transaction commits.
+    const finishingTx = db.transaction(async (tx) => {
+      await tx
+        .update(gameSessions)
+        .set({ endedAt: sql`now()`, durationSeconds: 1 })
+        .where(eq(gameSessions.id, f.sessionId));
+      enterLock();
+      await finishLocked;
+    });
+
+    await lockHeld;
+    const answerPromise = submit(f, RIGHT);
+    // Give recordAnswer time to pass its initial SELECT and block on FOR SHARE.
+    await sleep(50);
+    releaseFinish();
+
+    const [, answerResult] = await Promise.all([finishingTx, answerPromise]);
+
+    expect(answerResult).toEqual({ status: "finished" });
+    expect(await statsFor(f.questionId)).toMatchObject({
+      hasRow: false,
+      shown: 0,
+      correct: 0,
+    });
+    expect((await storedRow(f)).outcome).toBe("unanswered");
+  });
 });
 
-describe("recordAnswer — anında pas sinyali", () => {
+describe("recordAnswer — instant pass signal", () => {
   const instantPass = async (questionId: number) => {
     const [row] = await db
       .select({ instantPass: questionStats.instantPass })
@@ -544,7 +600,7 @@ describe("recordAnswer — anında pas sinyali", () => {
     return row?.instantPass ?? 0;
   };
 
-  it("hemen pas: instant_pass bir artar; ikinci pas tekrar saymaz", async () => {
+  it("immediate pass increments instant_pass once; second pass does not recount", async () => {
     const f = await createFixture();
 
     await pass(f);
@@ -553,9 +609,8 @@ describe("recordAnswer — anında pas sinyali", () => {
     expect(await instantPass(f.questionId)).toBe(1);
   });
 
-  it("ipucunu okuyup geç pas geçmek instant_pass saymaz", async () => {
+  it("passing after reading the clue does not count as instant_pass", async () => {
     const f = await createFixture();
-    // Oturum DB saatiyle 10 sn önce başlamış: pas "anında" değil.
     await db
       .update(gameSessions)
       .set({ startedAt: sql`now() - interval '10 seconds'` })

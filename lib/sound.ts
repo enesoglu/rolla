@@ -1,22 +1,17 @@
 /**
- * Ses geri bildirimi — dosya yok, Web Audio API ile sentezleniyor. Üç kısa
- * UI sesi için dosya/lisans/yükleme derdi gereksiz; ses tasarımı ileride
- * tema çalışmasıyla değişecek. Dışa açık yüzey bu dosyanın tamamı —
- * dosyaya geçiş gerekirse tek değişecek yer burası.
- *
- * `window` değil `globalThis` kullanılıyor: tarayıcıda ikisi aynı şeydir,
- * ama böylece testte jsdom kurmadan sahte AudioContext/localStorage
- * globalThis'e eklenebilir.
+ * Audio feedback synthesized via the Web Audio API (no external audio files).
+ * Uses `globalThis` instead of `window` so tests can stub `AudioContext` and
+ * `localStorage` without jsdom.
  */
 
 type ToneSpec = {
   frequency: number;
-  duration: number; // saniye
+  duration: number; // seconds
   type: OscillatorType;
   peakGain: number;
 };
 
-// İki yükselen nota, art arda.
+// Two ascending notes in sequence.
 const CORRECT_TONES: ToneSpec[] = [
   { frequency: 660, duration: 0.08, type: "sine", peakGain: 0.22 },
   { frequency: 880, duration: 0.08, type: "sine", peakGain: 0.22 },
@@ -24,14 +19,13 @@ const CORRECT_TONES: ToneSpec[] = [
 const WRONG_TONES: ToneSpec[] = [
   { frequency: 160, duration: 0.18, type: "square", peakGain: 0.25 },
 ];
-// Diğerlerinden daha kısık — nötr bir bildirim, ceza ya da ödül değil.
+// Softer than the others — neutral cue, neither reward nor penalty.
 const PASS_TONES: ToneSpec[] = [
   { frequency: 440, duration: 0.06, type: "sine", peakGain: 0.12 },
 ];
 
 const ATTACK_SECONDS = 0.005;
-// exponentialRampToValueAtTime tam 0'a gidemez (RangeError); pratikte
-// duyulmayan bir taban değere sönümlenir.
+// exponentialRampToValueAtTime cannot ramp to exact 0 (RangeError); decay to a silent floor.
 const RELEASE_FLOOR = 0.0001;
 
 type GlobalWithAudio = typeof globalThis & {
@@ -39,7 +33,7 @@ type GlobalWithAudio = typeof globalThis & {
   webkitAudioContext?: new () => AudioContext;
 };
 
-// undefined = henüz denenmedi, null = denendi ve kalıcı olarak başarısız.
+// undefined = not attempted yet, null = attempted and permanently unavailable.
 let sharedContext: AudioContext | null | undefined;
 
 function getAudioContextCtor(): (new () => AudioContext) | undefined {
@@ -75,12 +69,8 @@ function scheduleTone(ctx: AudioContext, spec: ToneSpec, startTime: number): voi
 }
 
 /**
- * Oyunun gerçek, senkron kullanıcı jestlerinin (harf tıklaması, cevap
- * kutusunda tuşa basma) İÇİNDE, herhangi bir await'ten önce çağrılmalı.
- * Safari/iOS, resume()'un jest event handler'ının senkron çağrı yığınında
- * olmasını istiyor — sunucu yanıtı geldikten sonra (bir await'in ardından)
- * çağrılırsa reddediyor. Idempotent: context zaten kurulu ve çalışıyorsa
- * no-op'tur, her jestte çağırmak zararsız.
+ * Must be called synchronously inside a user gesture handler (before any await)
+ * so Safari/iOS permits `AudioContext.resume()`. Safe and idempotent.
  */
 export function primeAudioContext(): void {
   try {
@@ -90,20 +80,16 @@ export function primeAudioContext(): void {
       void ctx.resume();
     }
   } catch {
-    // Ses asla oyunu bozmasın — hiç açılamıyorsa sessiz kalır.
+    // Audio must never break gameplay — stay silent if unavailable.
   }
 }
 
 function playTones(specs: ToneSpec[]): void {
   if (isMuted()) return;
-  // Ses asla oyunu bozmasın: AudioContext hiç açılamıyorsa veya planlama
-  // sırasında bir tarayıcı tuhaflığı hata fırlatırsa sessizce yutulur.
   try {
     const ctx = getContext();
     if (!ctx) return;
-    // Normalde primeAudioContext() burada zaten resume etmiş olur; bu
-    // sadece prime hiç çağrılmadıysa (örn. ileride yeni bir çağrı yolu
-    // eklenirse) diye bir güvenlik ağı.
+    // Safety net if primeAudioContext was not called yet.
     if (ctx.state === "suspended") {
       void ctx.resume();
     }
@@ -113,7 +99,7 @@ function playTones(specs: ToneSpec[]): void {
       cursor += spec.duration;
     }
   } catch {
-    // yut
+    // Ignore audio errors.
   }
 }
 
@@ -151,6 +137,6 @@ export function setMuted(muted: boolean): void {
   try {
     getStorage()?.setItem(MUTE_STORAGE_KEY, muted ? "1" : "0");
   } catch {
-    // localStorage kullanılamıyor olabilir (gizli sekme, devre dışı) — yut.
+    // localStorage may be unavailable (private browsing / disabled) — ignore.
   }
 }

@@ -34,12 +34,12 @@ import {
 beforeAll(warmPool);
 afterEach(cleanupFixtures);
 
-/** Yayındaki bir soru: kuyruk yalnız yayındaki soruları görür. */
+/** Active question: the review queue only inspects active questions. */
 async function activeQuestion(letter = "z") {
   return createQuestion(letter, { status: "active" });
 }
 
-/** Bitmiş oyun: ended_at dolmuş oturum. */
+/** Finished game: session with ended_at set. */
 async function finishedSession(userId: string, questionId: number, letter = "z") {
   const sessionId = await createSession(userId, [{ questionId, letter }]);
   await db.update(gameSessions).set({ endedAt: new Date() }).where(eq(gameSessions.id, sessionId));
@@ -48,7 +48,7 @@ async function finishedSession(userId: string, questionId: number, letter = "z")
 
 type ReviewOverrides = { revertedAt?: Date; createdAt?: Date; revoked?: boolean };
 
-/** recordReview'nün bırakacağı satırın aynısı, elle: kontrollü fikstür. */
+/** Direct review fixture matching what recordReview inserts. */
 async function createReview(
   questionId: number,
   userId: string,
@@ -83,8 +83,8 @@ async function statusOf(questionId: number) {
   return row.status;
 }
 
-describe("pickReviewQuestion — kapı: kendi bitmiş oyunun, yayında, hükmetmediğin", () => {
-  it("üyenin bitmiş oyunundaki yayında soruyu, kanonik cevabıyla verir", async () => {
+describe("pickReviewQuestion — gate: own finished game, active, not yet judged", () => {
+  it("returns an active question from the member's finished game with its canonical answer", async () => {
     const userId = await createUser();
     const questionId = await activeQuestion("z");
     await finishedSession(userId, questionId);
@@ -97,13 +97,13 @@ describe("pickReviewQuestion — kapı: kendi bitmiş oyunun, yayında, hükmetm
     });
   });
 
-  it("bakacak soru kalmadıysa null döner", async () => {
+  it("returns null when no reviewable questions remain", async () => {
     const userId = await createUser();
 
     await expect(pickReviewQuestion(userId)).resolves.toBeNull();
   });
 
-  it("hükmettiği soruyu bir daha getirmez; geri alınmış hüküm de hükümdür", async () => {
+  it("skips questions already judged (even if the review was reverted)", async () => {
     const userId = await createUser();
     const questionId = await activeQuestion("z");
     await finishedSession(userId, questionId);
@@ -119,10 +119,10 @@ describe("pickReviewQuestion — kapı: kendi bitmiş oyunun, yayında, hükmetm
     await expect(pickReviewQuestion(otherUser)).resolves.toBeNull();
   });
 
-  it("bitmemiş oyun, başkasının bitmiş oyunu ve yayında olmayan soru girmez", async () => {
+  it("excludes unfinished games, other users' games, and inactive questions", async () => {
     const member = await createUser();
     const unfinished = await activeQuestion("z");
-    await createSession(member, [{ questionId: unfinished, letter: "z" }]); // ended_at yok
+    await createSession(member, [{ questionId: unfinished, letter: "z" }]);
 
     const stranger = await createUser();
     const strangersQuestion = await activeQuestion("y");
@@ -134,7 +134,7 @@ describe("pickReviewQuestion — kapı: kendi bitmiş oyunun, yayında, hükmetm
     await expect(pickReviewQuestion(member)).resolves.toBeNull();
   });
 
-  it("canlı hükmü en az olan soru önce gelir", async () => {
+  it("orders by fewest live verdicts first", async () => {
     const member = await createUser();
     const fresh = await activeQuestion("z");
     const onceJudged = await activeQuestion("s");
@@ -142,7 +142,6 @@ describe("pickReviewQuestion — kapı: kendi bitmiş oyunun, yayında, hükmetm
     for (const questionId of [fresh, onceJudged, twiceJudged]) {
       await finishedSession(member, questionId);
     }
-    // onceJudged: 1 canlı hüküm; twiceJudged: 2 canlı hüküm; fresh: 0.
     const voter = await createUser();
     await createReview(onceJudged, voter, "broken");
     await createReview(twiceJudged, voter, "broken");
@@ -150,15 +149,12 @@ describe("pickReviewQuestion — kapı: kendi bitmiş oyunun, yayında, hükmetm
 
     await expect(pickReviewQuestion(member)).resolves.toMatchObject({ questionId: fresh });
 
-    // fresh'e hükmedince sıra canlı sayısı 1 olan onceJudged'e gelir (2'ye değil).
     await recordReview({ userId: member, questionId: fresh, verdict: "sound" });
     await expect(pickReviewQuestion(member)).resolves.toMatchObject({ questionId: onceJudged });
   });
 
-  it("canlı hüküm eşitse karar Türkçe alfabe sırası verir, id sırası değil", async () => {
+  it("breaks live verdict ties by Turkish alphabet order rather than id", async () => {
     const member = await createUser();
-    // İkisi de 1 canlı hüküm. "s" harflisi BÜYÜK id'li: id sırası "z"yi
-    // seçerdi — alfabe kuralı olmasaydı test kırmızıya dönerdi.
     const smallerId = await activeQuestion("z");
     const largerId = await activeQuestion("s");
     expect(largerId).toBeGreaterThan(smallerId);
@@ -171,11 +167,9 @@ describe("pickReviewQuestion — kapı: kendi bitmiş oyunun, yayında, hükmetm
     await expect(pickReviewQuestion(member)).resolves.toMatchObject({ questionId: largerId });
   });
 
-  it("kanonik cevabı id sırasından değil kanonik işaretinden seçer", async () => {
+  it("picks the canonical answer by isCanonical rather than id order", async () => {
     const member = await createUser();
     const questionId = await activeQuestion("z");
-    // createQuestion tek kanonik cevap ekler; sınamak için cevaplar yeniden
-    // kurulur: KANONİK OLMAYAN küçük id'li dursun — id sırası onu seçerdi.
     await db.delete(acceptedAnswers).where(eq(acceptedAnswers.questionId, questionId));
     await db.insert(acceptedAnswers).values({
       questionId,
@@ -194,17 +188,15 @@ describe("pickReviewQuestion — kapı: kendi bitmiş oyunun, yayında, hükmetm
     await expect(pickReviewQuestion(member)).resolves.toMatchObject({ answer: "asıl cevap" });
   });
 
-  it("canlı sayımdan geri alınmış hüküm ve katkısı geri alınmış üye düşer", async () => {
+  it("excludes reverted reviews and revoked members from live verdict counts", async () => {
     const member = await createUser();
     const lessLive = await activeQuestion("z");
     const moreLive = await activeQuestion("y");
     for (const questionId of [lessLive, moreLive]) await finishedSession(member, questionId);
 
-    // lessLive: bir canlı + bir geri alınmış + bir geri alınmış üyeden = 1 canlı.
     await createReview(lessLive, await createUser(), "broken");
     await createReview(lessLive, await createUser(), "broken", { revertedAt: new Date() });
     await createReview(lessLive, await createUser(), "broken", { revoked: true });
-    // moreLive: iki canlı.
     await createReview(moreLive, await createUser(), "broken");
     await createReview(moreLive, await createUser(), "broken");
 
@@ -212,14 +204,13 @@ describe("pickReviewQuestion — kapı: kendi bitmiş oyunun, yayında, hükmetm
   });
 });
 
-describe("countJudgedToday — 'Bugün N soruya baktın'", () => {
-  it("üyenin bugünkü hükümlerini sayar; başkasını ve eskileri saymaz", async () => {
+describe("countJudgedToday", () => {
+  it("counts today's verdicts for the member only, excluding older days and other users", async () => {
     const member = await createUser();
     const questionId = await activeQuestion("z");
     await finishedSession(member, questionId);
     await createReview(questionId, member, "sound");
 
-    // Bir üye bir soruya bir kez hükmeder: ikinci bugünkü hüküm başka soruda.
     const second = await activeQuestion("y");
     await finishedSession(member, second, "y");
     await createReview(second, member, "unsure");
@@ -235,13 +226,13 @@ describe("countJudgedToday — 'Bugün N soruya baktın'", () => {
     await expect(countJudgedToday(stranger)).resolves.toBe(1);
   });
 
-  it("hiç hüküm vermemiş üye için sıfır döner", async () => {
+  it("returns 0 for a member with no verdicts", async () => {
     await expect(countJudgedToday(await createUser())).resolves.toBe(0);
   });
 });
 
-describe("canReviewQuestion — POST kapısı GET'in seçtiği soruyu yineler", () => {
-  it("kendi bitmiş oyunundaki yayında soru için true", async () => {
+describe("canReviewQuestion — POST gate matches GET", () => {
+  it("returns true for an active question from the member's finished game", async () => {
     const member = await createUser();
     const questionId = await activeQuestion("z");
     await finishedSession(member, questionId);
@@ -249,7 +240,7 @@ describe("canReviewQuestion — POST kapısı GET'in seçtiği soruyu yineler", 
     await expect(canReviewQuestion(member, questionId)).resolves.toBe(true);
   });
 
-  it("hiç oynamadığı soru için false", async () => {
+  it("returns false for an unplayed question", async () => {
     const member = await createUser();
     const questionId = await activeQuestion("z");
     await finishedSession(await createUser(), questionId);
@@ -257,7 +248,7 @@ describe("canReviewQuestion — POST kapısı GET'in seçtiği soruyu yineler", 
     await expect(canReviewQuestion(member, questionId)).resolves.toBe(false);
   });
 
-  it("kendi bitmemiş oturumunda oynadığı soru için false", async () => {
+  it("returns false for a question in an unfinished game", async () => {
     const member = await createUser();
     const questionId = await activeQuestion("z");
     await createSession(member, [{ questionId, letter: "z" }]);
@@ -265,7 +256,7 @@ describe("canReviewQuestion — POST kapısı GET'in seçtiği soruyu yineler", 
     await expect(canReviewQuestion(member, questionId)).resolves.toBe(false);
   });
 
-  it("başkasının bitmiş oyunundaki soru için false", async () => {
+  it("returns false for a question in someone else's finished game", async () => {
     const member = await createUser();
     const questionId = await activeQuestion("z");
     await finishedSession(await createUser(), questionId);
@@ -273,7 +264,7 @@ describe("canReviewQuestion — POST kapısı GET'in seçtiği soruyu yineler", 
     await expect(canReviewQuestion(member, questionId)).resolves.toBe(false);
   });
 
-  it("yayından çekilmiş soruya kapı kapalıdır (oynasa bile)", async () => {
+  it("returns false when the question is no longer active", async () => {
     const member = await createUser();
     const questionId = await activeQuestion("z");
     await finishedSession(member, questionId);
@@ -283,8 +274,8 @@ describe("canReviewQuestion — POST kapısı GET'in seçtiği soruyu yineler", 
   });
 });
 
-describe("recordReview — hüküm satırı", () => {
-  it("hükmü yazar", async () => {
+describe("recordReview — review rows", () => {
+  it("writes a verdict", async () => {
     const member = await createUser();
     const questionId = await activeQuestion("z");
 
@@ -294,7 +285,7 @@ describe("recordReview — hüküm satırı", () => {
     await expect(reviewsOf(questionId)).resolves.toMatchObject([{ userId: member, verdict: "broken" }]);
   });
 
-  it("aynı hüküm ikinci kez hiçbir şeyi değiştirmez", async () => {
+  it("is a no-op when submitting the same verdict twice", async () => {
     const member = await createUser();
     const questionId = await activeQuestion("z");
     await recordReview({ userId: member, questionId, verdict: "sound" });
@@ -308,11 +299,7 @@ describe("recordReview — hüküm satırı", () => {
     expect(rows[0].createdAt.getTime()).toBe(before.createdAt.getTime());
   });
 
-  it("aynı hüküm konsensüsü YENİDEN yürütmez: geri getirilen soru ikinci karantinaya girmez", async () => {
-    // Sahibi karantinadaki soruyu geri getirdi; üyeden biri hükmünü yeniden
-    // gönderdi. Hüküm değişmedi: ne satır yazılmalı ne konsensüs — eski kod
-    // güncelleme + sayım yapıp soruyu hiç değişmemiş bir hükümle TEKRAR
-    // karantinaya sokuyordu.
+  it("does not re-run consensus on identical repeat verdict after question was restored", async () => {
     const questionId = await activeQuestion("z");
     const member = await createUser();
     await createReview(questionId, member, "broken");
@@ -327,7 +314,7 @@ describe("recordReview — hüküm satırı", () => {
     await expect(reviewsOf(questionId)).resolves.toHaveLength(3);
   });
 
-  it("yayında olmayan soruya hiçbir şey yazılmaz: question_not_active", async () => {
+  it("writes nothing for an inactive question: question_not_active", async () => {
     const questionId = await activeQuestion("z");
     await db.update(questions).set({ status: "quarantined" }).where(eq(questions.id, questionId));
 
@@ -343,7 +330,7 @@ describe("recordReview — hüküm satırı", () => {
     await expect(revisionsOf(questionId)).resolves.toEqual([]);
   });
 
-  it("katkısı geri alınmış üyeye hiçbir şey yazılmaz: member_revoked", async () => {
+  it("writes nothing for a revoked member: member_revoked", async () => {
     const revokedMember = await createUser();
     await db.update(users).set({ contributionsRevokedAt: new Date() }).where(eq(users.id, revokedMember));
     const questionId = await activeQuestion("z");
@@ -359,7 +346,7 @@ describe("recordReview — hüküm satırı", () => {
     await expect(reviewsOf(questionId)).resolves.toEqual([]);
   });
 
-  it("fikir değişikliği satırı günceller, yeni satır doğurmaz", async () => {
+  it("updates the existing row on verdict change without creating a duplicate", async () => {
     const member = await createUser();
     const questionId = await activeQuestion("z");
     await recordReview({ userId: member, questionId, verdict: "broken" });
@@ -371,7 +358,7 @@ describe("recordReview — hüküm satırı", () => {
     expect(rows[0].verdict).toBe("sound");
   });
 
-  it("olmayan soru için hiçbir şey yazmaz", async () => {
+  it("returns question_gone when the question does not exist", async () => {
     const member = await createUser();
 
     await expect(
@@ -380,24 +367,17 @@ describe("recordReview — hüküm satırı", () => {
   });
 });
 
-/** Kendi yuvarlak sayılarıyla sınır testi: üretim değerlerinden bağımsız. */
+/** Round thresholds for unit-style boundary checks independent of production values. */
 const T = { minBrokenVerdicts: 3, brokenOverSound: 2 } as const;
 
-/**
- * `n` ayrı üyeden `verdict` hükmü yazar, konsensüsü her zaman T'yle denetler.
- * Üretim sayılarıyla sınanacak yer bunu KULLANMAZ: doğrudan `recordReview`
- * çağırır ve `consensus` anahtarını hiç vermez — varsayılan parametre
- * çağırıcının `undefined`'ını da T'ye çevirdiği için, "üretim sayıları"
- * iddiası bu yardımcıdan geçirilemez.
- */
 async function verdictsFrom(questionId: number, verdict: Verdict, n: number) {
   for (let i = 0; i < n; i++) {
     await recordReview({ userId: await createUser(), questionId, verdict, consensus: T });
   }
 }
 
-describe("recordReview — konsensüs", () => {
-  it("paylaşılan sayılarla: 3 canlı hatalı hüküm karantinaya alır ve tek revizyon yazar", async () => {
+describe("recordReview — consensus", () => {
+  it("with shared thresholds: 3 live broken verdicts quarantine the question with one revision", async () => {
     const questionId = await activeQuestion("z");
     const results = [] as Awaited<ReturnType<typeof recordReview>>[];
     for (let i = 0; i < REVIEW_CONSENSUS.minBrokenVerdicts; i++) {
@@ -421,7 +401,7 @@ describe("recordReview — konsensüs", () => {
     expect(revision.sourceReportIds).toEqual([]);
   });
 
-  it("eşik bir eksikken karantina yok", async () => {
+  it("does not quarantine one below threshold", async () => {
     const questionId = await activeQuestion("z");
     await verdictsFrom(questionId, "broken", T.minBrokenVerdicts - 1);
 
@@ -429,9 +409,8 @@ describe("recordReview — konsensüs", () => {
     await expect(revisionsOf(questionId)).resolves.toEqual([]);
   });
 
-  it("sağlam hükümler savunur: 3 hatalıya 2 sağlam yetmez, 4 hatalıya 2 sağlam yer", async () => {
+  it("sound verdicts defend: 3 broken vs 2 sound stays active; 4 broken vs 2 sound quarantines", async () => {
     const defended = await activeQuestion("z");
-    // Önce savunma: hatalılar doldukça üstün olmalı, yoksa erken karantina.
     await verdictsFrom(defended, "sound", 2);
     await verdictsFrom(defended, "broken", T.minBrokenVerdicts);
     await expect(statusOf(defended)).resolves.toBe("active");
@@ -442,10 +421,7 @@ describe("recordReview — konsensüs", () => {
     await expect(statusOf(outnumbered)).resolves.toBe("quarantined");
   });
 
-  it("üretim sayılarıyla: 4 hatalıya 2 sağlam yer, 3 hatalıya 2 sağlam yetmez", async () => {
-    // Enjeksiyon yok: `consensus` anahtarı HİÇ verilmez, recordReview üretim
-    // sayılarını (REVIEW_CONSENSUS) okur. (Varsayılan parametreli yardımcıdan
-    // geçirilen `undefined` da T'ye dönüştüğü için bu çağrılar doğrudan.)
+  it("with production thresholds: 4 broken vs 2 sound quarantines, 3 vs 2 does not", async () => {
     const writeVerdicts = async (questionId: number, verdict: Verdict, n: number) => {
       for (let i = 0; i < n; i++) {
         await recordReview({ userId: await createUser(), questionId, verdict });
@@ -463,7 +439,7 @@ describe("recordReview — konsensüs", () => {
     await expect(statusOf(outnumbered)).resolves.toBe("quarantined");
   });
 
-  it("unsure hiçbir tarafta sayılmaz: ne doldurur ne savunur", async () => {
+  it("unsure counts on neither side", async () => {
     const questionId = await activeQuestion("z");
     await verdictsFrom(questionId, "broken", T.minBrokenVerdicts - 1);
     await verdictsFrom(questionId, "unsure", 10);
@@ -474,23 +450,20 @@ describe("recordReview — konsensüs", () => {
     await expect(statusOf(questionId)).resolves.toBe("quarantined");
   });
 
-  it("geri alınmış hüküm canlı sayımda yoktur", async () => {
+  it("excludes reverted reviews from live consensus count", async () => {
     const questionId = await activeQuestion("z");
     await createReview(questionId, await createUser(), "broken", { revertedAt: new Date() });
     await createReview(questionId, await createUser(), "broken");
     await createReview(questionId, await createUser(), "broken");
-    // Canlıda 2 hatalı var: geri alınmış satır sayılsaydı üçüncü canlı hüküm
-    // konsensüsü dolduracaktı; sayılmadığı için ses yok.
 
     await verdictsFrom(questionId, "sound", 1);
     await expect(statusOf(questionId)).resolves.toBe("active");
 
-    // Gerçek üçüncü canlı hüküm konsensüsü doldurur — sayım gerçekten 2 idi.
     await verdictsFrom(questionId, "broken", 1);
     await expect(statusOf(questionId)).resolves.toBe("quarantined");
   });
 
-  it("katkısı geri alınmış üyenin hükmü canlı sayımda yoktur", async () => {
+  it("excludes reviews from revoked members in live consensus count", async () => {
     const questionId = await activeQuestion("z");
     await createReview(questionId, await createUser(), "broken", { revoked: true });
     await createReview(questionId, await createUser(), "broken");
@@ -505,26 +478,14 @@ describe("recordReview — konsensüs", () => {
 });
 
 /**
- * Dışarıdan tutulan bir satır kilidi — yarış sınamalarının kapısı. Bekleyen
- * çağrılar kuyrukta TOPLANIR (kapıyı bekleyenler sayılarak KANITLANIR),
- * `whileHeld` onlar beklerken dünyayı KAPININ İŞLEMİNDEN değiştirir, sonra
- * kapı tek hamlede salınır. Üst üste binme böyle DENETLENİR: Promise.all'in
- * çağrıları sıraya sokup sınamayı tesadüfen yeşiltmesi mümkün değil.
- * whileHeld kapının kendi bağlantısından çalışır: kapının tuttuğu satırı
- * başka bir bağlantıdan yazmak isterse kapının kendi kilidine takılır.
- *
- * Sayım İKİ ATIMLIDIR ve bunun sebebi vardır: aynı satırı bekleyen İKİNCİ
- * oturum, Postgres'in çoklu-bekleyici düzeneğinde kuyruğu tutan BİRİNCİ
- * bekleyenin tuple kilidini bekler; pg_blocking_pids yumuşak bariyeri
- * dolaylı çözmez. "Kapının beklediği oturum, ya kapıyı ya da kapıyı bekleyen
- * bir oturumu bekliyor" sayımı kuyruğun tamamını görür.
+ * External row-lock gate for concurrency tests. Collects waiting callers in
+ * the lock queue, mutates state inside `whileHeld` while they wait, and
+ * releases them together.
  */
 type GateTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 type HeldGate = {
-  /** Kapı kilidi tutuluyor: çağrıları şimdi sal. */
   held: Promise<void>;
-  /** Kapı kapandı, kilit bırakıldı: bekleyenler tek hamlede salındı. */
   release: Promise<void>;
 };
 
@@ -545,8 +506,6 @@ function holdRowGate(
       const gatePid = (pidResult.rows[0] as { pid: number }).pid;
       signalHeld();
 
-      // Bekleyenler kapıya (doğrudan ya da kuyruk bariyeri üzerinden) takılana
-      // dek say; toplanamazsa yüksek sesle patla — sessiz geçiş yok.
       let gathered = false;
       for (let attempt = 0; attempt < 400; attempt++) {
         const waiting = await db.execute(sql`
@@ -565,7 +524,7 @@ function holdRowGate(
         }
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
-      if (!gathered) throw new Error(`${expectedWaiters} bekleyen kilit kuyruğunda toplanamadı`);
+      if (!gathered) throw new Error(`${expectedWaiters} waiters did not gather in lock queue`);
 
       await whileHeld(tx);
     })
@@ -574,7 +533,7 @@ function holdRowGate(
   return { held, release };
 }
 
-/** Soru satırını tutan kapı: recordReview'nin İLK kilidinde bekletir. */
+/** Holds the question row: blocks recordReview on its FIRST lock. */
 function holdQuestionRow(
   questionId: number,
   expectedWaiters: number,
@@ -588,7 +547,7 @@ function holdQuestionRow(
   );
 }
 
-/** Üye satırını tutan kapı: recordReview'nin İKİNCİ kilidinde (for share) bekletir. */
+/** Holds the member row: blocks recordReview on its SECOND lock (FOR SHARE). */
 function holdMemberRow(userId: string, whileHeld: (tx: GateTx) => Promise<void>): HeldGate {
   return holdRowGate(
     (tx) => tx.select({ one: sql`1` }).from(users).where(eq(users.id, userId)).for("update"),
@@ -597,10 +556,9 @@ function holdMemberRow(userId: string, whileHeld: (tx: GateTx) => Promise<void>)
   );
 }
 
-describe("recordReview — kilit kuyruğunda bekleyen hükümler", () => {
-  it("aynı anda dolan iki hüküm tek revizyon üretir (kilit sıraya sokar)", async () => {
+describe("recordReview — verdicts queued behind row locks", () => {
+  it("two concurrent verdicts hitting threshold produce one revision", async () => {
     const questionId = await activeQuestion("z");
-    // İki canlı hatalı hüküm önceden var; salınan ikisi konsensüsü dolduracak.
     await verdictsFrom(questionId, "broken", 2);
     const first = await createUser();
     const second = await createUser();
@@ -609,12 +567,10 @@ describe("recordReview — kilit kuyruğunda bekleyen hükümler", () => {
     await gate.held;
     const a = recordReview({ userId: first, questionId, verdict: "broken", consensus: T });
     const b = recordReview({ userId: second, questionId, verdict: "broken", consensus: T });
-    await gate.release; // ikisi de kuyrukta toplandı; tek hamlede salındı
+    await gate.release;
 
     const results = await Promise.all([a, b]);
 
-    // Biri karantinaya soktu; diğeri kilit altında ÇEKİLMİŞ soruyu gördü ve
-    // hiçbir şey yazmadı (question_not_active) — tek revizyon, tek iz.
     expect(results.filter((r) => r.status === "quarantined")).toHaveLength(1);
     expect(results.filter((r) => r.status === "question_not_active")).toHaveLength(1);
     await expect(statusOf(questionId)).resolves.toBe("quarantined");
@@ -622,11 +578,11 @@ describe("recordReview — kilit kuyruğunda bekleyen hükümler", () => {
     await expect(reviewsOf(questionId)).resolves.toHaveLength(3);
   });
 
-  it("bekleyen bir hükmün yanında fikir değiştiren üye: tek karantina, tek revizyon", async () => {
+  it("verdict change racing with another verdict produces one quarantine and one revision", async () => {
     const questionId = await activeQuestion("z");
     await verdictsFrom(questionId, "broken", 2);
     const changer = await createUser();
-    await createReview(questionId, changer, "sound"); // fikrini değiştirecek üye
+    await createReview(questionId, changer, "sound");
     const voter = await createUser();
 
     const gate = holdQuestionRow(questionId, 2);
@@ -637,23 +593,16 @@ describe("recordReview — kilit kuyruğunda bekleyen hükümler", () => {
 
     const results = await Promise.all([a, b]);
 
-    // Sıra hangisi olursa olsun değişmez: TEK karantina, TEK revizyon; ikinci
-    // hüküm artık karantinadaki soruya yazılmaz. Fikir değişikliği kuyruğu
-    // bozmaz, ikinci revizyon doğurmaz.
     expect(results.filter((r) => r.status === "quarantined")).toHaveLength(1);
     expect(results.filter((r) => r.status === "question_not_active")).toHaveLength(1);
     await expect(statusOf(questionId)).resolves.toBe("quarantined");
     await expect(revisionsOf(questionId)).resolves.toHaveLength(1);
   });
 
-  it("soru kilidi ELİNDEYKEN işleyen geri alma: member_revoked, sıfır yazma", async () => {
+  it("revocation occurring while question lock is held returns member_revoked with zero writes", async () => {
     const member = await createUser();
     const questionId = await activeQuestion("z");
 
-    // Kapı ÜYE satırını tutar: recordReview soru kilidini alıp üye satırını
-    // `for share` ile okumaya kalkınca kapıda bekeler — soru kilidi onun
-    // elinde, geri alma tam o boşlukta işler. `for share` olmasaydı bu okuma
-    // kapıyı görmezdi, hüküm yazılırdı.
     const gate = holdMemberRow(member, async (tx) => {
       await tx
         .update(users)
@@ -663,7 +612,7 @@ describe("recordReview — kilit kuyruğunda bekleyen hükümler", () => {
     await gate.held;
 
     const pending = recordReview({ userId: member, questionId, verdict: "broken", consensus: T });
-    await gate.release; // geri alma taahhüt oldu; bekleyen hüküm artık okuyacak
+    await gate.release;
 
     await expect(pending).resolves.toEqual({ status: "member_revoked" });
     await expect(reviewsOf(questionId)).resolves.toEqual([]);
@@ -671,8 +620,8 @@ describe("recordReview — kilit kuyruğunda bekleyen hükümler", () => {
   });
 });
 
-describe("liveVerdictTallies — moderatör listesinin sayısı", () => {
-  it("canlı hatalı ve sağlam hükümleri sayar; unsure, geri alınmış ve iptal yok sayar", async () => {
+describe("liveVerdictTallies — counts for moderation triage", () => {
+  it("counts live broken and sound verdicts and ignores unsure, reverted, and revoked", async () => {
     const questionId = await activeQuestion("z");
     await createReview(questionId, await createUser(), "broken");
     await createReview(questionId, await createUser(), "broken");

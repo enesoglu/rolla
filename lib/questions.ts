@@ -1,9 +1,7 @@
 /**
- * Harf başına bir soru seçimi. DB sorgusu (status='active' filtresi) route'ta
- * kalır — bu fonksiyon saf: verilen listeyi harfe göre gruplar, her gruptan
- * rng ile bir tane seçer. Havuzda hiç sorusu olmayan bir harf girişte hiç
- * yoksa çıkışta da olmaz — "soru bulunamayan harfler atlanır" kuralı burada
- * kendiliğinden sağlanır.
+ * Picks one question per letter. The DB query (`status = 'active'`) stays in
+ * the route; this function is pure — it groups the given list by letter and
+ * picks one per group via `rng`. Letters with no active questions are omitted.
  */
 
 export type ActiveQuestion = {

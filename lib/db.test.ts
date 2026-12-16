@@ -1,16 +1,16 @@
-// DB'ye dokunuyor: hedef yerel değilse ya da NODE_ENV=production ise çalışmayı
-// reddeder. DB'ye dokunan ilk import'tan ÖNCE gelmek zorunda (bkz. tests/db-test-guard.test.ts).
+// Touches the DB: refuses to run unless the target is local and NODE_ENV !== "production".
+// Must precede the first import that touches the DB (see tests/db-test-guard.test.ts).
 import "../tests/support/require-local-database";
 import { describe, expect, it } from "vitest";
 
 import { createDb, db } from "./db";
 
 describe("lib/db", () => {
-  it("DATABASE_URL tanımlıyken db nesnesi döner", () => {
+  it("returns a db instance when DATABASE_URL is set", () => {
     expect(db).toBeDefined();
   });
 
-  it("DATABASE_URL eksikse anlamlı bir hata fırlatır", () => {
+  it("throws a clear error when DATABASE_URL is missing", () => {
     expect(() => createDb(undefined)).toThrow("DATABASE_URL");
   });
 });

@@ -15,6 +15,7 @@ import {
   type SubmitAnswerRequest,
   type SubmitResult,
 } from "./submit-answer";
+import type { Locale } from "./texts";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -24,10 +25,13 @@ const ALPHABET = ["a", "b", "c", "ç", "d"];
 const QUESTION_IDS: Record<string, number> = { a: 11, b: 12, c: 13 };
 
 /**
- * PlayClient'ın state'ini taklit eden küçük bir düzenek: aynı `actions`
- * sözleşmesi, ama state düz bir nesnede tutulup okunabiliyor.
+ * Small harness mimicking PlayClient's state: uses the same `actions`
+ * contract while keeping state readable in a plain object.
  */
-function harness(submit: (request: SubmitAnswerRequest) => Promise<SubmitResult>) {
+function harness(
+  submit: (request: SubmitAnswerRequest) => Promise<SubmitResult>,
+  locale?: Locale,
+) {
   const state = {
     ring: selectLetter(createRing(["a", "b", "c"]), "a") as RingState,
     selectedLetter: "a" as string | null,
@@ -68,6 +72,7 @@ function harness(submit: (request: SubmitAnswerRequest) => Promise<SubmitResult>
         selectedLetter: state.selectedLetter,
         ring: state.ring,
         alphabet: ALPHABET,
+        ...(locale ? { locale } : {}),
         questionIdForLetter: (letter) => QUESTION_IDS[letter],
       },
       actions,
@@ -79,21 +84,20 @@ function harness(submit: (request: SubmitAnswerRequest) => Promise<SubmitResult>
 
 const ok = (outcome: AnswerOutcome) => async (): Promise<SubmitResult> => ({ ok: true, outcome });
 
-/** OK olmayan her tür sonuç: harf ilerlememeli. */
+/** Non-OK results: letter must not advance. */
 const FAILURES: [string, SubmitResult][] = [
   ["HTTP 500", { ok: false, reason: "http", status: 500 }],
   ["HTTP 401", { ok: false, reason: "http", status: 401 }],
   ["HTTP 404", { ok: false, reason: "http", status: 404 }],
-  // Beklenecek süre bilinmeden gelen 429 da sıradan başarısızlıktır.
-  ["HTTP 429 (Retry-After'suz)", { ok: false, reason: "http", status: 429 }],
-  ["ağ hatası", { ok: false, reason: "network" }],
-  ["zaman aşımı", { ok: false, reason: "timeout" }],
-  ["bozuk yanıt", { ok: false, reason: "invalid" }],
+  ["HTTP 429 (without Retry-After)", { ok: false, reason: "http", status: 429 }],
+  ["network error", { ok: false, reason: "network" }],
+  ["timeout", { ok: false, reason: "timeout" }],
+  ["invalid response", { ok: false, reason: "invalid" }],
 ];
 
-describe("resolveAnswer — başarılı istek (mevcut akış korunuyor)", () => {
+describe("resolveAnswer — successful request", () => {
   it.each(["correct", "wrong", "passed"] as const)(
-    "'%s': ses çalar, harf işaretlenir, kutu temizlenir, sonraki harfe geçilir",
+    "'%s': plays sound, marks letter, clears input, advances to next letter",
     async (outcome) => {
       const { state, run } = harness(ok(outcome));
 
@@ -109,7 +113,7 @@ describe("resolveAnswer — başarılı istek (mevcut akış korunuyor)", () => 
     },
   );
 
-  it("isteğe doğru oturum, soru ve cevap gider", async () => {
+  it("sends sessionId, questionId, and answer in the request", async () => {
     const { state, run } = harness(ok("correct"));
 
     await run("kedi");
@@ -117,7 +121,7 @@ describe("resolveAnswer — başarılı istek (mevcut akış korunuyor)", () => 
     expect(state.submitted).toEqual([{ sessionId: 1, questionId: 11, answer: "kedi" }]);
   });
 
-  it("pas, boş cevapla gider", async () => {
+  it("sends pass as empty answer", async () => {
     const { state, run } = harness(ok("passed"));
 
     await run("");
@@ -125,7 +129,7 @@ describe("resolveAnswer — başarılı istek (mevcut akış korunuyor)", () => 
     expect(state.submitted).toEqual([{ sessionId: 1, questionId: 11, answer: "" }]);
   });
 
-  it("son harf de çözülünce oyun biter ve seçili harf kalmaz", async () => {
+  it("finishes the game and clears selectedLetter when the last letter is resolved", async () => {
     const { state, run } = harness(ok("correct"));
 
     await run("x"); // a
@@ -137,17 +141,30 @@ describe("resolveAnswer — başarılı istek (mevcut akış korunuyor)", () => 
     expect(tallyRing(state.ring).correctCount).toBe(3);
   });
 
-  it("'bitir' cevap sayılmaz: istek atılmaz, oyun biter", async () => {
-    const { state, run } = harness(ok("correct"));
+  it("'bitir' ends a Turkish game without submitting; 'finish' submits normally", async () => {
+    const tr = harness(ok("correct"), "tr");
+    await tr.run("finish");
+    expect(tr.state.submitted).toHaveLength(1);
+    expect(tr.state.finished).toBe(0);
 
-    await run("Bitir");
-
-    expect(state.submitted).toEqual([]);
-    expect(state.sounds).toEqual([]);
-    expect(state.finished).toBe(1);
+    await tr.run("Bitir");
+    expect(tr.state.submitted).toHaveLength(1);
+    expect(tr.state.finished).toBe(1);
   });
 
-  it("seçili harf, oturum ya da soru yoksa hiçbir şey yapmaz", async () => {
+  it("'finish' ends an English game without submitting; 'bitir' submits normally", async () => {
+    const en = harness(ok("correct"), "en");
+    await en.run("bitir");
+    expect(en.state.submitted).toHaveLength(1);
+    expect(en.state.finished).toBe(0);
+
+    await en.run("Finish");
+    expect(en.state.submitted).toHaveLength(1);
+    expect(en.state.sounds).toEqual(["correct"]);
+    expect(en.state.finished).toBe(1);
+  });
+
+  it("does nothing if selectedLetter, sessionId, or questionId is missing", async () => {
     const { state, actions } = harness(ok("correct"));
     const baseCtx = {
       sessionId: 1,
@@ -166,8 +183,8 @@ describe("resolveAnswer — başarılı istek (mevcut akış korunuyor)", () => 
   });
 });
 
-describe("resolveAnswer — başarısız istek oyuncuyu ilerletmez", () => {
-  it.each(FAILURES)("%s: harf ilerlemez, sayaçlar artmaz, ses çalmaz", async (_label, failure) => {
+describe("resolveAnswer — failed request does not advance the player", () => {
+  it.each(FAILURES)("%s: letter stays put, counters unchanged, no sound", async (_label, failure) => {
     const { state, run } = harness(async () => failure);
     const ringBefore = state.ring;
     const tallyBefore = tallyRing(state.ring);
@@ -175,13 +192,13 @@ describe("resolveAnswer — başarısız istek oyuncuyu ilerletmez", () => {
     await run("kedi");
 
     expect(state.selectedLetter).toBe("a");
-    expect(state.ring).toBe(ringBefore); // aynı nesne: hiç setRing çağrılmadı
+    expect(state.ring).toBe(ringBefore);
     expect(tallyRing(state.ring)).toEqual(tallyBefore);
     expect(state.sounds).toEqual([]);
     expect(state.finished).toBe(0);
   });
 
-  it.each(FAILURES)("%s: yazılan cevap kutuda kalır, hata mesajı gösterilir", async (_l, failure) => {
+  it.each(FAILURES)("%s: typed answer remains in input and error message is shown", async (_l, failure) => {
     const { state, run } = harness(async () => failure);
 
     await run("kedi");
@@ -190,11 +207,11 @@ describe("resolveAnswer — başarısız istek oyuncuyu ilerletmez", () => {
     expect(state.error).toBe(ANSWER_REQUEST_FAILED_MESSAGE);
   });
 
-  it("hata mesajı kısa ve Türkçe", () => {
+  it("keeps the default error message concise and Turkish", () => {
     expect(ANSWER_REQUEST_FAILED_MESSAGE).toBe("Cevap gönderilemedi. Tekrar dene.");
   });
 
-  it("oyuncu aynı soruyu tekrar dener: başarılı olunca ilerler ve hata silinir", async () => {
+  it("retried question advances and clears error once it succeeds", async () => {
     let attempt = 0;
     const { state, run } = harness(async () => {
       attempt += 1;
@@ -210,11 +227,10 @@ describe("resolveAnswer — başarısız istek oyuncuyu ilerletmez", () => {
     expect(state.ring.a).toBe("correct");
     expect(state.error).toBeNull();
     expect(state.sounds).toEqual(["correct"]);
-    // İkisi de AYNI soruya gitti.
     expect(state.submitted.map((r) => r.questionId)).toEqual([11, 11]);
   });
 
-  it("yeni deneme, sonuç gelmeden eski hata mesajını siler", async () => {
+  it("clears previous error immediately before a retry completes", async () => {
     let attempt = 0;
     let release!: () => void;
     const { state, run } = harness(() => {
@@ -229,13 +245,13 @@ describe("resolveAnswer — başarısız istek oyuncuyu ilerletmez", () => {
     expect(state.error).toBe(ANSWER_REQUEST_FAILED_MESSAGE);
 
     const retry = run("kedi");
-    expect(state.error).toBeNull(); // istek uçarken
+    expect(state.error).toBeNull();
 
     release();
     await retry;
   });
 
-  it("pas isteği başarısız olursa harf pas görünmez", async () => {
+  it("does not mark letter as passed if pass request fails", async () => {
     const { state, run } = harness(async () => ({ ok: false, reason: "http", status: 500 }));
 
     await run("");
@@ -246,27 +262,27 @@ describe("resolveAnswer — başarısız istek oyuncuyu ilerletmez", () => {
   });
 });
 
-describe("resolveAnswer — hız limiti (429) mesajı", () => {
+describe("resolveAnswer — rate-limit (429) message", () => {
   const TOO_FAST: SubmitResult = { ok: false, reason: "http", status: 429, retryAfterSeconds: 45 };
 
-  it("mesaj ne zaman tekrar deneneceğini söyler; harf ilerlemez, cevap kutuda kalır", async () => {
+  it("shows retry wait time, keeps letter and answer unchanged", async () => {
     const { state, run } = harness(async () => TOO_FAST);
     const ringBefore = state.ring;
 
     await run("kedi");
 
     expect(state.error).toBe("Çok hızlı gittin. 45 saniye sonra tekrar dene.");
-    expect(state.ring).toBe(ringBefore); // aynı nesne: hiç setRing çağrılmadı
+    expect(state.ring).toBe(ringBefore);
     expect(state.selectedLetter).toBe("a");
     expect(state.answerText).toBe("kedi");
     expect(state.sounds).toEqual([]);
   });
 
-  it("cümleyi tek küçük işlev kurar: başka ekranlar aynı kaynaktan alır", () => {
+  it("builds the rate-limit message from a single shared helper", () => {
     expect(rateLimitedMessage(45)).toBe("Çok hızlı gittin. 45 saniye sonra tekrar dene.");
   });
 
-  it("süre gelmeden yeni deneme eski mesajı siler; sınır kalkınca ilerler", async () => {
+  it("clears rate-limit error and advances once a retry succeeds", async () => {
     let attempt = 0;
     const { state, run } = harness(async () => {
       attempt += 1;
@@ -285,17 +301,17 @@ describe("resolveAnswer — hız limiti (429) mesajı", () => {
   });
 });
 
-describe("resolveAnswer — gerçek istek katmanıyla: 500 ve zaman aşımı kilidi bırakır", () => {
+describe("resolveAnswer — with real submitAnswer: 500 and timeout release the lock", () => {
   const asFetch = (fn: unknown) => fn as typeof fetch;
 
-  /** Gerçek submitAnswer, sahte fetch. */
+  /** Real submitAnswer backed by a stubbed fetch. */
   function realHarness(fetchImpl: unknown) {
     const h = harness((request) => submitAnswer(request, { fetchImpl: asFetch(fetchImpl) }));
     const flight = createSingleFlight();
     return { ...h, flight, attempt: (answer: string) => flight.run(() => h.run(answer)) };
   }
 
-  it("500 dönen istek: harf ilerlemez, sayaçlar artmaz, ses çalmaz, KİLİT açılır", async () => {
+  it("500 response: letter stays put, counters unchanged, no sound, lock releases", async () => {
     const fetchImpl = vi.fn(async () => new Response("{}", { status: 500 }));
     const { state, flight, attempt } = realHarness(fetchImpl);
     const tallyBefore = tallyRing(state.ring);
@@ -308,12 +324,11 @@ describe("resolveAnswer — gerçek istek katmanıyla: 500 ve zaman aşımı kil
     expect(state.error).toBe(ANSWER_REQUEST_FAILED_MESSAGE);
     expect(flight.busy).toBe(false);
 
-    // Kilit açık: sonraki deneme gerçekten istek atar.
     await attempt("kedi");
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  it("zaman aşımına uğrayan istek aynı şekilde davranır; kilit süre dolunca açılır", async () => {
+  it("timeout: behaves identically and releases the lock once elapsed", async () => {
     vi.useFakeTimers();
     const fetchImpl = vi.fn(
       (_url: string, init?: RequestInit) =>
@@ -327,9 +342,9 @@ describe("resolveAnswer — gerçek istek katmanıyla: 500 ve zaman aşımı kil
     const tallyBefore = tallyRing(state.ring);
 
     const pending = attempt("kedi");
-    expect(flight.busy).toBe(true); // takılan istek kilidi tutuyor
+    expect(flight.busy).toBe(true);
 
-    // Kilitliyken ikinci deneme istek atmaz.
+    // Second attempt while locked does not call fetch.
     await attempt("kedi");
     expect(fetchImpl).toHaveBeenCalledTimes(1);
 
@@ -343,7 +358,7 @@ describe("resolveAnswer — gerçek istek katmanıyla: 500 ve zaman aşımı kil
     expect(flight.busy).toBe(false);
   });
 
-  it("ağ kopması da kilidi bırakır ve tekrar denenebilir", async () => {
+  it("network error releases the lock and allows retry", async () => {
     let calls = 0;
     const fetchImpl = vi.fn(async () => {
       calls += 1;
@@ -361,7 +376,7 @@ describe("resolveAnswer — gerçek istek katmanıyla: 500 ve zaman aşımı kil
     expect(state.sounds).toEqual(["wrong"]);
   });
 
-  it("429 + Retry-After: mesaj saniyeyi söyler, harf ilerlemez, KİLİT açılır", async () => {
+  it("429 + Retry-After: shows wait time, letter stays put, lock releases", async () => {
     const fetchImpl = vi.fn(
       async () => new Response("{}", { status: 429, headers: { "Retry-After": "45" } }),
     );
@@ -377,7 +392,7 @@ describe("resolveAnswer — gerçek istek katmanıyla: 500 ve zaman aşımı kil
     expect(flight.busy).toBe(false);
   });
 
-  it("başarılı gerçek istek akışı bozmaz", async () => {
+  it("successful real request advances normally", async () => {
     const fetchImpl = vi.fn(
       async () => new Response(JSON.stringify({ outcome: "correct" }), { status: 200 }),
     );

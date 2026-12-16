@@ -41,11 +41,8 @@ export function triageReasons(
   if (facts.topRejectedCount !== null && facts.topRejectedCount >= thresholds.hotRejectedCount) {
     reasons.push("hot_rejected_answer");
   }
-  // Telemetriye hiç girmemiş bir soru bile listelenir: üyeler "hatalı" dediyse
-  // o sinyal telemetriden güçlüdür. Ama yalnız KONSENSÜSÜN ALTINDAKİLER: canlı
-  // hükümler konsensüs kuralını çoktan doldurmuşsa (bir yönetici geri getirmiş ya da
-  // bir sağlam hüküm geri alınmış olabilir) o soru konsensüsün işidir, listenin
-  // değil — kural yazanın (isConsensusMet) kendisi karar verir.
+  // Even questions with no play telemetry appear if enough members flagged them
+  // as broken, as long as live verdicts have not yet reached consensus.
   if (
     facts.brokenVerdicts >= thresholds.brokenVerdicts &&
     !isConsensusMet(facts.brokenVerdicts, facts.soundVerdicts)

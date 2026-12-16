@@ -1,41 +1,41 @@
 /**
- * Oyunun, sonuç ekranının ve şikâyet formunun TÜM metinleri, iki dil için tek
- * tipli nesnede. `TEXTS: Record<Locale, Texts>` olduğu için İngilizce bir metin
- * eksikse derleme durur. i18n kütüphanesi yok: ekranlar `TEXTS[locale]` okur.
+ * All UI copy for the game, results screen, and report form, typed across both
+ * locales. `TEXTS: Record<Locale, Texts>` ensures the build fails if any
+ * English string is missing.
  *
- * Büyük harf yerele bağlıdır: Türkçe "i" → "İ", İngilizce "i" → "I". Her yerde
- * `upperCase(...)` kullanılır; yerelsiz `toUpperCase()` yasak
- * (bkz. tests/turkish-locale.test.ts).
+ * Uppercasing is locale-dependent: Turkish "i" -> "İ", English "i" -> "I".
+ * Always use `upperCase(...)`; bare `toUpperCase()` is forbidden
+ * (see tests/turkish-locale.test.ts).
  */
 import { ALPHABETS } from "./alphabet";
 
-/** Oyun dili; anahtarlar db/schema.ts'teki locale enum'uyla aynıdır. */
+/** Game locale; keys match the `locale` enum in db/schema.ts. */
 export type Locale = keyof typeof ALPHABETS;
 
 export const DEFAULT_LOCALE: Locale = "tr";
 
-/** `?dil=` değeri: yalnızca "en" İngilizce; başka her değer (yok, dizi, bozuk) Türkçe. */
+/** `?lang=` value: only `"en"` selects English; everything else defaults to Turkish. */
 export function parseLocale(raw: unknown): Locale {
   return raw === "en" ? "en" : DEFAULT_LOCALE;
 }
 
-/** Büyük harf için BCP 47 etiketi (`toLocaleUpperCase`). */
+/** BCP 47 tag for `toLocaleUpperCase`. */
 const UPPER_CASE_TAGS: Record<Locale, string> = { tr: "tr-TR", en: "en-US" };
 
 export function upperCase(text: string, locale: Locale = DEFAULT_LOCALE): string {
   return text.toLocaleUpperCase(UPPER_CASE_TAGS[locale]);
 }
 
-/** Sunucuya giden şikâyet türleri her iki dilde aynıdır; yalnız etiketler değişir. */
+/** Report types sent to the server are identical across locales; only labels differ. */
 type ReportTypeKey = "alt_answer_valid" | "wrong_answer" | "bad_clue" | "inappropriate";
 type PlateStateKey = "idle" | "current" | "correct" | "wrong" | "passed" | "not-in-game";
 type OutcomeKey = "correct" | "wrong" | "passed" | "unanswered";
 
 export type Texts = {
-  /** HTML `lang` değeri. */
+  /** HTML `lang` attribute value. */
   lang: string;
   home: {
-    /** Ana sayfada o dilde oynama düğmesi. */
+    /** Play button label for that locale on the home page. */
     play: string;
   };
   game: {
@@ -145,9 +145,8 @@ const tr: Texts = {
       bad_clue: "Soru bozuk veya anlaşılmıyor",
       inappropriate: "Uygunsuz içerik",
     },
-    // Her tür için not isteğe bağlıdır. "Yazdığım da doğruydu" notu cevabın
-    // kendisini değil NEDEN sayılması gerektiğini sorar: cevap zaten kayıtlı
-    // (`user_typed_answer`).
+    // Note is optional for every type. For "alt_answer_valid", the player's
+    // answer is already recorded (`user_typed_answer`).
     notePlaceholders: {
       alt_answer_valid: "Neden doğru olmalıydı? (isteğe bağlı, cevabın kayıtlı)",
       wrong_answer: "Kabul edilen cevap neden yanlış? (isteğe bağlı)",

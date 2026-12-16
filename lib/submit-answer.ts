@@ -1,13 +1,8 @@
 /**
- * Cevap/pas isteğinin istemci tarafı. Hata yolu (OK olmayan yanıt, ağ hatası,
- * 10 sn zaman aşımı, bozuk gövde) lib/post-json.ts'te ve oyunu bitirme isteğiyle
- * ORTAK; burada yalnızca cevabın geçerli bir `outcome` taşıdığı doğrulanır.
- *
- * Eskiden OK olmayan bir yanıt (401/404/500) `outcome`suz bir gövde döndürüyor
- * ve pas gibi işleniyordu — sunucu hiçbir şey kaydetmemişken harf ilerliyordu.
- *
- * Yeniden denemek güvenli: sunucu aynı soruyu iki kez sonuçlandırmaz, tekrar
- * gelen istek saklanan sonucu döner (lib/record-answer.ts).
+ * Client side of the answer/pass request. Error handling (non-OK response,
+ * network error, 10s timeout, garbled body) lives in `lib/post-json.ts`; this
+ * module only validates the `outcome` field. Retrying is safe because the
+ * server is idempotent per question (lib/record-answer.ts).
  */
 import {
   postJson,

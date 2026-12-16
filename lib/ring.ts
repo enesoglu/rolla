@@ -1,6 +1,7 @@
 /**
- * Harf halkasının istemci tarafı durum makinesi. Sunucudaki resolveOutcome
- * ile aynı ilke: correct/wrong terminaldir, ona dokunan her işlem no-op'tur.
+ * Client-side state machine for the letter ring. Mirrors `resolveOutcome` on
+ * the server: `correct`/`wrong` are terminal and any operation on them is a
+ * no-op.
  */
 
 import type { SessionSummary } from "./session";
@@ -16,7 +17,7 @@ function isTerminal(status: LetterStatus | undefined): boolean {
   return status === "correct" || status === "wrong";
 }
 
-/** Seçilen harf "active" olur, önceki "active" harf "idle"e döner. */
+/** Selected letter becomes "active"; the previous "active" letter returns to "idle". */
 export function selectLetter(ring: RingState, letter: string): RingState {
   if (isTerminal(ring[letter]) || ring[letter] === undefined) return ring;
 
@@ -38,14 +39,14 @@ export function markOutcome(
   return { ...ring, [letter]: outcome };
 }
 
-/** Tüm harfler terminal (correct/wrong) olunca oyun biter — passed olan varsa hâlâ sürer. */
+/** The game ends when all letters are terminal (`correct`/`wrong`). */
 export function isComplete(ring: RingState): boolean {
   return Object.values(ring).every(isTerminal);
 }
 
 /**
- * `from`'dan başlayıp alfabe sırasında döner, ilk idle/passed (terminal
- * olmayan, oynanabilir) harfi döner. Hiçbiri kalmadıysa null.
+ * Advances from `from` in alphabet order and returns the first playable
+ * (`idle`/`passed`) letter, or `null` if none remain.
  */
 export function pickNextLetter(
   ring: RingState,
@@ -61,15 +62,9 @@ export function pickNextLetter(
 }
 
 /**
- * Oyun sırasındaki canlı sayaçlar: halkada şu an correct / wrong / passed
- * görünen harflerin sayısı. Elde olan halka durumundan türetilir, yeni istek
- * atmaz. Şekil, bitiş ekranındaki SessionSummary ile aynı.
- *
- * Sayaç HALKADA GÖRÜNENİ yansıtır: aktif (o an üzerinde çalışılan) harf
- * hiçbir sayaca girmez. Bu yüzden daha önce pas geçilmiş bir harfe dönüldüğünde
- * — selectLetter onu "active" yapar — o harf cevaplanana ya da yeniden pas
- * geçilene kadar Pas'tan düşer. Sunucunun bitiş sayımı (summarizeSession)
- * bu harfi hâlâ pas sayar; oyun tam o anda biterse fark en fazla bir harftir.
+ * Live in-game counters derived from the ring's visible letter states.
+ * Matches `SessionSummary` on the results screen. Note that the currently
+ * active letter is excluded until resolved/passed again.
  */
 export function tallyRing(ring: RingState): SessionSummary {
   const tally: SessionSummary = { correctCount: 0, wrongCount: 0, passCount: 0 };

@@ -1,17 +1,15 @@
 /**
- * Aynı anda tek iş kilidi. Çift dokunuş, Enter'ın tuş tekrarı ya da Gönder+Pas
- * art arda geldiğinde ikinci istek hiç başlamasın diye.
+ * Single-flight lock: prevents double clicks, Enter key-repeat, or Submit+Pass
+ * races from starting a second request.
  *
- * Kilit SENKRON: `run` çağrıldığı anda `busy` olur. React state'ine güvenilemez
- * çünkü iki olay yeniden render arasına sığabilir; state yalnızca arayüzü
- * (aria-disabled) yansıtmak için `onBusyChange` ile besleniyor.
+ * Synchronous lock: `busy` flips immediately on `run()` without waiting for
+ * React state; `onBusyChange` feeds UI disabled state.
  */
 export type SingleFlight = {
   readonly busy: boolean;
   /**
-   * Başka bir iş sürüyorsa `task`ı HİÇ çağırmadan hemen döner. Aksi hâlde
-   * çalıştırır; başarıyla da hatayla da bitse kilidi bırakır (hata yukarı
-   * fırlatılır, yutulmaz) — yoksa tek başarısız istek oyunu kilitler.
+   * Returns immediately without calling `task` if another run is active.
+   * Otherwise executes `task` and always releases the lock in `finally`.
    */
   run(task: () => Promise<void>): Promise<void>;
 };
@@ -24,8 +22,8 @@ export function createSingleFlight(onBusyChange?: (busy: boolean) => void): Sing
       return busy;
     },
     async run(task) {
-      // async fonksiyon ilk await'e kadar senkron çalışır: kontrol ve kilit
-      // arasına başka hiçbir olay giremez.
+      // Runs synchronously until the first await so no event can slip between
+      // the check and setting `busy = true`.
       if (busy) return;
       busy = true;
       onBusyChange?.(true);

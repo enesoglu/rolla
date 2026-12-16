@@ -1,26 +1,19 @@
 /**
- * Uygulama seviyesinde hız limiti: kullanıcı başına, eylem başına, dakika
- * başına (oyun kamuya açılmadan önce gerekli). Tek bir üye
- * ya da bozuk bir istemci veritabanını, şikâyet kuyruğunu ya da belleği sel
- * ile doldurmasın; normal oyun hiçbir limite takılmasın.
+ * Application-level rate limiting: per user (or client IP for guests), per
+ * action, per minute. Prevents a single member or misbehaving client from
+ * flooding the database, report queue, or memory while leaving normal play
+ * untouched.
  *
- * Hafıza içinde, tek süreçte: uygulama TEK konteyner olarak çalıştığı için
- * sayaçlar süreç belleğinde tutulur — yeni bağımlılık yok, paylaşılan bir
- * limiter servisi yok. Süreç yeniden başlarsa sayaçlar sıfırlanır; kabul:
- * limitin amacı sürekli baskıyı kesmek, kalıcı ceza vermek değil.
+ * In-memory, single-process: the app runs as one container, so counters live in
+ * process memory with no external dependencies. Process restarts reset the
+ * counters, which is acceptable since the goal is throttling sustained bursts.
  *
- * Sabit 60 saniyelik pencere, çağ hizalı (`floor(t / WINDOW_MS)`): hem
- * saymak hem `Retry-After` hesaplamak tek aritmetik. Pencere sınırında en
- * çok iki kat istek geçebilir; limitler normal oyuna bol pay bıraktığı
- * için (cevap 180/dk — 26 harfli bir oyun ~26 istek atar) bunun oyuncuya
- * dokunması kötü niyet gerektirir.
- *
- * Saat parametre: üretim `Date.now`'a ÇAĞRIDA bakar (geç bağlanan ok, önceden
- * alınan referansa değil) — testler Date'i kaydırınca limiter onu görür.
+ * Fixed 60-second clock-aligned window (`floor(t / WINDOW_MS)`): simple
+ * arithmetic for both counting and computing `Retry-After`.
  */
 import { NextResponse } from "next/server";
 
-/** Eylem adları: uç noktaların limiter'e bildirdiği tek liste. */
+/** Action names: single list reported to the rate limiter by endpoints. */
 export const RATE_LIMIT_ACTIONS = [
   "game-start",
   "answer",
@@ -37,10 +30,7 @@ export const RATE_LIMIT_ACTIONS = [
 
 export type RateLimitAction = (typeof RATE_LIMIT_ACTIONS)[number];
 
-/**
- * Kullanıcı başına dakikalık limitler — TEK tablo. Yeni bir uç nokta limit
- * isterse buraya bir satır ekler, başka yerde sayı tutmaz.
- */
+/** Per-key limits per minute — single source of truth. */
 export const RATE_LIMITS_PER_MINUTE: Record<RateLimitAction, number> = {
   "game-start": 10,
   answer: 180,
@@ -48,15 +38,13 @@ export const RATE_LIMITS_PER_MINUTE: Record<RateLimitAction, number> = {
   report: 30,
   moderation: 60,
   /**
-   * İnceleme kuyruğu: GET (sıradaki soru) ve POST (hüküm) AYNI kovayı paylaşır
-   * — bir hüküm iki istektir (hüküm + sıradaki soru) ve kota içlerinde tek tek
-   * sayılır. 60/dk = dakikada 30 hüküm: insanın okuma hızının çok üzerinde,
-   * betiğe kalan hiçbir şey yok.
+   * Review queue: GET (next question) and POST (verdict) share one bucket;
+   * 60/min = 30 verdicts/min, well above human reading speed.
    */
   review: 60,
   /**
-   * Üye katkılarını geri alma önizlemesi (GET) ve uygulaması (POST) aynı
-   * yönetici kovasını paylaşır: dakikada 30 istek = 15 tam önizleme+onay.
+   * Member revocation preview (GET) and execution (POST) share one admin
+   * bucket: 30/min = 15 full preview+confirm cycles.
    */
   "admin-members": 30,
   /** Guests are counted per client IP, not per user (lib/guest.ts clientIp). */
@@ -67,27 +55,33 @@ export const RATE_LIMITS_PER_MINUTE: Record<RateLimitAction, number> = {
   "site-mode": 30,
 };
 
-/** Pencere uzunluğu; limitlerin birimi de bu. */
+/** Window length in ms; also the unit for limits. */
 export const RATE_LIMIT_WINDOW_MS = 60_000;
 
-/** `ok: false` = reddedildi; `retryAfterSeconds` sonrasında pencere tazelenir. */
+/** Upper bound on tracked keys per window to cap process memory growth. */
+export const MAX_RATE_LIMIT_BUCKETS = 10_000;
+
+/** `ok: false` = rejected; the window resets after `retryAfterSeconds`. */
 export type RateLimitDecision = { ok: true } | { ok: false; retryAfterSeconds: number };
 
 export type RateLimiter = {
   check(action: RateLimitAction, userId: string): RateLimitDecision;
-  /** Bellekte tutulan anahtar sayısı; bağladığını test eder, operasyona bakar. */
+  /** Number of keys currently held in memory. */
   readonly size: number;
 };
 
 type Entry = {
-  /** Bu sayacın ait olduğu pencerenin başlangıcı (ms). */
+  /** Start of the window this counter belongs to (ms). */
   windowStart: number;
   count: number;
 };
 
-export function createRateLimiter(now: () => number = () => Date.now()): RateLimiter {
+export function createRateLimiter(
+  now: () => number = () => Date.now(),
+  maxBuckets: number = MAX_RATE_LIMIT_BUCKETS,
+): RateLimiter {
   const buckets = new Map<string, Entry>();
-  /** Son süpürmeden kalan pencere; -1 = henüz süpürülmedi. */
+  /** Window of the last sweep; -1 = not swept yet. */
   let sweptWindow = -1;
 
   return {
@@ -99,12 +93,8 @@ export function createRateLimiter(now: () => number = () => Date.now()): RateLim
       const at = now();
       const windowStart = Math.floor(at / RATE_LIMIT_WINDOW_MS) * RATE_LIMIT_WINDOW_MS;
 
-      // Süpürme: pencere DEĞİŞTİĞİNDE harita bir kez boşaltılır — her
-      // istekte tüm anahtarları dolaşmak yok, haritadaki her satır zaten
-      // aynı pencerenin. Ayrı bir temizlik zamanlayıcısı da yok: kimse
-      // dönüp dokunmasa bile pencere değiştikten sonraki ilk istek eskiyi
-      // temizler. Saat geri sararsa "değişti" sanılan pencere de boşalır;
-      // en kötü durum bir pencere eksik saymak, asla fazla saymak değil.
+      // Sweep on window rollover: clear the map once without scanning every key
+      // or maintaining a background timer.
       if (sweptWindow !== windowStart) {
         buckets.clear();
         sweptWindow = windowStart;
@@ -113,16 +103,23 @@ export function createRateLimiter(now: () => number = () => Date.now()): RateLim
       const key = `${action}:${userId}`;
       const limit = RATE_LIMITS_PER_MINUTE[action];
       const entry = buckets.get(key);
+      const windowEnd = windowStart + RATE_LIMIT_WINDOW_MS;
 
-      if (entry === undefined || entry.windowStart !== windowStart) {
+      if (entry === undefined) {
+        if (buckets.size >= maxBuckets) {
+          return { ok: false, retryAfterSeconds: Math.ceil((windowEnd - at) / 1000) };
+        }
+        buckets.set(key, { windowStart, count: 1 });
+        return { ok: true };
+      }
+
+      if (entry.windowStart !== windowStart) {
         buckets.set(key, { windowStart, count: 1 });
         return { ok: true };
       }
 
       if (entry.count >= limit) {
-        // Reddedilen istek sayacı büyütmez: baskı, pencere bitinceye
-        // kadar uzatılamaz. Retry-After pencerenin kalanı, yuvarlanmış saniye.
-        const windowEnd = windowStart + RATE_LIMIT_WINDOW_MS;
+        // Rejected requests do not increment the counter.
         return { ok: false, retryAfterSeconds: Math.ceil((windowEnd - at) / 1000) };
       }
 
@@ -132,22 +129,16 @@ export function createRateLimiter(now: () => number = () => Date.now()): RateLim
   };
 }
 
-/** Uygulamanın TEK limiter'i; saat üretim saati. Uç noktalar bunu kullanır. */
+/** Singleton rate limiter using the production clock. */
 export const rateLimiter = createRateLimiter();
 
 /**
- * 429 yanıtı: `Retry-After` saniye olarak, gövde kısa Türkçe — ne zaman
- * tekrar deneneceğini söyler. Yanıt veritabanına hiçbir şey yazmadan döner;
- * yazmamak çağıranın işi, bu fonksiyonun değil (bkz. uç nokta sırası).
- *
- * Sıranın dışında kalan TEK yazı, limiter'den önce çalışır: Auth.js veritabanı
- * oturumlarıyla `auth()` çağrısının İÇİNDE oturum çerezini yenileyebilir —
- * o yazı hız limitinin değil, oturum yönetiminin parçasıdır ve bırakılır;
- * 429'ın "hiçbir şey yazmaz" sözü uç noktanın kendi yazıları içindir.
+ * 429 response with `Retry-After` in seconds. Returned before any DB writes
+ * in route handlers.
  */
 export function rateLimitResponse(retryAfterSeconds: number): NextResponse {
   return NextResponse.json(
-    { error: `Çok fazla istek; ${retryAfterSeconds} saniye sonra tekrar dene.` },
+    { error: `Too many requests; try again in ${retryAfterSeconds} seconds.` },
     { status: 429, headers: { "Retry-After": String(retryAfterSeconds) } },
   );
 }

@@ -16,7 +16,7 @@ const RESULT: FinishResult = {
     {
       letter: "a",
       questionId: 11,
-      clue: "İpucu",
+      clue: "Clue",
       outcome: "correct",
       submittedAnswer: "elma",
       correctAnswer: "elma",
@@ -26,14 +26,14 @@ const RESULT: FinishResult = {
 
 const SUCCESS: SubmitFinishResult = { ok: true, result: RESULT };
 
-/** OK olmayan her tür sonuç: oyun kilitlenmemeli, tekrar denenebilmeli. */
+/** Non-OK outcomes: must release the lock and allow manual retries. */
 const FAILURES: [string, SubmitFinishResult][] = [
   ["HTTP 500", { ok: false, reason: "http", status: 500 }],
   ["HTTP 401", { ok: false, reason: "http", status: 401 }],
   ["HTTP 404", { ok: false, reason: "http", status: 404 }],
-  ["ağ hatası", { ok: false, reason: "network" }],
-  ["zaman aşımı", { ok: false, reason: "timeout" }],
-  ["bozuk yanıt", { ok: false, reason: "invalid" }],
+  ["network error", { ok: false, reason: "network" }],
+  ["timeout", { ok: false, reason: "timeout" }],
+  ["invalid response", { ok: false, reason: "invalid" }],
 ];
 
 function setup(...responses: SubmitFinishResult[]) {
@@ -48,8 +48,8 @@ function setup(...responses: SubmitFinishResult[]) {
   return { flow, states, onFinished, submit, run };
 }
 
-describe("finish flow — başarılı bitiş", () => {
-  it("sonucu bir kez bildirir ve kilitlenmez", async () => {
+describe("finish flow — successful finish", () => {
+  it("reports the result once and releases the lock", async () => {
     const { flow, onFinished, submit, run } = setup(SUCCESS);
 
     await run();
@@ -60,7 +60,7 @@ describe("finish flow — başarılı bitiş", () => {
     expect(flow.state).toEqual({ busy: false, failed: false, retryAfterSeconds: null });
   });
 
-  it("bir kez başarıyla bitince bir daha istek atılmaz (auto da manual de)", async () => {
+  it("ignores subsequent calls (auto or manual) once finished", async () => {
     const { onFinished, submit, run } = setup(SUCCESS);
 
     await run("manual");
@@ -71,7 +71,7 @@ describe("finish flow — başarılı bitiş", () => {
     expect(onFinished).toHaveBeenCalledTimes(1);
   });
 
-  it("oturum yoksa hiçbir şey yapmaz", async () => {
+  it("does nothing when sessionId is null", async () => {
     const { flow, submit, run } = setup(SUCCESS);
 
     await run("manual", null);
@@ -81,8 +81,8 @@ describe("finish flow — başarılı bitiş", () => {
   });
 });
 
-describe("finish flow — başarısız istek oyunu kilitlemez, tekrar denenebilir", () => {
-  it.each(FAILURES)("%s: bildirilmez, kilit açılır, failed olur", async (_label, failure) => {
+describe("finish flow — failed request releases lock and stays retryable", () => {
+  it.each(FAILURES)("%s: does not finish, releases lock, sets failed", async (_label, failure) => {
     const { flow, onFinished, run } = setup(failure);
 
     await run();
@@ -91,7 +91,7 @@ describe("finish flow — başarısız istek oyunu kilitlemez, tekrar denenebili
     expect(flow.state).toEqual({ busy: false, failed: true, retryAfterSeconds: null });
   });
 
-  it.each(FAILURES)("%s: ardından elle tekrar denemek gerçekten istek atar ve başarır", async (_l, failure) => {
+  it.each(FAILURES)("%s: manual retry sends a new request and succeeds", async (_l, failure) => {
     const { flow, onFinished, submit, run } = setup(failure, SUCCESS);
 
     await run();
@@ -103,7 +103,7 @@ describe("finish flow — başarısız istek oyunu kilitlemez, tekrar denenebili
     expect(flow.state).toEqual({ busy: false, failed: false, retryAfterSeconds: null });
   });
 
-  it("art arda birçok başarısızlıktan sonra da tekrar denenebilir", async () => {
+  it("supports multiple retries after repeated failures", async () => {
     const failure: SubmitFinishResult = { ok: false, reason: "http", status: 500 };
     const { flow, onFinished, submit, run } = setup(failure, failure, failure, SUCCESS);
 
@@ -114,7 +114,7 @@ describe("finish flow — başarısız istek oyunu kilitlemez, tekrar denenebili
     expect(flow.state.failed).toBe(false);
   });
 
-  it("429: beklenecek saniye state'e taşınır; başka hata taşımaz, başarılı tekrar temizler", async () => {
+  it("429: exposes retryAfterSeconds in state and clears it on success", async () => {
     const { flow, run } = setup({
       ok: false,
       reason: "http",
@@ -126,19 +126,18 @@ describe("finish flow — başarısız istek oyunu kilitlemez, tekrar denenebili
 
     expect(flow.state).toEqual({ busy: false, failed: true, retryAfterSeconds: 42 });
 
-    // Başarılı tekrar süreyi siler.
     await run("manual");
     expect(flow.state).toEqual({ busy: false, failed: false, retryAfterSeconds: null });
   });
 
-  it("submit beklenmedik şekilde fırlatsa bile oyun kilitlenmez, failed olur, tekrar denenir", async () => {
+  it("catches unexpected submit throws, sets failed, and remains retryable", async () => {
     const flow = createFinishFlow();
     const onFinished = vi.fn();
     let calls = 0;
     const actions: FinishActions = {
       submit: async () => {
         calls += 1;
-        if (calls === 1) throw new Error("beklenmedik");
+        if (calls === 1) throw new Error("unexpected");
         return SUCCESS;
       },
       onFinished,
@@ -152,8 +151,8 @@ describe("finish flow — başarısız istek oyunu kilitlemez, tekrar denenebili
   });
 });
 
-describe("finish flow — tek uçan istek", () => {
-  it("istek uçarken gelen ikinci çağrı (auto ya da manual) yok sayılır", async () => {
+describe("finish flow — single-flight", () => {
+  it("ignores concurrent calls (auto or manual) while a request is in flight", async () => {
     let release!: (r: SubmitFinishResult) => void;
     const flow = createFinishFlow();
     const submit = vi.fn(
@@ -177,8 +176,8 @@ describe("finish flow — tek uçan istek", () => {
   });
 });
 
-describe("finish flow — süre dolunca otomatik tetiklenen finish aynı yolu izler", () => {
-  it("ilk otomatik deneme çalışır", async () => {
+describe("finish flow — auto trigger on expiration", () => {
+  it("runs the first auto attempt", async () => {
     const { submit, run } = setup(SUCCESS);
 
     await run("auto");
@@ -186,7 +185,7 @@ describe("finish flow — süre dolunca otomatik tetiklenen finish aynı yolu iz
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
-  it("başarısız otomatik denemeden sonra sayaç her saniye tetiklese de istek yağdırmaz", async () => {
+  it("suppresses further auto ticks after an auto failure", async () => {
     const { flow, submit, run } = setup({ ok: false, reason: "http", status: 500 });
 
     await run("auto");
@@ -196,19 +195,19 @@ describe("finish flow — süre dolunca otomatik tetiklenen finish aynı yolu iz
     expect(flow.state).toEqual({ busy: false, failed: true, retryAfterSeconds: null });
   });
 
-  it("otomatik deneme başarısız olduktan sonra oyuncu elle tekrar dener ve bitirir", async () => {
+  it("allows manual retry after an auto failure", async () => {
     const { flow, onFinished, submit, run } = setup({ ok: false, reason: "timeout" }, SUCCESS);
 
     await run("auto");
-    await run("auto"); // sayaç: susar
-    await run("manual"); // oyuncu "Tekrar dene"ye dokundu
+    await run("auto");
+    await run("manual");
 
     expect(submit).toHaveBeenCalledTimes(2);
     expect(onFinished).toHaveBeenCalledWith(RESULT);
     expect(flow.state.failed).toBe(false);
   });
 
-  it("elle başlatılan bitirme başarısız olduktan sonra da sayaç susar", async () => {
+  it("suppresses auto ticks after a manual failure", async () => {
     const { submit, run } = setup({ ok: false, reason: "network" });
 
     await run("manual");
@@ -218,8 +217,8 @@ describe("finish flow — süre dolunca otomatik tetiklenen finish aynı yolu iz
   });
 });
 
-describe("finish flow — arayüz durumu bildirimleri", () => {
-  it("başarı: önce busy, sonra idle; failed hiç olmaz", async () => {
+describe("finish flow — state notifications", () => {
+  it("success: transitions busy then idle with failed=false", async () => {
     const { states, run } = setup(SUCCESS);
 
     await run();
@@ -230,7 +229,7 @@ describe("finish flow — arayüz durumu bildirimleri", () => {
     ]);
   });
 
-  it("başarısızlık: busy sonrası failed", async () => {
+  it("failure: transitions busy then failed=true", async () => {
     const { states, run } = setup({ ok: false, reason: "http", status: 500 });
 
     await run();
@@ -241,7 +240,7 @@ describe("finish flow — arayüz durumu bildirimleri", () => {
     ]);
   });
 
-  it("tekrar deneme sürerken failed true kalır (mesaj ve düğme yerinde, düğme meşgul)", async () => {
+  it("keeps failed=true while a retry is in flight", async () => {
     const { states, run } = setup({ ok: false, reason: "http", status: 500 }, SUCCESS);
 
     await run();
@@ -254,7 +253,7 @@ describe("finish flow — arayüz durumu bildirimleri", () => {
     ]);
   });
 
-  it("yok sayılan çağrı bildirim üretmez", async () => {
+  it("emits no state notifications for ignored calls", async () => {
     const { states, run } = setup(SUCCESS);
 
     await run("manual", null);
@@ -263,7 +262,7 @@ describe("finish flow — arayüz durumu bildirimleri", () => {
   });
 });
 
-describe("finish flow — gerçek istek katmanıyla: 500 ve zaman aşımı", () => {
+describe("finish flow — with real submitFinish: 500 and timeout", () => {
   const asFetch = (fn: unknown) => fn as typeof fetch;
   const ok = () =>
     new Response(JSON.stringify({ ...RESULT, sessionId: 7, durationSeconds: 300 }), { status: 200 });
@@ -278,7 +277,7 @@ describe("finish flow — gerçek istek katmanıyla: 500 ve zaman aşımı", () 
     return { flow, onFinished, run: (t: "auto" | "manual") => flow.run(t, 7, actions) };
   }
 
-  it("500 dönen finish oyunu kilitlemez: failed olur, tekrar denenince biter", async () => {
+  it("does not lock up on 500 and finishes on retry", async () => {
     let calls = 0;
     const fetchImpl = vi.fn(async () => {
       calls += 1;
@@ -296,7 +295,7 @@ describe("finish flow — gerçek istek katmanıyla: 500 ve zaman aşımı", () 
     expect(flow.state).toEqual({ busy: false, failed: false, retryAfterSeconds: null });
   });
 
-  it("zaman aşımına uğrayan finish aynı şekilde davranır; süre dolunca kilit açılır", async () => {
+  it("releases lock on timeout, suppresses auto ticks, and finishes on manual retry", async () => {
     vi.useFakeTimers();
     let calls = 0;
     const fetchImpl = vi.fn((_url: string, init?: RequestInit) => {
@@ -310,10 +309,10 @@ describe("finish flow — gerçek istek katmanıyla: 500 ve zaman aşımı", () 
     });
     const { flow, onFinished, run } = realSetup(fetchImpl);
 
-    const pending = run("auto"); // süre doldu, sayaç tetikledi
-    expect(flow.state.busy).toBe(true); // takılan istek kilidi tutuyor
+    const pending = run("auto");
+    expect(flow.state.busy).toBe(true);
 
-    await run("manual"); // uçarken ikinci istek atılmaz
+    await run("manual");
     expect(fetchImpl).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
@@ -322,17 +321,15 @@ describe("finish flow — gerçek istek katmanıyla: 500 ve zaman aşımı", () 
     expect(flow.state).toEqual({ busy: false, failed: true, retryAfterSeconds: null });
     expect(onFinished).not.toHaveBeenCalled();
 
-    // Sayaç her saniye tetiklese de yağmur yok...
     for (let i = 0; i < 20; i += 1) await run("auto");
     expect(fetchImpl).toHaveBeenCalledTimes(1);
 
-    // ...ama oyuncu elle tekrar denerse biter.
     await run("manual");
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     expect(onFinished).toHaveBeenCalledTimes(1);
   });
 
-  it("ağ kopması da kilidi bırakır ve tekrar denenebilir", async () => {
+  it("releases lock on network error and allows retry", async () => {
     let calls = 0;
     const fetchImpl = vi.fn(async () => {
       calls += 1;
@@ -348,7 +345,7 @@ describe("finish flow — gerçek istek katmanıyla: 500 ve zaman aşımı", () 
     expect(onFinished).toHaveBeenCalledTimes(1);
   });
 
-  it("bozuk 2xx gövde (proxy HTML sayfası) sonuç ekranını çökertmez, tekrar denenir", async () => {
+  it("recovers from malformed 2xx body (e.g. proxy HTML) on retry", async () => {
     let calls = 0;
     const fetchImpl = vi.fn(async () => {
       calls += 1;

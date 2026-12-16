@@ -1,32 +1,28 @@
 /**
- * Bir cevabı/pası işleyen akış: isteği at, sonuca göre halkayı ilerlet. PlayClient
- * hook kullandığı için düz testte çalıştırılamıyor; akışın kendisi burada,
- * state ve yan etkiler `actions` ile enjekte ediliyor.
+ * Flow that processes a single answer/pass: send request, advance ring based on
+ * result. Separated from PlayClient (which uses React hooks) so it can be unit
+ * tested; state and side effects are injected via `actions`.
  *
- * Başarısız istekte (OK olmayan yanıt, ağ hatası, zaman aşımı, bozuk gövde):
- *  - harf İLERLEMEZ, halka değişmez (sayaçlar halkadan türediği için artmaz),
- *  - ses ÇALMAZ (ne doğru/yanlış/pas sesi, ne de ayrı bir hata sesi),
- *  - yazılan cevap kutuda KALIR, oyuncu aynı soruyu tekrar dener,
- *  - kısa bir hata mesajı gösterilir.
- * Eskiden OK olmayan yanıt pas gibi işleniyordu: sunucu hiçbir şey kaydetmemişken
- * harf ilerliyor, oyuncu soruyu kaybediyordu ve istatistik hiç görmüyordu.
+ * On failed requests (non-OK response, network error, timeout, malformed body):
+ *  - letter does NOT advance and ring does not change,
+ *  - no sound plays,
+ *  - typed answer stays in the input box so the player can retry,
+ *  - a short error message is shown.
  *
- * Bu fonksiyon başarısızlıkta FIRLATMAZ, normal döner: çağıran `single-flight`
- * kilidi bu yüzden (ve ayrıca finally ile) mutlaka açılır.
+ * This function NEVER throws on failure: it returns normally so the caller's
+ * `single-flight` lock is always released.
  */
 import { isEndGameCommand } from "./answer";
-import { DEFAULT_LOCALE, TEXTS, type Locale } from "./texts";
 import { isComplete, markOutcome, pickNextLetter, selectLetter, type RingState } from "./ring";
 import type { AnswerOutcome, SubmitAnswerRequest, SubmitResult } from "./submit-answer";
+import { DEFAULT_LOCALE, TEXTS, type Locale } from "./texts";
 
 export const ANSWER_REQUEST_FAILED_MESSAGE = TEXTS.tr.game.answerFailed;
 
 /**
- * Hız limiti (429) mesajı — başarısızlıkların TEK türü ki "ne zaman tekrar
- * denenecek" bilinir: sunucu `Retry-After` ile söyler, istemci aynen taşır
- * (lib/post-json.ts `retryAfterSeconds`). Cümleyi tek küçük işlev kurar;
- * moderasyon paneli de aynı kaynaktan okur (app/moderasyon/resolve-messages),
- * iki ekran ileride ayrışmasın.
+ * Rate-limit (429) message — the ONLY failure type where the wait time is
+ * known from the server's `Retry-After` header (lib/post-json.ts). Shared so
+ * moderation panels and play screens stay consistent.
  */
 export function rateLimitedMessage(
   retryAfterSeconds: number,
@@ -35,13 +31,13 @@ export function rateLimitedMessage(
   return TEXTS[locale].game.rateLimited(retryAfterSeconds);
 }
 
-/** O anki render'ın gördüğü oyun durumu. */
+/** Game state observed by the current render. */
 export type ResolveContext = {
   sessionId: number | null;
   selectedLetter: string | null;
   ring: RingState;
   alphabet: readonly string[];
-  /** Hata metinlerinin dili; verilmezse Türkçe. */
+  /** Locale for error copy and end-game command; defaults to Turkish. */
   locale?: Locale;
   questionIdForLetter: (letter: string) => number | undefined;
 };
@@ -64,9 +60,11 @@ export async function resolveAnswer(
   const { selectedLetter, sessionId } = ctx;
   if (!selectedLetter || !sessionId) return;
 
-  // "bitir" yazıp göndermek cevap olarak işlenmez,
-  // oturumu doğrudan bitirir.
-  if (isEndGameCommand(answer)) {
+  const locale = ctx.locale ?? DEFAULT_LOCALE;
+
+  // Typing the locale's end-game command ("bitir" / "finish") ends the session
+  // directly instead of submitting an answer.
+  if (isEndGameCommand(answer, locale)) {
     actions.finishGame();
     return;
   }
@@ -74,16 +72,12 @@ export async function resolveAnswer(
   const questionId = ctx.questionIdForLetter(selectedLetter);
   if (questionId === undefined) return;
 
-  // Yeni deneme eski hatayı siler; başarısız olursa aşağıda yeniden konur.
+  // New attempt clears any prior error; re-set below if this one fails.
   actions.setError(null);
 
   const result = await actions.submit({ sessionId, questionId, answer });
 
   if (!result.ok) {
-    // Harf ilerlemez, ses çalmaz, cevap kutuda kalır — hız limiti de dahil
-    // her başarısızlıkta. Mesajı ayıran tek şey: 429'da beklenecek süre
-    // sunucudan geldiği için söylenir, ötekiler kısa mesajda kalır.
-    const locale = ctx.locale ?? DEFAULT_LOCALE;
     actions.setError(
       result.retryAfterSeconds === undefined
         ? TEXTS[locale].game.answerFailed

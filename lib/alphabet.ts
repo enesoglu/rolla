@@ -1,13 +1,13 @@
 /**
- * Oyun halkalarının alfabeleri — TEK KAYNAK. `db/schema.ts`'teki harf kapsamı
- * CHECK'i de buradan türetilir, iki taraf ayrı yazılırsa kayar. JavaScript'in
- * varsayılan string sıralaması Türkçe için yanlıştır (kod noktasında 'ç' 'z'den
- * sonra gelir), `localeCompare` da kurulum farklarına açıktır. Harf sırası
- * gereken her yer bu dizilerden indeks karşılaştırmasıyla sıralar.
+ * Alphabets for the game rings — SINGLE SOURCE OF TRUTH. `db/schema.ts` derives
+ * its letter-scope CHECK constraint from here so the two cannot drift.
+ * JavaScript's default string sort is wrong for Turkish (code-point order puts
+ * 'ç' after 'z') and `localeCompare` varies across environments, so all
+ * letter ordering compares array indices here.
  *
- * Türkçe kapsam 26 harf: ğ, ı, j, x, w, q hariç.
- * İngilizce kapsam 25 harf: a–z'den x hariç (bkz. tools/wn_refine.py
- * EN_ALPHABET — x ile başlayan kelime havuzu oyuna yeterli değil).
+ * Turkish scope: 26 letters (excluding ğ, ı, j, x, w, q).
+ * English scope: 25 letters (a–z excluding x; see tools/wn_refine.py
+ * EN_ALPHABET — not enough words starting with x).
  */
 export const TURKISH_ALPHABET = [
   "a", "b", "c", "ç", "d", "e", "f", "g", "h", "i", "k", "l", "m", "n", "o",
@@ -19,10 +19,10 @@ export const ENGLISH_ALPHABET = [
   "p", "q", "r", "s", "t", "u", "v", "w", "y", "z",
 ] as const;
 
-/** Harf sırası karşılaştırmalarının parametresi; iki halka da aynı arayüzü kullanır. */
+/** Parameter for alphabet-order comparisons; both rings share this interface. */
 export type Alphabet = readonly string[];
 
-/** Bir dilin halkası. Anahtarlar db/schema.ts'teki locale enum'uyla aynıdır. */
+/** Ring alphabet per locale; keys match the `locale` enum in db/schema.ts. */
 export const ALPHABETS = { tr: TURKISH_ALPHABET, en: ENGLISH_ALPHABET } as const;
 
 export function alphabetIndex(letter: string, alphabet: Alphabet = TURKISH_ALPHABET): number {

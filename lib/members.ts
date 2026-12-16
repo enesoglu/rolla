@@ -63,7 +63,7 @@ export function memberDisplayName(user: {
 }
 
 /**
- * Parses the `?filtre=` query parameter of `/moderasyon/uyeler`. Unknown or
+ * Parses the `?filtre=` query parameter of `/moderation/members`. Unknown or
  * repeated values fall back to the default `"low_accuracy"` filter.
  */
 export function parseMemberFilter(value: string | string[] | undefined): MemberFilter {
@@ -72,7 +72,7 @@ export function parseMemberFilter(value: string | string[] | undefined): MemberF
 }
 
 /**
- * Parses the 1-based `?sayfa=` query parameter of `/moderasyon/uyeler`.
+ * Parses the 1-based `?sayfa=` query parameter of `/moderation/members`.
  * Anything that is not a positive integer within bounds falls back to page 1.
  */
 export function parseMemberPage(value: string | string[] | undefined): number {

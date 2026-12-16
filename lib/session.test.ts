@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildAnswerKey, summarizeSession } from "./session";
 
 describe("summarizeSession", () => {
-  it("boş listede tüm sayaçlar sıfır döner", () => {
+  it("returns all zeros for an empty list", () => {
     expect(summarizeSession([])).toEqual({
       correctCount: 0,
       wrongCount: 0,
@@ -11,7 +11,7 @@ describe("summarizeSession", () => {
     });
   });
 
-  it("karışık outcome listesinde doğru sayar, unanswered'ı hiçbir sayaca eklemez", () => {
+  it("counts outcomes accurately and excludes unanswered from all counters", () => {
     const answers: { outcome: "correct" | "wrong" | "passed" | "unanswered" }[] = [
       { outcome: "correct" },
       { outcome: "correct" },
@@ -29,7 +29,7 @@ describe("summarizeSession", () => {
 });
 
 describe("buildAnswerKey", () => {
-  it("karışık sonuçlu bir oturumda her satırın outcome ve kanonik cevabını doldurur", () => {
+  it("fills outcome and canonical answer for each row in alphabet order", () => {
     const rows = [
       { letter: "z", questionId: 3, clue: "zarif", outcome: "correct" as const, submittedAnswer: "zarif" },
       { letter: "a", questionId: 1, clue: "araba", outcome: "wrong" as const, submittedAnswer: "otomobil" },
@@ -51,7 +51,7 @@ describe("buildAnswerKey", () => {
     ]);
   });
 
-  it("kabul edilen cevap bulunamazsa correctAnswer null döner", () => {
+  it("sets correctAnswer to null when no accepted answer exists", () => {
     const rows = [
       { letter: "a", questionId: 1, clue: "araba", outcome: "unanswered" as const, submittedAnswer: null },
     ];

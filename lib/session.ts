@@ -45,8 +45,8 @@ export type AnswerKeyItem = {
 };
 
 /**
- * Sonuç ekranının cevap anahtarı: her harf için oyuncunun yazdığı ham
- * cevap, sonucu ve kanonik doğru cevap. Oturumun dilinin alfabe sırasında döner.
+ * Answer key for the results screen: raw submitted answer, outcome, and
+ * canonical answer per letter, sorted in the session's alphabet order.
  */
 export function buildAnswerKey(
   rows: AnswerRow[],

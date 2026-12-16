@@ -1,20 +1,22 @@
 /**
- * Bir harfe verilen cevabın (ya da pasın) sunucudaki tek giriş noktası.
- * Route'tan ayrıldı çünkü `auth()` düz testte çağrılamıyor; kimlik doğrulama
- * route'ta kalıyor, buraya doğrulanmış `userId` geliyor.
+ * Single server entry point for recording an answer (or pass) for a letter.
+ * Separated from the route handler because `auth()` cannot run in plain tests;
+ * auth stays in the route and passes a verified `userId` here.
  *
- * DEĞİŞMEZ: question_stats ve rejected_answers sayaçları yalnızca game_answers
- * satırı GERÇEKTEN değiştiğinde artar. Karar "oku, sonra yaz" ile verilmez
- * (iki istek aynı eski durumu okuyup ikisi de yazar); kararı yazmanın kendisi
- * verir: koşullu `UPDATE ... WHERE outcome IN (...) RETURNING` satır
- * döndürmediyse başka bir istek bizden önce çözmüştür ve hiçbir sayaç artmaz.
- * (game_answers satırları oyun başında önceden eklendiği için burada INSERT ...
- * ON CONFLICT DO NOTHING yerine aynı ilkenin UPDATE karşılığı kullanılır.)
+ * INVARIANT: `question_stats` and `rejected_answers` counters increment ONLY
+ * when the `game_answers` row ACTUALLY transitions. Decisions are never made
+ * by read-then-write (two requests could read the same stale state and both
+ * write); the write itself decides via conditional `UPDATE ... WHERE outcome
+ * IN (...) RETURNING`. If no row is returned, another request resolved it first
+ * and no counters increment. (Because `game_answers` rows are pre-inserted at
+ * game start, we use a guarded UPDATE instead of `INSERT ... ON CONFLICT DO
+ * NOTHING`.)
  *
- * `shown`, sorunun bu oturumda İLK kez sonuçlandığı anda — cevap, yanlış ya da
- * pas — artar; oyun kurulurken değil (bkz. lib/create-game.ts). "İlk" bilgisi
- * de aynı korumalı yazmadan gelir: satır `unanswered`dan alındıysa ilk, `passed`
- * dan alındıysa (pas → sonra cevap) değil. Hiç ulaşılmayan harf saymaz.
+ * `shown` increments the FIRST time a question reaches a non-unanswered state
+ * in this session (correct, wrong, or pass), never at game creation (see
+ * lib/create-game.ts). "First time" also comes from the guarded write: it is
+ * true only when claimed from `unanswered`, not from `passed` (pass -> later
+ * answer). Unreached letters never count.
  */
 import { and, eq, sql } from "drizzle-orm";
 
@@ -32,45 +34,49 @@ import {
   resolveOutcome,
   type GameAnswerOutcome,
 } from "./answer";
+import { GAME_DURATION_MS } from "./countdown";
 import { ownsSession } from "./create-game";
 import { db } from "./db";
 
 /**
- * Bu cevabın, önceki dokunuştan (önceki pas ya da oturum başlangıcı) beri geçen
- * süresi, ms — TAMAMEN veritabanı saatiyle: `now()` ile satırdaki/oturumdaki
- * zaman damgaları aynı saatten gelir. Eskiden answered_at uygulamanın
- * `new Date()`iyle yazılıyor, süre `Date.now()` − (DB'nin now()'ıyla yazılmış
- * started_at) olarak hesaplanıyordu: iki saat aynı çıkarmada buluşuyordu.
- * Üretimde ikisi aynı makinede olduğu için zararsızdı, ama DB ayrı bir hosta
- * taşınırsa avg_answer_ms sessizce çöp üretirdi.
+ * Grace window added on top of `GAME_DURATION_MS` on the server so an answer
+ * sent right at the buzzer is not rejected due to network latency.
+ */
+export const SERVER_GAME_GRACE_MS = 15_000;
+
+const MAX_SESSION_AGE_MS = GAME_DURATION_MS + SERVER_GAME_GRACE_MS;
+
+/**
+ * Elapsed time since the previous touch (prior pass or session start) in ms,
+ * computed ENTIRELY from the database clock: `now()` and the row/session
+ * timestamps share the same clock so app-server skew never corrupts
+ * `avg_answer_ms`.
  *
- * greatest(0, ...): DB saati geri sarsa bile (NTP düzeltmesi) süre negatif
- * olamaz; çöp bir negatif değer avg_answer_ms'i zehirlerdi.
+ * `greatest(0, ...)`: even if the DB clock steps backward (NTP adjustment),
+ * elapsed time cannot be negative and poison `avg_answer_ms`.
  *
- * UPDATE'in SET listesinde sütun başvuruları ESKİ satır değerini görür, yani
- * answered_at burada bu güncellemenin yazdığı değil, önceki dokunuştur.
+ * Column references in an UPDATE's SET clause see the OLD row values, so
+ * `answeredAt` here is the previous touch, not the value being written.
  */
 const ELAPSED_SINCE_PREVIOUS_TOUCH_MS = sql<number>`greatest(0, round(extract(epoch from (now() - coalesce(${gameAnswers.answeredAt}, (select ${gameSessions.startedAt} from ${gameSessions} where ${gameSessions.id} = ${gameAnswers.sessionId})))) * 1000))::int`;
 
 /**
- * "Anında pas" eşiği (ms): bir harfe ilk dokunuşta bu süreden kısa sürede pas
- * geçilirse oyuncu ipucunu hiç okumadı sayılır. `question_stats.instant_pass`
- * bundan beslenir ve triyajın "yüksek anında pas oranı" kuralı onu okur
- * (lib/moderation-thresholds.ts). Sezgisel bir eşik: bir cümlelik ipucunu
- * okuyup düşünmek 2 sn'den uzun sürer.
+ * Instant-pass threshold (ms): a pass on first touch faster than this means
+ * the player skipped without reading the clue. Feeds `question_stats.instant_pass`
+ * and the triage rule in lib/moderation-thresholds.ts.
  */
 export const INSTANT_PASS_MS = 2_000;
 
 export type RecordAnswerInput = {
-  /** Auth'tan gelen, doğrulanmış kullanıcı; misafirde null. */
+  /** Verified user from auth; null for a guest. */
   userId: string | null;
-  /** Misafirin anahtar özeti (lib/guest.ts); giriş yapmış oyuncuda yok. */
+  /** Guest key hash (lib/guest.ts); null/absent for signed-in players. */
   guestKeyHash?: string | null;
   sessionId: number;
   questionId: number;
-  /** Ham cevap; boş ya da yalnızca boşluk pas demektir. */
+  /** Raw answer; empty or whitespace-only counts as a pass. */
   answer: string | undefined;
-  /** İstemci açıkça pas istedi (boş cevap göndermeden). */
+  /** Client explicitly requested a pass without submitting empty text. */
   explicitPass: boolean;
 };
 
@@ -78,7 +84,7 @@ export type RecordAnswerResult =
   | { status: "ok"; outcome: GameAnswerOutcome }
   | { status: "not_found" }
   | { status: "forbidden" }
-  /** The session was finished already: its answer key is out, no answer is taken. */
+  /** The session was finished or expired: its answer key is out, no answer is taken. */
   | { status: "finished" };
 
 export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnswerResult> {
@@ -94,6 +100,7 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
       sessionUserId: gameSessions.userId,
       sessionGuestKeyHash: gameSessions.guestKeyHash,
       sessionEndedAt: gameSessions.endedAt,
+      sessionExpired: sql<boolean>`now() >= ${gameSessions.startedAt} + (${MAX_SESSION_AGE_MS} * interval '1 millisecond')`,
     })
     .from(gameAnswers)
     .innerJoin(gameSessions, eq(gameAnswers.sessionId, gameSessions.id))
@@ -102,17 +109,17 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
 
   if (!current) return { status: "not_found" };
 
-  // Oturum sahipliği: sessionId tahmin edilebilir bir sayı, sahibini
-  // doğrulamazsak herkes başkasının oyununa cevap yazabilir.
+  // Session ownership: sessionId is a guessable integer; without verifying
+  // ownership anyone could write answers into another player's game.
   const owner = { userId: input.userId, guestKeyHash: input.guestKeyHash ?? null };
   const session = { userId: current.sessionUserId, guestKeyHash: current.sessionGuestKeyHash };
   if (!ownsSession(owner, session)) return { status: "forbidden" };
 
-  // Oyun bitti: bitirme cevap anahtarını döndürdü, sonrası yok. Bu kontrol
-  // olmadan bitir → anahtarı oku → cevapla diyen bir istemci her soruyu doğru
-  // saydırır (sayaçlar ve kişisel skor şişer). Sahiplikten SONRA: yabancı hâlâ
-  // 403 görür.
-  if (current.sessionEndedAt !== null) return { status: "finished" };
+  // Game finished or expired: finishing returns the answer key, so no more
+  // answers are accepted. Checked AFTER ownership so intruders still get 403.
+  if (current.sessionEndedAt !== null || current.sessionExpired) {
+    return { status: "finished" };
+  }
 
   let isCorrect = false;
   if (!isPass) {
@@ -128,11 +135,11 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
     isPass ? { type: "pass" } : { type: "answer", isCorrect },
   );
 
-  // Hızlı yol: satır zaten terminalse yazmaya çalışmaya gerek yok. Bu okuma
-  // bayat olabilir — asıl koruma aşağıdaki koşullu UPDATE'tir.
+  // Fast path: row is already terminal, no need to write. This read may be
+  // stale; the real guard is the conditional UPDATE inside the transaction.
   if (!result.allowed) return { status: "ok", outcome: result.outcome };
 
-  // answered_at ve süre AYNI saatten (veritabanı): bkz. ELAPSED_SINCE_PREVIOUS_TOUCH_MS.
+  // `answeredAt` and `elapsedMs` share the DB clock (see ELAPSED_SINCE_PREVIOUS_TOUCH_MS).
   const values = {
     submittedAnswer: submitted || null,
     outcome: result.outcome,
@@ -140,19 +147,35 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
     elapsedMs: ELAPSED_SINCE_PREVIOUS_TOUCH_MS,
   };
 
-  const outcome = await db.transaction(async (tx) => {
-    // Satırı durum durum, sırayla almayı dene; hangisinden alabildiğimiz "ilk
-    // sonuçlanma mı?" sorusunun cevabı (UPDATE ... RETURNING eski değeri
-    // döndüremez). "unanswered" hep ilk denenir. Pas yalnızca hiç dokunulmamış
-    // bir satırdan "yeni" sayılır: ikinci turda aynı harfi yeniden pas geçmek
-    // (ya da çift dokunuş) passed'ı şişirmez. Cevap ise her açık durumdan
-    // (unanswered/passed) terminale geçer.
+  return db.transaction(async (tx): Promise<RecordAnswerResult> => {
+    // Lock `game_sessions` FOR SHARE so concurrent `recordAnswer` calls do not
+    // block each other, while `finishGame` (`UPDATE game_sessions`) serializes
+    // with us. Lock order: `game_sessions` -> `game_answers` -> `question_stats`
+    // / `rejected_answers`; `finishGame` does not update those child tables, so
+    // no deadlock cycle is possible.
+    const [sessionRow] = await tx
+      .select({
+        endedAt: gameSessions.endedAt,
+        expired: sql<boolean>`now() >= ${gameSessions.startedAt} + (${MAX_SESSION_AGE_MS} * interval '1 millisecond')`,
+      })
+      .from(gameSessions)
+      .where(eq(gameSessions.id, sessionId))
+      .for("share");
+
+    if (!sessionRow || sessionRow.endedAt !== null || sessionRow.expired) {
+      return { status: "finished" };
+    }
+
+    // Try claiming the row from each open state in order so we know whether this
+    // is the first resolution (UPDATE ... RETURNING cannot return the old value).
+    // `unanswered` is always tried first. A pass only counts as "new" from an
+    // untouched row: re-passing on the second lap refreshes `answeredAt`
+    // without inflating `passed`. An answer transitions from any open state.
     const claimOrder: readonly GameAnswerOutcome[] = isPass
       ? ["unanswered"]
       : ["unanswered", ...OPEN_OUTCOMES.filter((state) => state !== "unanswered")];
 
     let claimedFrom: GameAnswerOutcome | null = null;
-    // Veritabanının hesapladığı süre; avg_answer_ms bundan beslenir.
     let elapsedMs = 0;
     for (const from of claimOrder) {
       const claimed = await tx
@@ -168,30 +191,28 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
     }
 
     if (claimedFrom === null) {
-      // Kaybettik: satırı başka bir istek bizden önce çözdü. Sayaç yok.
+      // Lost the race: another request resolved the row first. No counters.
       if (isPass) {
-        // Zaten pas geçilmiş bir harfin yeniden pas geçilmesi: satır eskisi
-        // gibi güncellenir (answered_at, sonraki cevabın elapsed_ms
-        // referansıdır) ama passed tekrar sayılmaz.
+        // Re-passing an already-passed letter updates `answeredAt` (reference
+        // for the eventual answer's `elapsedMs`) without incrementing `passed`.
         const refreshed = await tx
           .update(gameAnswers)
           .set(values)
           .where(and(eq(gameAnswers.id, current.id), eq(gameAnswers.outcome, "passed")))
           .returning({ id: gameAnswers.id });
-        if (refreshed.length > 0) return "passed" as const;
+        if (refreshed.length > 0) return { status: "ok", outcome: "passed" };
       }
 
-      // Yanıt, bizim hesapladığımızı değil gerçekten saklanan durumu bildirir.
+      // Report the actually stored outcome, not the one we computed.
       const [stored] = await tx
         .select({ outcome: gameAnswers.outcome })
         .from(gameAnswers)
         .where(eq(gameAnswers.id, current.id));
-      return stored.outcome;
+      return { status: "ok", outcome: stored.outcome };
     }
 
-    // Buradan sonrası SADECE satırı biz değiştirdiysek çalışır. Soru bu
-    // oturumda hiç dokunulmamışken çözüldüyse ilk kez sonuçlanmıştır; pas →
-    // sonra cevap gibi ikinci sonuçlanmada shown tekrar artmaz.
+    // Runs ONLY if we transitioned the row. `shown` increments only when the
+    // question had never been touched in this session (`unanswered` -> *).
     const shownDelta = claimedFrom === "unanswered" ? 1 : 0;
 
     if (result.outcome === "correct" || result.outcome === "wrong") {
@@ -210,13 +231,8 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
             shown: sql`${questionStats.shown} + ${shownDelta}`,
             correct: sql`${questionStats.correct} + ${result.outcome === "correct" ? 1 : 0}`,
             wrong: sql`${questionStats.wrong} + ${result.outcome === "wrong" ? 1 : 0}`,
-            // Ortalama, satırın KENDİ değerlerinden SQL'de hesaplanır: SET
-            // ifadesi güncelleme öncesi satırı görür ve yazma satır kilidinin
-            // altında bittiği için eşzamanlı iki cevap birbirinin örneklemini
-            // ezemez. JS'te okuyup yazmak (eski hâl) iki işlemin aynı eski
-            // satırı okumasına, ikincinin ortalamayı kendi hesabıyla üstüne
-            // yazmasına açıktı. coalesce: yalnız pas almış satırda ortalama
-            // null'dır ve orada correct + wrong zaten 0'dır.
+            // Mean computed in SQL from the row's own values under its row lock
+            // so concurrent answers never overwrite each other's sample.
             avgAnswerMs: sql`(round((coalesce(${questionStats.avgAnswerMs}, 0) * (${questionStats.correct} + ${questionStats.wrong}) + ${elapsedMs})::numeric / (${questionStats.correct} + ${questionStats.wrong} + 1)))::int`,
             updatedAt: new Date(),
           },
@@ -238,8 +254,7 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
         }
       }
     } else {
-      // Anında pas: harfe ilk dokunuşta eşiğin altında pas geçildiyse ipucu
-      // okunmadı sayılır. İkinci tur pas (refresh yolu) buraya hiç gelmez.
+      // Instant pass: skipped on first touch within INSTANT_PASS_MS.
       const instantPassDelta =
         claimedFrom === "unanswered" && elapsedMs <= INSTANT_PASS_MS ? 1 : 0;
       await tx
@@ -256,8 +271,6 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
         });
     }
 
-    return result.outcome;
+    return { status: "ok", outcome: result.outcome };
   });
-
-  return { status: "ok", outcome };
 }

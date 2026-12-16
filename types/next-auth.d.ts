@@ -1,8 +1,8 @@
 import type { DefaultSession } from "next-auth";
 
 /**
- * Oturumdaki kullanıcıya rolla'ya özel alanları ekler. auth.ts'teki session
- * callback'i bunları dolduruyor; burada sadece tip tarafını beyan ediyoruz.
+ * Adds rolla-specific fields to the session user. The session callback in
+ * auth.ts populates them; this file provides the TypeScript declaration.
  */
 declare module "next-auth" {
   interface Session {

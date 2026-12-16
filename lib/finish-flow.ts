@@ -1,23 +1,15 @@
 /**
- * Oyunu bitirme akışı: tek uçan istek, başarısızlıkta "bitiriliyor" durumundan
- * ÇIKMA ve elle tekrar deneme. PlayClient hook kullandığı için düz testte
- * çalıştırılamıyor; akışın kendisi burada, state ve yan etkiler `actions` ve
- * `onStateChange` ile dışarıdan veriliyor.
+ * Finish-game flow: single in-flight request, clearing "finishing" on failure,
+ * and manual retries. Separated from PlayClient (which uses React hooks) so
+ * it can be unit tested; state and side effects are injected via `actions` and
+ * `onStateChange`.
  *
- * Eskiden `finishGame` `finishingRef`i bir kez true yapıp bırakıyordu: istek
- * başarısız olursa (ya da hiç dönmezse) oyun "bitiriliyor"da sonsuza dek asılı
- * kalıyor, sonuç ekranı gelmiyor, tekrar deneme yok, sunucuda `game_sessions.
- * ended_at` boş kalıyordu — beş dakikalık oyunun tamamı kayıptı.
- *
- * Şimdi:
- *  - Başarısızlıkta (OK olmayan yanıt, ağ hatası, 10 sn zaman aşımı, bozuk gövde)
- *    kilit açılır ve `failed` olur; arayüz mesaj + "Tekrar dene" gösterir.
- *  - "manual" tetikleyici (buton, "bitir" yazmak, son harf) her zaman yeniden dener.
- *  - "auto" tetikleyici (süre dolunca her saniye çalışan sayaç) başarısız bir
- *    denemeden sonra SUSAR: yoksa sunucu zaten zorlanırken saniyede bir istek
- *    yağdırılır. Oyuncu elle tekrar dener.
- *  - Bir kez başarıyla bitince bir daha istek atılmaz (sunucu ended_at'i her
- *    bitirmede yeniden yazıyor).
+ *  - On failure (non-OK response, network error, 10s timeout, garbled body),
+ *    the lock releases and `failed` becomes true so the UI can show "Try again".
+ *  - `"manual"` trigger (button, end-game command, last letter) always retries.
+ *  - `"auto"` trigger (timer tick after expiration) pauses after a failed
+ *    attempt so it does not hammer a struggling server every second.
+ *  - Once finished successfully, subsequent calls are no-ops.
  */
 import { createSingleFlight } from "./single-flight";
 import { TEXTS } from "./texts";
@@ -25,15 +17,15 @@ import type { FinishResult, SubmitFinishResult } from "./submit-finish";
 
 export const FINISH_REQUEST_FAILED_MESSAGE = TEXTS.tr.game.finishFailed;
 
-/** "auto": süre dolması gibi otomatik tetikleyici. "manual": oyuncunun kendi eylemi. */
+/** `"auto"`: timer expiration. `"manual"`: player-initiated finish or retry. */
 export type FinishTrigger = "auto" | "manual";
 
 export type FinishState = {
-  /** Bir bitirme isteği uçuyor. */
+  /** A finish request is currently in flight. */
   busy: boolean;
-  /** SON tamamlanan deneme başarısız oldu (tekrar deneme sürerken de true kalır). */
+  /** The last completed attempt failed (remains true while retrying). */
   failed: boolean;
-  /** SON başarısız deneme 429 ile reddedildiyse beklenecek saniye; değilse null. */
+  /** Retry delay in seconds if the last failed attempt got 429; otherwise null. */
   retryAfterSeconds: number | null;
 };
 
@@ -78,8 +70,7 @@ export function createFinishFlow(onStateChange?: (state: FinishState) => void): 
             failedRetryAfter = result.retryAfterSeconds ?? null;
           }
         } catch {
-          // `submit` fırlatmamalı; yine de beklenmedik bir hata oyuncuyu
-          // "bitiriliyor"da bırakmasın — başarısızlık sayılır, tekrar denenir.
+          // `submit` should not throw, but never leave the player stuck on "finishing".
           failed = true;
           failedRetryAfter = null;
         }

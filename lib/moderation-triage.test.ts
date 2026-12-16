@@ -196,9 +196,8 @@ describe("getSuspiciousQuestions — broken verdicts from members", () => {
   });
 
   it("below the consensus only: 3 broken + 2 sound listed, 3 broken + 1 sound not", async () => {
-    // Öyle bir aktif soru ancak bir yönetici geri getirerek ya da bir sağlam hükmü
-    // geri alarak oluşabilir; kural konsensüsle AYNI olduğundan böyle satır
-    // listenin işi değildir — konsensüs çoktan hükmetmiştir.
+    // With production consensus thresholds, 3 broken vs 2 sound is below
+    // consensus so it belongs in triage; 3 broken vs 1 sound meets consensus.
     const unsettled = await questionWith(null, "z");
     for (let i = 0; i < 3; i++) await verdictOn(unsettled, "broken");
     for (let i = 0; i < 2; i++) await verdictOn(unsettled, "sound");

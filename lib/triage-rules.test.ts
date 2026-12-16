@@ -102,9 +102,8 @@ describe("triageReasons — broken verdicts from members", () => {
   });
 
   it("flags only what the consensus has NOT already settled: 3 broken + 2 sound yes, 3 broken + 1 sound no", () => {
-    // Üretim sayılarıyla (konsensüs: en az 3 hatalı, hatalı sağlamın en az
-    // 2 katı): 3+2 konsensüsün altında — listeyle; 3+1 kuralı dolduruyor —
-    // öyle bir soru zaten karantinaya girmiş olmalıydı, listenin işi değil.
+    // With production thresholds (consensus: >= 3 broken and >= 2x sound):
+    // 3+2 is below consensus (listed in triage); 3+1 meets consensus (not listed).
     expect(triageReasons(facts({ brokenVerdicts: 3, soundVerdicts: 2 }))).toEqual(["broken_verdicts"]);
     expect(triageReasons(facts({ brokenVerdicts: 3, soundVerdicts: 1 }))).toEqual([]);
     expect(triageReasons(facts({ brokenVerdicts: 4, soundVerdicts: 1 }))).toEqual([]);

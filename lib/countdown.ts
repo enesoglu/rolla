@@ -1,4 +1,4 @@
-/** Oyun süresi — 5 dakika. */
+/** Round duration — 5 minutes. */
 export const GAME_DURATION_MS = 5 * 60 * 1000;
 
 export function remainingSeconds(startedAt: number, durationMs: number, now: number): number {

@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
- * `globalThis`'e sahte AudioContext/localStorage koyup modülü HER
- * senaryoda yeniden import ediyoruz — sound.ts'in modül-seviyesi
- * AudioContext cache'i (sharedContext) testler arasında sızmasın.
+ * Stubs AudioContext/localStorage on `globalThis` and re-imports `sound.ts`
+ * per test so module-level `sharedContext` never leaks across cases.
  */
 afterEach(() => {
   delete (globalThis as { AudioContext?: unknown }).AudioContext;
@@ -67,14 +66,14 @@ function installFakeAudioContext() {
 }
 
 describe("lib/sound", () => {
-  it("AudioContext kullanılamadığında playCorrect() hata fırlatmaz", async () => {
+  it("does not throw from playCorrect() when AudioContext is unavailable", async () => {
     delete (globalThis as { AudioContext?: unknown }).AudioContext;
     const { playCorrect } = await import("./sound");
 
     expect(() => playCorrect()).not.toThrow();
   });
 
-  it("setMuted(true) sonrası playCorrect() hiç osilatör oluşturmuyor", async () => {
+  it("does not create oscillators after setMuted(true)", async () => {
     const oscillators = installFakeAudioContext();
     (globalThis as { localStorage?: unknown }).localStorage = createFakeStorage();
 
@@ -90,7 +89,7 @@ describe("lib/sound", () => {
     expect(oscillators.length).toBe(countBeforeMute);
   });
 
-  it("tercih localStorage'a yazılıyor ve okunuyor", async () => {
+  it("persists and reads mute preference via localStorage", async () => {
     const storage = createFakeStorage();
     (globalThis as { localStorage?: unknown }).localStorage = storage;
 

@@ -1,16 +1,11 @@
 /**
- * Oyunu bitirme isteğinin istemci tarafı. Hata yolu cevap isteğiyle AYNI kod
- * (lib/post-json.ts): OK olmayan yanıt, ağ hatası, 10 sn zaman aşımı, bozuk gövde.
- *
- * Eskiden `finishGame` `res.ok`'a hiç bakmıyor, zaman aşımı yoktu ve gövdeyi
- * doğrulamadan kullanıyordu; başarısız bir istekten sonra oyun "bitiriliyor"
- * durumunda sonsuza dek asılı kalıyordu — cevap isteği hatasından daha ağır:
- * orada oyuncu bir soruyu, burada beş dakikalık oyunun tamamını kaybediyordu.
+ * Client side of the finish-game request. Shares error handling with
+ * `lib/post-json.ts` (non-OK response, network error, 10s timeout, garbled body).
  */
 import { postJson, type RequestFailure, type RequestOptions } from "./post-json";
 import type { AnswerKeyItem, SessionSummary } from "./session";
 
-/** Sonuç ekranının okuduğu alanlar; sunucu yanıtı bunun üst kümesi. */
+/** Fields read by the results screen; the server response is a superset. */
 export type FinishResult = SessionSummary & { answerKey: AnswerKeyItem[] };
 
 export type SubmitFinishResult = { ok: true; result: FinishResult } | RequestFailure;
@@ -39,9 +34,8 @@ function isAnswerKeyItem(value: unknown): value is AnswerKeyItem {
 }
 
 /**
- * Yalnızca sonuç ekranının gerçekten okuduğu alanları doğrular. 2xx gelip gövdesi
- * bozuk olan yanıt (ör. bir proxy'nin HTML hata sayfası) sonuç ekranını
- * çökertmesin, başarısızlık sayılıp tekrar denensin.
+ * Validates only the fields the results screen reads so a malformed 2xx body
+ * (e.g. a proxy HTML error page) is treated as a retryable failure.
  */
 export function parseFinishResult(json: unknown): FinishResult | null {
   if (!isObject(json)) return null;

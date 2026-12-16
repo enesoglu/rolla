@@ -1,9 +1,9 @@
 /**
- * Cevap eşleştirme ve oyun durumu makinesi. Normalizasyon TEK KAYNAK
- * (`db/normalize.ts#normalizeAnswer`) üzerinden yapılır, burada ikinci bir
- * kopyası yazılmaz.
+ * Answer matching and game state machine. Normalization goes through a SINGLE
+ * SOURCE (`db/normalize.ts#normalizeAnswer`); no second copy is written here.
  */
 import { normalizeAnswer } from "../db/normalize";
+import { DEFAULT_LOCALE, type Locale } from "./texts";
 
 export type GameAnswerOutcome = "correct" | "wrong" | "passed" | "unanswered";
 
@@ -15,22 +15,24 @@ export function matchAnswer(
   return normalized.length > 0 && acceptedNormalized.has(normalized);
 }
 
-const END_GAME_COMMAND = normalizeAnswer("bitir");
+const END_GAME_COMMANDS: Record<Locale, string> = {
+  tr: normalizeAnswer("bitir"),
+  en: normalizeAnswer("finish"),
+};
 
 /**
- * Cevap kutusuna "bitir" yazıp göndermek oturumu erken
- * bitirir. Cevabı gerçekten "bitir" olan bir soru varsa bu kural onu
- * gölgeler — o soru hiçbir zaman doğru cevaplanamaz; kabul edilebilir ödün.
+ * Typing the end-game command ("bitir" in Turkish, "finish" in English) ends
+ * the session early. If a question's actual answer were that word, this rule
+ * shadows it — an acceptable trade-off.
  */
-export function isEndGameCommand(rawInput: string): boolean {
-  return normalizeAnswer(rawInput) === END_GAME_COMMAND;
+export function isEndGameCommand(rawInput: string, locale: Locale = DEFAULT_LOCALE): boolean {
+  return normalizeAnswer(rawInput) === END_GAME_COMMANDS[locale];
 }
 
 /**
- * resolveOutcome'un üzerine yazmaya izin verdiği (terminal olmayan) durumlar.
- * Veritabanındaki korumalı UPDATE'ler (lib/record-answer.ts) aynı kümeyi
- * kullanır; ikisi ayrışırsa sayaç koruması sessizce bozulur, bu yüzden test
- * (answer.test.ts) ikisinin uyuştuğunu doğrular.
+ * Non-terminal outcomes that `resolveOutcome` allows overwriting.
+ * Guarded DB UPDATEs in `lib/record-answer.ts` use the same set;
+ * `answer.test.ts` verifies the two stay in sync.
  */
 export const OPEN_OUTCOMES = ["unanswered", "passed"] as const satisfies readonly GameAnswerOutcome[];
 
@@ -41,9 +43,9 @@ export type ResolveResult =
   | { allowed: false; outcome: GameAnswerOutcome; reason: "already_resolved" };
 
 /**
- * unanswered|passed -> passed (pas)
- * unanswered|passed -> correct|wrong (cevap, terminal)
- * correct|wrong -> * reddedilir: aynı soruya iki kez doğru cevap verilemez.
+ * unanswered|passed -> passed (pass)
+ * unanswered|passed -> correct|wrong (answer, terminal)
+ * correct|wrong -> * rejected: a question cannot be answered twice.
  */
 export function resolveOutcome(
   currentOutcome: GameAnswerOutcome,

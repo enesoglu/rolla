@@ -1,5 +1,5 @@
-// DB'ye dokunuyor: hedef yerel değilse ya da NODE_ENV=production ise çalışmayı
-// reddeder. DB'ye dokunan ilk import'tan ÖNCE gelmek zorunda (bkz. tests/db-test-guard.test.ts).
+// Touches the DB: refuses to run unless the target is local and NODE_ENV !== "production".
+// Must precede the first import that touches the DB (see tests/db-test-guard.test.ts).
 import "../tests/support/require-local-database";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -25,7 +25,7 @@ import { recordAnswer } from "./record-answer";
 beforeAll(warmPool);
 afterEach(cleanupFixtures);
 
-/** Gerçek bir oyun kurulumu gibi: her harf için bir soru, tek oturum. */
+/** Simulates real game setup: one question per letter, one session. */
 async function startGame(letters: string[] = ["a", "b", "c"]) {
   const userId = await createUser();
   const questionIds = await Promise.all(letters.map((letter) => createQuestion(letter)));
@@ -41,7 +41,7 @@ const shownOf = async (questionIds: number[]) =>
   Promise.all(questionIds.map(async (id) => (await statsFor(id)).shown));
 
 describe("createGameSession", () => {
-  it("her soru için önceden yazılmış, cevapsız bir satır oluşturur", async () => {
+  it("creates one pre-inserted unanswered row per question", async () => {
     const game = await startGame(["a", "b", "c"]);
 
     const rows = await db
@@ -54,7 +54,7 @@ describe("createGameSession", () => {
     expect(rows.every((r) => r.outcome === "unanswered" && r.submittedAnswer === null)).toBe(true);
   });
 
-  it("oturum kullanıcıya bağlı ve henüz bitmemiş", async () => {
+  it("links the session to the user with endedAt=null", async () => {
     const game = await startGame();
 
     const [session] = await db
@@ -66,7 +66,7 @@ describe("createGameSession", () => {
     expect(session.endedAt).toBeNull();
   });
 
-  it("locale verilmezse oturum 'tr' olur — mevcut çağrılar değişmez", async () => {
+  it("defaults locale to 'tr' when omitted", async () => {
     const game = await startGame(["a"]);
 
     const [session] = await db
@@ -77,7 +77,7 @@ describe("createGameSession", () => {
     expect(session.locale).toBe("tr");
   });
 
-  it("hangi havuzdan kurulduysa oturum o dili saklar", async () => {
+  it("stores the locale of the selected question pool", async () => {
     const userId = await createUser();
     const enQuestion = await createQuestion("w", { locale: "en" });
 
@@ -93,19 +93,19 @@ describe("createGameSession", () => {
   });
 });
 
-describe("shown — oyun açıp hiç oynamadan bitirmek hiçbir şey saymaz", () => {
-  it("oyun kurulunca hiçbir soru için question_stats satırı bile oluşmaz", async () => {
+describe("shown — opening and finishing without playing increments nothing", () => {
+  it("creates no question_stats row on game creation", async () => {
     const game = await startGame(["a", "b", "c"]);
 
     for (const questionId of game.questionIds) {
-      expect(await statsFor(questionId), `soru ${questionId}`).toMatchObject({
+      expect(await statsFor(questionId), `question ${questionId}`).toMatchObject({
         shown: 0,
         hasRow: false,
       });
     }
   });
 
-  it("hiç oynamadan bitirmek de hiçbir shown artırmaz", async () => {
+  it("increments no shown counters when finished without playing", async () => {
     const game = await startGame(["a", "b", "c"]);
 
     const finished = await finishGame({ userId: game.userId, sessionId: game.sessionId });
@@ -121,14 +121,14 @@ describe("shown — oyun açıp hiç oynamadan bitirmek hiçbir şey saymaz", ()
     ]);
 
     for (const questionId of game.questionIds) {
-      expect(await statsFor(questionId), `soru ${questionId}`).toMatchObject({
+      expect(await statsFor(questionId), `question ${questionId}`).toMatchObject({
         shown: 0,
         hasRow: false,
       });
     }
   });
 
-  it("yalnızca gerçekten sonuçlanan harfler gösterilmiş sayılır; ulaşılmayan sayılmaz", async () => {
+  it("marks only resolved letters as shown; unreached letters do not count", async () => {
     const game = await startGame(["a", "b", "c"]);
     const [qa, qb] = game.questionIds;
 
@@ -146,7 +146,7 @@ describe("shown — oyun açıp hiç oynamadan bitirmek hiçbir şey saymaz", ()
       answer: "",
       explicitPass: false,
     });
-    // "c" harfine hiç ulaşılmadı.
+    // Letter "c" was never reached.
 
     const finished = await finishGame({ userId: game.userId, sessionId: game.sessionId });
     expect(finished.status).toBe("ok");
@@ -154,7 +154,7 @@ describe("shown — oyun açıp hiç oynamadan bitirmek hiçbir şey saymaz", ()
     expect(await shownOf(game.questionIds)).toEqual([1, 1, 0]);
   });
 
-  it("oyunu iki kez bitirmek shown'ı değiştirmez", async () => {
+  it("does not change shown when finishGame is called twice", async () => {
     const game = await startGame(["a", "b"]);
     await recordAnswer({
       userId: game.userId,
@@ -171,8 +171,8 @@ describe("shown — oyun açıp hiç oynamadan bitirmek hiçbir şey saymaz", ()
   });
 });
 
-describe("finishGame — route'tan taşınırken davranış korundu", () => {
-  it("sonuçları game_sessions'a yazar ve oturumu kapatır", async () => {
+describe("finishGame — session closing and ownership", () => {
+  it("writes summary to game_sessions and closes the session", async () => {
     const game = await startGame(["a", "b", "c"]);
     const [qa, qb] = game.questionIds;
     const play = (questionId: number, answer: string) =>
@@ -193,7 +193,6 @@ describe("finishGame — route'tan taşınırken davranış korundu", () => {
 
     expect(finished.result.sessionId).toBe(game.sessionId);
     expect(finished.result).toMatchObject({ correctCount: 0, wrongCount: 1, passCount: 1 });
-    // Süre tek saatten (veritabanı) geldiği için tam sayı ve negatif olamaz.
     expect(Number.isInteger(finished.result.durationSeconds)).toBe(true);
     expect(finished.result.durationSeconds).toBeGreaterThanOrEqual(0);
 
@@ -206,7 +205,7 @@ describe("finishGame — route'tan taşınırken davranış korundu", () => {
     expect(session.durationSeconds).toBe(finished.result.durationSeconds);
   });
 
-  it("başkasının oturumunu bitiremez ve cevap anahtarını okuyamaz", async () => {
+  it("cannot finish another player's session or read its answer key", async () => {
     const game = await startGame(["a"]);
     const intruderId = await createUser();
 
@@ -220,19 +219,19 @@ describe("finishGame — route'tan taşınırken davranış korundu", () => {
     expect(session.endedAt).toBeNull();
   });
 
-  it("olmayan oturum için not_found döner", async () => {
+  it("returns not_found for a missing session", async () => {
     const userId = await createUser();
 
     expect(await finishGame({ userId, sessionId: 2147483647 })).toEqual({ status: "not_found" });
   });
 });
 
-describe("finishGame — süre tek saatten (veritabanı) gelir", () => {
+describe("finishGame — duration uses a single clock (database)", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  /** Oturumu, veritabanı saatiyle `seconds` saniye önce başlamış yapar. */
+  /** Sets the session's startedAt to `seconds` ago on the DB clock. */
   async function backdateStart(sessionId: number, seconds: number) {
     await db
       .update(gameSessions)
@@ -244,10 +243,10 @@ describe("finishGame — süre tek saatten (veritabanı) gelir", () => {
     (await db.select().from(gameSessions).where(eq(gameSessions.id, sessionId)))[0];
 
   it.each([
-    ["1 saat GERİDE", -HOUR_MS],
-    ["1 saat İLERİDE", HOUR_MS],
-    ["sapma yok", 0],
-  ])("uygulama saati %s olsa da durationSeconds negatif değil ve küçük; saklananla birebir aynı", async (_label, offset) => {
+    ["1h BEHIND", -HOUR_MS],
+    ["1h AHEAD", HOUR_MS],
+    ["no skew", 0],
+  ])("durationSeconds is non-negative, small, and matches stored value even when app clock is %s", async (_label, offset) => {
     const game = await startGame(["a"]);
     skewAppClock(offset);
 
@@ -260,16 +259,14 @@ describe("finishGame — süre tek saatten (veritabanı) gelir", () => {
 
     expect(Number.isInteger(durationSeconds)).toBe(true);
     expect(durationSeconds).toBeGreaterThanOrEqual(0);
-    // Oyun az önce açıldı: gerçek süre saniyeler, ±3600 değil.
     expect(durationSeconds).toBeLessThan(60);
-    // toBe: eskiden Math.round(-0.3) === -0 çıkıp Object.is ile 0'dan ayrılıyordu.
     expect((await storedSession(game.sessionId)).durationSeconds).toBe(durationSeconds);
   });
 
   it.each([
-    ["1 saat GERİDE", -HOUR_MS],
-    ["1 saat İLERİDE", HOUR_MS],
-  ])("uygulama saati %s olsa da ended_at veritabanı saatidir", async (_label, offset) => {
+    ["1h BEHIND", -HOUR_MS],
+    ["1h AHEAD", HOUR_MS],
+  ])("endedAt uses DB clock even when app clock is %s", async (_label, offset) => {
     const game = await startGame(["a"]);
     skewAppClock(offset);
 
@@ -282,9 +279,9 @@ describe("finishGame — süre tek saatten (veritabanı) gelir", () => {
   });
 
   it.each([
-    ["1 saat GERİDE", -HOUR_MS],
-    ["1 saat İLERİDE", HOUR_MS],
-  ])("gerçek süreyi (DB'de 90 sn önce başlayan oyun) uygulama saati %s olsa da doğru ölçer", async (_label, offset) => {
+    ["1h BEHIND", -HOUR_MS],
+    ["1h AHEAD", HOUR_MS],
+  ])("measures real elapsed duration (90s ago on DB) even when app clock is %s", async (_label, offset) => {
     const game = await startGame(["a"]);
     await backdateStart(game.sessionId, 90);
     skewAppClock(offset);
@@ -298,9 +295,9 @@ describe("finishGame — süre tek saatten (veritabanı) gelir", () => {
     expect(finished.result.durationSeconds).toBeLessThan(95);
   });
 
-  it("başlangıç gelecekteyse (DB saati geri sarmış) süre 0'a sabitlenir; negatif ya da -0 olmaz", async () => {
+  it("if startedAt is in the future (DB clock stepped back), duration is clamped to 0, never negative or -0", async () => {
     const game = await startGame(["a"]);
-    await backdateStart(game.sessionId, -3600); // 1 saat GELECEKTE
+    await backdateStart(game.sessionId, -3600); // 1 hour in the future
 
     const finished = await finishGame({ userId: game.userId, sessionId: game.sessionId });
 
@@ -308,5 +305,39 @@ describe("finishGame — süre tek saatten (veritabanı) gelir", () => {
     if (finished.status !== "ok") return;
     expect(Object.is(finished.result.durationSeconds, 0)).toBe(true);
     expect((await storedSession(game.sessionId)).durationSeconds).toBe(0);
+  });
+
+  it("caps durationSeconds at 300 when startedAt is older than the round duration", async () => {
+    const game = await startGame(["a"]);
+    await backdateStart(game.sessionId, 600);
+
+    const finished = await finishGame({ userId: game.userId, sessionId: game.sessionId });
+
+    expect(finished.status).toBe("ok");
+    if (finished.status !== "ok") return;
+    expect(finished.result.durationSeconds).toBe(300);
+    expect((await storedSession(game.sessionId)).durationSeconds).toBe(300);
+  });
+
+  it("is idempotent: calling finishGame twice preserves the original endedAt and durationSeconds", async () => {
+    const game = await startGame(["a"]);
+    await backdateStart(game.sessionId, 42);
+
+    const first = await finishGame({ userId: game.userId, sessionId: game.sessionId });
+    expect(first.status).toBe("ok");
+    if (first.status !== "ok") return;
+    const sessionAfterFirst = await storedSession(game.sessionId);
+
+    // Move startedAt further back so a non-idempotent second call would recompute a different duration.
+    await backdateStart(game.sessionId, 200);
+
+    const second = await finishGame({ userId: game.userId, sessionId: game.sessionId });
+    expect(second.status).toBe("ok");
+    if (second.status !== "ok") return;
+    const sessionAfterSecond = await storedSession(game.sessionId);
+
+    expect(second.result.durationSeconds).toBe(first.result.durationSeconds);
+    expect(sessionAfterSecond.durationSeconds).toBe(sessionAfterFirst.durationSeconds);
+    expect(sessionAfterSecond.endedAt?.getTime()).toBe(sessionAfterFirst.endedAt?.getTime());
   });
 });

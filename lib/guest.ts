@@ -49,10 +49,10 @@ export function guestCookie(key: string) {
 }
 
 /**
- * The visitor's IP as the reverse proxy reports it. The proxy always overwrites this
- * header (Cloudflare's CF-Connecting-IP for requests from Cloudflare, the TCP
- * peer otherwise) and the app listens only on localhost, so a visitor cannot
- * set it. Without it (local development) every guest shares one key.
+ * The visitor's IP as reported by the reverse proxy. The reverse proxy always
+ * overwrites this header (e.g. Cloudflare's CF-Connecting-IP or the TCP peer)
+ * and the app listens only on localhost, so a visitor cannot spoof it. Without
+ * it (local development) every guest shares one bucket.
  */
 export function clientIp(request: Request): string {
   const ip = request.headers.get("x-rolla-client-ip")?.trim();
@@ -82,6 +82,6 @@ function ipv6Slash64(ip: string): string {
   const tailGroups = tail === undefined ? [] : tail ? tail.split(":") : [];
   const missing = tail === undefined ? 0 : 8 - headGroups.length - tailGroups.length;
   const groups = [...headGroups, ...Array(Math.max(0, missing)).fill("0"), ...tailGroups];
-  const prefix = groups.slice(0, 4).map((g) => (g.replace(/^0+(?=.)/, "") || "0").toLocaleLowerCase("tr-TR"));
+  const prefix = groups.slice(0, 4).map((g) => (g.replace(/^0+(?=.)/, "") || "0").toLocaleLowerCase("en-US"));
   return `${prefix.join(":")}::/64`;
 }

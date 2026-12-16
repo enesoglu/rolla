@@ -1,22 +1,18 @@
 /**
- * "Sözlük kontrolü" modunun sunucu tarafı: hangi
- * soru üyenin karşısına çıkar, ve verilen hüküm ne yapar.
+ * Server-side implementation of the dictionary/question review mode: which
+ * question is shown to a member, and what a verdict does.
  *
- * Kuyruk tarafı (GET) üyeye asla havuzu devretmez: yalnız kendi BİTMİŞ
- * oyunundan, yayındaki, henüz hükmetmediği sorular gelir — cevap orada
- * zaten görüldüğü için hiçbir şey spoiler olmaz ve havuzda gezinip toplu
- * hüküm yağdırmak mümkün değildir (şikâyet uç noktasıyla aynı ilke). En az
- * canlı hükümlü soru önce gelir: konsensüse en yakın sorular tamamlanır.
+ * The queue (GET) never exposes the whole pool: it only returns active
+ * questions from the member's own FINISHED games that they have not yet
+ * judged. Questions with the fewest live verdicts come first.
  *
- * Hüküm tarafı (POST) aynı fikri tek satırda taşır: aynı hüküm ikinci kez
- * hiçbir şeyi değiştirmez, fikir değişikliği satırı günceller (unique
- * (question_id, user_id)). Konsensüs — en az `minBrokenVerdicts` canlı
- * "hatalı" ve "sağlam"ın `brokenOverSound` katı fazlası — TEK işlemde,
- * soru satırı kilitliyken uygulanır (bkz. lib/resolve-report.ts): aynı anda
- * hüküm veren iki üye tek revizyon üretir, ikincisi kilidi bekleyip sorunun
- * çoktan `quarantined` olduğunu görür. Sayılar
- * lib/moderation-thresholds.ts'tedir; "canlı" hüküm = geri alınmamış VE
- * katkısı geri alınmamış üyeden (katkı geri alınınca inceleme de geçersiz olur).
+ * Submitting a verdict (POST) is idempotent on repeat verdicts and updates on
+ * opinion change (`unique (question_id, user_id)`). Consensus — at least
+ * `minBrokenVerdicts` live `broken` verdicts and `broken >= brokenOverSound * sound`
+ * — is evaluated inside a single transaction while locking the question row
+ * (same style as lib/resolve-report.ts). Thresholds live in
+ * lib/moderation-thresholds.ts; a "live" verdict is un-reverted and from a
+ * member whose contributions have not been revoked.
  */
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, notExists, sql } from "drizzle-orm";
 
@@ -38,23 +34,23 @@ import {
   type ReviewConsensusThresholds,
 } from "./moderation-thresholds";
 
-/** Üyenin soruya verebileceği üç hüküm; "unsure" cezasızdır. */
+/** The three verdicts a member can submit; `"unsure"` carries no penalty. */
 export type Verdict = "sound" | "broken" | "unsure";
 
 export type ReviewQuestion = {
   questionId: number;
   letter: string;
   clue: string;
-  /** Kanonik cevap, üyenin plakalarda göreceği yazım. */
+  /** Canonical answer shown to the reviewer. */
   answer: string | null;
 };
 
-/** Canlı hüküm: geri alınmamış VE katkısı geri alınmamış üyeden. */
+/** Live review: neither reverted nor from a revoked member. */
 function isLiveReview() {
   return and(isNull(questionReviews.revertedAt), isNull(users.contributionsRevokedAt));
 }
 
-/** Canlı hüküm sayısı, soru başına: kuyruğun sırası bunu okur. */
+/** Live verdict count per question, used to order the queue. */
 async function liveVerdictCountsByQuestion(): Promise<Map<number, number>> {
   const rows = await db
     .select({ questionId: questionReviews.questionId, count: sql<number>`count(*)::int` })
@@ -67,9 +63,7 @@ async function liveVerdictCountsByQuestion(): Promise<Map<number, number>> {
 }
 
 /**
- * Soru üyenin kendi BİTMİŞ oyununda yer aldı mı? (session_id, userId) sahipli
- * oturumla birleştirilen `game_answers` satırı hem sahipliği hem oynamayı tek
- * adımta doğrular; `ended_at` bitmiş oyunu ayırır.
+ * Whether the question appeared in one of the member's FINISHED games.
  */
 function playedInFinishedGame(userId: string) {
   return db
@@ -85,7 +79,7 @@ function playedInFinishedGame(userId: string) {
     );
 }
 
-/** Üye bu soruya daha önce hüküm verdi mi? (Geri alınmış hüküm de hükümdür.) */
+/** Whether the member has already judged this question (even if later reverted). */
 function alreadyJudgedBy(userId: string) {
   return db
     .select({ one: sql`1` })
@@ -94,12 +88,9 @@ function alreadyJudgedBy(userId: string) {
 }
 
 /**
- * Üyenin karşısına çıkacak tek soru: yayında, kendi bitmiş oyunundan, henüz
- * hükmetmediği; canlı hükümü en az olan. Eşitlikte Türkçe alfabe sırası,
- * sonra id — sıra kararlı olsun diye (JS'in varsayılan sıralaması Türkçe için
- * yanlıştır, bkz. lib/alphabet.ts). Adaylar ve canlı sayılar ayrı sorgularda
- * gelir, JavaScript'te birleşir (lib/moderation-triage.ts ile aynı yol): sıra
- * anlık bir resim ister, satır kilidi gerekmez.
+ * Picks the next question to review: active, played in a finished game by
+ * `userId`, not yet judged by `userId`, ordered by fewest live verdicts, then
+ * Turkish alphabet order, then question id.
  */
 export async function pickReviewQuestion(userId: string): Promise<ReviewQuestion | null> {
   const candidates = await db
@@ -129,7 +120,7 @@ export async function pickReviewQuestion(userId: string): Promise<ReviewQuestion
 
   const chosen = candidates[0];
 
-  // Kanonik cevap: üye cevabın "doğru" yazımını görür; yoksa ilk kabul edilen.
+  // Canonical answer first; falls back to the first accepted answer.
   const [answer] = await db
     .select({ answerText: acceptedAnswers.answerText })
     .from(acceptedAnswers)
@@ -146,9 +137,8 @@ export async function pickReviewQuestion(userId: string): Promise<ReviewQuestion
 }
 
 /**
- * Üyenin bugün verdiği hüküm sayısı ("Bugün 12 soruya baktın"). "Bugün"
- * İstanbul günüdür — sunucu UTC'de koşabilir; saat referansı her zaman
- * veritabanının `now()`'ı (uygulama saatinin değil).
+ * Number of verdicts submitted by `userId` today (Europe/Istanbul calendar day,
+ * measured on the DB clock).
  */
 export async function countJudgedToday(userId: string): Promise<number> {
   const [row] = await db
@@ -165,10 +155,8 @@ export async function countJudgedToday(userId: string): Promise<number> {
 }
 
 /**
- * GET'in seçtiği sorunun POST'ta da aynı kapıdan geçmesi: soru yayında VE
- * üyenin kendi bitmiş oyununda olmalı. POST'ta "henüz hükmetmediği" aranmaz:
- * aynı hüküm ikinci kez hiçbir şeyi değiştirmez, fikir değişikliği satırı
- * günceller — kapı oynanmışlığa, hüküm defterine değil.
+ * Gate shared between GET and POST: question must be active and played in a
+ * finished game by `userId`. Re-submitting or changing a verdict is allowed.
  */
 export async function canReviewQuestion(userId: string, questionId: number): Promise<boolean> {
   const [row] = await db
@@ -185,7 +173,7 @@ export async function canReviewQuestion(userId: string, questionId: number): Pro
   return row !== undefined;
 }
 
-/** Canlı hükümlerin hüküm başına dökümü; eksik hükümler sıfırdır. */
+/** Live verdict counts broken down by verdict; missing keys default to 0. */
 async function liveVerdictCounts(executor: DbExecutor, questionId: number) {
   const rows = await executor
     .select({ verdict: questionReviews.verdict, count: sql<number>`count(*)::int` })
@@ -208,10 +196,7 @@ async function liveVerdictCounts(executor: DbExecutor, questionId: number) {
 export type LiveVerdictTally = { broken: number; sound: number };
 
 /**
- * Canlı "hatalı" ve "sağlam" hükümlerin soru başına dökümü — moderatörün
- * şüpheli listesi için (lib/moderation-triage.ts). "Canlı" tanımı burada tek
- * yerde durur; liste de konsensüs de aynı sayıma baksın. Sağlam sayısı da
- * gerekir: "konsensüsün altında"yı söylemek, konsensüs kuralını bilmek demek.
+ * Live `broken` and `sound` counts per question for triage (lib/moderation-triage.ts).
  */
 export async function liveVerdictTallies(): Promise<Map<number, LiveVerdictTally>> {
   const rows = await db
@@ -224,7 +209,7 @@ export async function liveVerdictTallies(): Promise<Map<number, LiveVerdictTally
     .innerJoin(users, eq(users.id, questionReviews.userId))
     .where(
       and(
-        // Kuralın okuduğu iki hüküm: "hatalı" ve "sağlam". unsure sayılmaz.
+        // Only `broken` and `sound` enter the consensus rule; `unsure` is excluded.
         inArray(questionReviews.verdict, ["broken", "sound"]),
         isNull(questionReviews.revertedAt),
         isNull(users.contributionsRevokedAt),
@@ -243,46 +228,24 @@ export async function liveVerdictTallies(): Promise<Map<number, LiveVerdictTally
 }
 
 export type RecordReviewResult =
-  /** Hüküm yazıldı; konsensüs yok. */
+  /** Verdict recorded; consensus not met. */
   | { status: "recorded" }
-  /** Hüküm yazıldı ve bu hüküm konsensüsü doldurdu: soru karantinaya girdi. */
+  /** Verdict recorded and met consensus: question moved to quarantined. */
   | { status: "quarantined"; revisionId: number }
-  /** Kapı geçti ama satır kilidi alınırken soru yok oldu. */
+  /** Question disappeared before row lock was acquired. */
   | { status: "question_gone" }
-  /**
-   * Kapı geçti, bekledi, kilidi alınca soru artık yayında değildi (bir
-   * moderatör ya da başka bir konsensüs çekti). Hiçbir şey yazılmadı;
-   * uç nokta 403 verir.
-   */
+  /** Question is no longer active once locked (route returns 403). */
   | { status: "question_not_active" }
-  /**
-   * Kapı geçti, bekledi, kilidi alınca üyenin katkıları geri alınmıştı.
-   * Hiçbir şey yazılmadı; uç nokta 403 verir.
-   */
+  /** Member's contributions were revoked once locked (route returns 403). */
   | { status: "member_revoked" };
 
 /**
- * Bir hükmün kaydı VE konsensüsün uygulanışı, tek işlemde.
+ * Records a verdict and applies consensus quarantine in one transaction.
  *
- * KİLİT SIRASI, başka hiçbir sırayla değil: önce soru satırı
- * (`for no key update`, lib/resolve-report.ts ile aynı stil), sonra üyenin
- * `users` satırı (`for share`). Bu sıra iki iş için: aynı anda dolan iki
- * hüküm kuyruğa girer, ilki karantinaya alır, ikincisi kilidi bıraktıktan
- * sonra durumun `quarantined` olduğunu görür ve TEK revizyon kalır; ve
- * `for share`, üye satırını okumakla hükmü yazmak arasındaki boşluğu kapatar
- * — işlem açıkken bir geri alma O satıra yazamaz, geri alma ölse işlemden
- * sonra işler. Üye paneli (katkı geri alma) aynı sırayı izlemeli: soru
- * satırını kilitleyen her kod önce soruyu kilitler, sıralar kesişmez, kilit
- * takası (deadlock) çıkmaz.
- *
- * Kilitler alındıktan SONRA, hiçbir yazmadan önce iki kapı yinelenir: soru
- * hâlâ yayında olmalı VE üyenin katkıları hâlâ yerinde olmalı. Uç noktadaki
- * ön-okumalar bu bekleyiş sırasında bayatlayabilir — bir moderatör soruyu
- * çekebilir, bir yönetici üyeyi geri alabilir; karar kilit altındaki
- * okumadır. Aynı hüküm ikinci kez de HİÇ yazmaz: satır kilit altında
- * okunur, hüküm aynıysa ne güncelleme yapılır ne konsensüs yürütülür —
- * yoksa bir yeniden deneme, bir yöneticinin geri getirdiği bir soruyu hiç değişmemiş
- * bir hükümle ikinci kez karantinaya sokabilirdi.
+ * LOCK ORDER: `questions` (`FOR NO KEY UPDATE`) -> `users` (`FOR SHARE`),
+ * matching `lib/revoke-contributions.ts` so concurrent revocations and reviews
+ * never deadlock. Both active status and non-revoked membership are rechecked
+ * under the locks, and identical repeat verdicts are no-ops.
  */
 export async function recordReview(input: {
   userId: string;
@@ -294,7 +257,7 @@ export async function recordReview(input: {
   const consensus = input.consensus ?? REVIEW_CONSENSUS;
 
   return db.transaction(async (tx) => {
-    // Kilit 1/2: soru satırı.
+    // Lock 1/2: question row.
     const [question] = await tx
       .select({ status: questions.status })
       .from(questions)
@@ -302,9 +265,7 @@ export async function recordReview(input: {
       .for("no key update");
     if (!question) return { status: "question_gone" };
 
-    // Kilit 2/2: üye satırı. `for share` geri almayla SERİLEŞİR: işlem
-    // açıkken üye satırına geri alma yazamaz, bu okuma ile hüküm yazısı
-    // arasındaki boşluğa bir `contributions_revoked_at` giremez.
+    // Lock 2/2: reviewer row. `FOR SHARE` serializes with `revokeContributions`.
     const [reviewer] = await tx
       .select({ revokedAt: users.contributionsRevokedAt })
       .from(users)
@@ -313,9 +274,7 @@ export async function recordReview(input: {
     if (!reviewer || reviewer.revokedAt !== null) return { status: "member_revoked" };
     if (question.status !== "active") return { status: "question_not_active" };
 
-    // Aynı hüküm ikinci kez: satır olduğu gibi kalır, konsensüs yürütülmez.
-    // Fikir değişikliği satırı günceller, yeni satır doğurmaz (unique
-    // (question_id, user_id)); created_at korunur.
+    // Identical repeat verdict: leave row untouched and do not re-run consensus.
     const [existing] = await tx
       .select({ verdict: questionReviews.verdict })
       .from(questionReviews)
@@ -332,7 +291,7 @@ export async function recordReview(input: {
 
     const live = await liveVerdictCounts(tx, questionId);
 
-    // unsure hiçbir tarafta sayılmaz. Kural tek yerde: isConsensusMet.
+    // `unsure` does not count toward either side.
     if (!isConsensusMet(live.broken, live.sound, consensus)) {
       return { status: "recorded" };
     }
@@ -346,9 +305,9 @@ export async function recordReview(input: {
         type: "status_changed",
         before: { status: question.status },
         after: { status: "quarantined" },
-        // Sebep sayıları adlar: hangi hükümle çekildiği geriye izlenebilsin.
+        // Reason is shown in the moderation UI history.
         reason: `Üye konsensüsü: ${live.broken} hatalı, ${live.sound} sağlam hüküm.`,
-        // appliedByUserId bilinçli null: konsensüs otomatik uyguladı.
+        // appliedByUserId is intentionally null for automated consensus.
       })
       .returning({ id: questionRevisions.id });
 

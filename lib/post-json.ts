@@ -1,40 +1,31 @@
 /**
- * Oyunun sunucuya attığı JSON POST isteklerinin TEK hata yolu. Cevap isteği
- * (lib/submit-answer.ts) ve oyunu bitirme isteği (lib/submit-finish.ts) aynı
- * kodu kullanır: iki ayrı hata yolu zamanla ayrışır, biri düzeltilirken diğeri
- * unutulur — `finishGame` tam olarak böyle unutulmuştu.
+ * Single failure/timeout wrapper for game JSON POST requests. Both
+ * `lib/submit-answer.ts` and `lib/submit-finish.ts` go through here so error
+ * handling cannot drift between them.
  *
- * Ağ, sunucu hatası, zaman aşımı ve bozuk yanıtı TEK bir sonuç tipine indirger;
- * hiçbir durumda fırlatmaz. Yalnızca 2xx VE geçerli bir gövde "ok" sayılır:
- * eskiden `res.json()`'ın çıktısı status'a bakılmadan kullanılıyordu, OK olmayan
- * bir yanıt başarı gibi işleniyordu.
+ * Reduces network errors, non-2xx responses, timeouts, and malformed payloads
+ * into a discriminated `RequestResult<T>` without throwing. Only 2xx with a
+ * valid parsed body counts as `ok`.
  *
- * Hız limiti (429) de OK olmayan bir yanıttır: akışın geri kalanı için
- * başarısızlık sayılır, harf ilerlemez. Ama yanıtla gelen `Retry-After`
- * (saniye) failure'a taşınır — "ne zaman tekrar dene" bilgisini istemci
- * tahmin etmez, sunucudan alır.
- *
- * Zaman aşımı: istek takılırsa oyuncu (ve `single-flight` kilidi) süre bitene
- * kadar çakılı kalırdı. AbortController ile kesilir; `AbortSignal.timeout`
- * yerine bilerek AbortController + setTimeout — eski iOS'ta yok ve sahte
- * zamanlayıcıyla test edilemiyor.
+ * Uses `AbortController` + `setTimeout` instead of `AbortSignal.timeout` for
+ * Safari/iOS compatibility and fake-timer testability.
  */
 
 export type RequestFailureReason =
-  /** OK olmayan HTTP yanıtı (401 / 404 / 429 / 500 ...). */
+  /** Non-OK HTTP response (401 / 404 / 429 / 500 ...). */
   | "http"
-  /** İstek REQUEST_TIMEOUT_MS içinde tamamlanmadı. */
+  /** Request did not complete within REQUEST_TIMEOUT_MS. */
   | "timeout"
-  /** Bağlantı kurulamadı ya da koptu. */
+  /** Connection failed or dropped. */
   | "network"
-  /** 2xx geldi ama gövde geçerli bir sonuç taşımıyor. */
+  /** 2xx response whose body failed validation. */
   | "invalid";
 
 export type RequestFailure = {
   ok: false;
   reason: RequestFailureReason;
   status?: number;
-  /** 429 ile geldiğinde `Retry-After`: bu kadar saniye sonra tekrar dene. */
+  /** `Retry-After` seconds when status is 429. */
   retryAfterSeconds?: number;
 };
 
@@ -48,7 +39,7 @@ export type RequestOptions = {
 };
 
 /**
- * @param parse Gövdeyi doğrular ve tipler; geçersizse `null` döner.
+ * @param parse Validates and types the JSON body; returns `null` when invalid.
  */
 export async function postJson<T>(
   url: string,
@@ -68,11 +59,7 @@ export async function postJson<T>(
     });
 
     if (!res.ok) {
-      // Bekleme süresi yalnız 429'da taşınır: başka durum (ör. 503) aynı
-      // başlığı taşımış olsa bile hız limiti söz konusu değil, mesaj
-      // karışmasın. Değer de sözleşmeye bağlı: tam saniye, 1..3600 —
-      // tarih, negatif, kesirli, devasa ya da Infinity yok sayılır ve
-      // failure sade kalır; arayüz varsayılan mesaja döner.
+      // Only propagate Retry-After on 429, bounded to integer seconds 1..3600.
       const header = res.status === 429 ? (res.headers.get("Retry-After") ?? "") : "";
       const retryAfter = /^\d{1,4}$/.test(header) ? Number(header) : 0;
       return {
@@ -85,8 +72,7 @@ export async function postJson<T>(
       };
     }
 
-    // Gövdeyi okumak da aynı zaman aşımının altında: başlıklar geldikten sonra
-    // takılan bir gövde de oyuncuyu kilitlememeli.
+    // Reading the body shares the same timeout so a stalled stream cannot hang.
     let json: unknown;
     try {
       json = await res.json();

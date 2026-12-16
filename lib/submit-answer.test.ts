@@ -16,7 +16,7 @@ const asFetch = (fn: unknown) => fn as typeof fetch;
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-/** İptal edilene kadar hiç tamamlanmayan istek: takılan sunucu. */
+/** Request that never settles until aborted: simulates a hung server. */
 function hangingFetch() {
   return vi.fn(
     (_url: string, init?: RequestInit) =>
@@ -28,8 +28,8 @@ function hangingFetch() {
   );
 }
 
-describe("submitAnswer — başarılı istek", () => {
-  it.each(["correct", "wrong", "passed"] as const)("'%s' sonucunu döner", async (outcome) => {
+describe("submitAnswer — successful request", () => {
+  it.each(["correct", "wrong", "passed"] as const)("returns '%s' outcome", async (outcome) => {
     const fetchImpl = vi.fn(async () => jsonResponse({ outcome }));
 
     const result = await submitAnswer(REQUEST, { fetchImpl: asFetch(fetchImpl) });
@@ -37,7 +37,7 @@ describe("submitAnswer — başarılı istek", () => {
     expect(result).toEqual({ ok: true, outcome });
   });
 
-  it("doğru uca, doğru gövdeyle ve iptal sinyaliyle POST atar", async () => {
+  it("POSTs to /api/answer with JSON body and abort signal", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ outcome: "correct" }));
 
     await submitAnswer(REQUEST, { fetchImpl: asFetch(fetchImpl) });
@@ -51,7 +51,7 @@ describe("submitAnswer — başarılı istek", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("başarıdan sonra zamanaşımı sayacı temizlenir (sızıntı yok)", async () => {
+  it("clears the timeout timer after success", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ outcome: "wrong" }));
 
     await submitAnswer(REQUEST, { fetchImpl: asFetch(fetchImpl) });
@@ -60,17 +60,16 @@ describe("submitAnswer — başarılı istek", () => {
   });
 });
 
-describe("submitAnswer — OK olmayan yanıt başarı sayılmaz", () => {
+describe("submitAnswer — non-OK response is a failure", () => {
   it.each([400, 401, 403, 404, 429, 500, 502, 503])("HTTP %i", async (status) => {
-    const fetchImpl = vi.fn(async () => jsonResponse({ error: "hata" }, status));
+    const fetchImpl = vi.fn(async () => jsonResponse({ error: "error" }, status));
 
     const result = await submitAnswer(REQUEST, { fetchImpl: asFetch(fetchImpl) });
 
     expect(result).toEqual({ ok: false, reason: "http", status });
   });
 
-  it("hata gövdesi 'outcome' taşısa bile 500 başarı sayılmaz", async () => {
-    // Eski davranışın sebebi: gövdeye bakılıp status'a bakılmıyordu.
+  it("does not treat 500 as success even if body includes 'outcome'", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ outcome: "correct" }, 500));
 
     expect(await submitAnswer(REQUEST, { fetchImpl: asFetch(fetchImpl) })).toEqual({
@@ -80,7 +79,7 @@ describe("submitAnswer — OK olmayan yanıt başarı sayılmaz", () => {
     });
   });
 
-  it("gövdesi JSON olmayan 500 (ör. HTML hata sayfası) fırlatmaz", async () => {
+  it("does not throw on non-JSON 500 body (e.g. HTML error page)", async () => {
     const fetchImpl = vi.fn(async () => new Response("<html>oops</html>", { status: 500 }));
 
     expect(await submitAnswer(REQUEST, { fetchImpl: asFetch(fetchImpl) })).toEqual({
@@ -91,15 +90,15 @@ describe("submitAnswer — OK olmayan yanıt başarı sayılmaz", () => {
   });
 });
 
-describe("submitAnswer — 2xx ama geçersiz gövde", () => {
+describe("submitAnswer — 2xx with invalid body", () => {
   it.each([
-    ["JSON olmayan gövde", () => new Response("not json", { status: 200 })],
-    ["boş nesne", () => jsonResponse({})],
-    ["null gövde", () => jsonResponse(null)],
-    ["bilinmeyen sonuç", () => jsonResponse({ outcome: "belki" })],
-    ["'unanswered' (cevap için geçersiz)", () => jsonResponse({ outcome: "unanswered" })],
-    ["sonuç yanlış tipte", () => jsonResponse({ outcome: 1 })],
-  ])("%s → invalid", async (_label, makeResponse) => {
+    ["non-JSON body", () => new Response("not json", { status: 200 })],
+    ["empty object", () => jsonResponse({})],
+    ["null body", () => jsonResponse(null)],
+    ["unknown outcome", () => jsonResponse({ outcome: "maybe" })],
+    ["'unanswered' (invalid for answer)", () => jsonResponse({ outcome: "unanswered" })],
+    ["wrong outcome type", () => jsonResponse({ outcome: 1 })],
+  ])("%s -> invalid", async (_label, makeResponse) => {
     const fetchImpl = vi.fn(async () => makeResponse());
 
     expect(await submitAnswer(REQUEST, { fetchImpl: asFetch(fetchImpl) })).toEqual({
@@ -109,8 +108,8 @@ describe("submitAnswer — 2xx ama geçersiz gövde", () => {
   });
 });
 
-describe("submitAnswer — ağ hatası", () => {
-  it("bağlantı koparsa fırlatmaz, network döner", async () => {
+describe("submitAnswer — network error", () => {
+  it("returns network failure instead of throwing", async () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError("Failed to fetch");
     });
@@ -121,7 +120,7 @@ describe("submitAnswer — ağ hatası", () => {
     });
   });
 
-  it("hata sonrası zamanaşımı sayacı temizlenir", async () => {
+  it("clears timeout timer after network error", async () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError("Failed to fetch");
     });
@@ -132,12 +131,12 @@ describe("submitAnswer — ağ hatası", () => {
   });
 });
 
-describe("submitAnswer — zaman aşımı", () => {
-  it("varsayılan zaman aşımı ~10 sn", () => {
+describe("submitAnswer — timeout", () => {
+  it("uses 10s default timeout", () => {
     expect(SUBMIT_TIMEOUT_MS).toBe(10_000);
   });
 
-  it("takılan istek tam süre dolunca iptal edilir ve timeout döner; öncesinde beklemeye devam eder", async () => {
+  it("aborts a hung request at exact timeout and returns timeout", async () => {
     const fetchImpl = hangingFetch();
     let settled = false;
 
@@ -154,7 +153,7 @@ describe("submitAnswer — zaman aşımı", () => {
     expect(settled).toBe(true);
   });
 
-  it("zaman aşımında fetch'e verilen sinyal gerçekten iptal edilir", async () => {
+  it("aborts the AbortSignal passed to fetch", async () => {
     const fetchImpl = hangingFetch();
 
     const pending = submitAnswer(REQUEST, { fetchImpl: asFetch(fetchImpl) });
@@ -167,9 +166,8 @@ describe("submitAnswer — zaman aşımı", () => {
     expect(signal.aborted).toBe(true);
   });
 
-  it("başlıklar geldikten sonra takılan gövde de zaman aşımına uğrar", async () => {
+  it("times out if the body hangs after headers arrive", async () => {
     const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
-      // Başlıklar tamam ama gövde hiç bitmiyor; iptal edilince okuma reddedilir.
       const res = new Response(null, { status: 200 });
       vi.spyOn(res, "json").mockImplementation(
         () =>
@@ -188,7 +186,7 @@ describe("submitAnswer — zaman aşımı", () => {
     expect(await pending).toEqual({ ok: false, reason: "timeout" });
   });
 
-  it("özel timeoutMs uygulanır", async () => {
+  it("honors custom timeoutMs", async () => {
     const fetchImpl = hangingFetch();
 
     const pending = submitAnswer(REQUEST, { fetchImpl: asFetch(fetchImpl), timeoutMs: 250 });
@@ -197,7 +195,7 @@ describe("submitAnswer — zaman aşımı", () => {
     expect(await pending).toEqual({ ok: false, reason: "timeout" });
   });
 
-  it("zaman aşımından sonra sayaç temizdir", async () => {
+  it("clears timer after timeout", async () => {
     const fetchImpl = hangingFetch();
 
     const pending = submitAnswer(REQUEST, { fetchImpl: asFetch(fetchImpl) });
@@ -207,7 +205,7 @@ describe("submitAnswer — zaman aşımı", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("zamanında dönen yavaş ama başarılı istek zaman aşımına uğramaz", async () => {
+  it("does not time out a slow request that finishes in time", async () => {
     const fetchImpl = vi.fn(
       () =>
         new Promise<Response>((resolve) =>

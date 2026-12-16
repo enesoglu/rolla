@@ -30,10 +30,10 @@ export type PlayerGate =
     }
   | { ok: false; response: NextResponse };
 
-export const MAINTENANCE_RESPONSE_BODY = { error: "Site bakımda" };
+export const MAINTENANCE_RESPONSE_BODY = { error: "Site under maintenance" };
 
 const closed = () => NextResponse.json(MAINTENANCE_RESPONSE_BODY, { status: 503 });
-const signInRequired = () => NextResponse.json({ error: "Giriş gerekli" }, { status: 401 });
+const signInRequired = () => NextResponse.json({ error: "Sign-in required" }, { status: 401 });
 
 export async function gatePlayer(
   request: Request,

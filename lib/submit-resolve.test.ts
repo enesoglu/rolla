@@ -15,9 +15,9 @@ const jsonResponse = (body: unknown, status = 200) =>
 
 describe("resolveUrl", () => {
   it("points at the endpoint of the report and action", () => {
-    expect(resolveUrl(42, "reject")).toBe("/api/moderasyon/reports/42/reject");
-    expect(resolveUrl(42, "pull")).toBe("/api/moderasyon/reports/42/pull");
-    expect(resolveUrl(42, "add-answer")).toBe("/api/moderasyon/reports/42/add-answer");
+    expect(resolveUrl(42, "reject")).toBe("/api/moderation/reports/42/reject");
+    expect(resolveUrl(42, "pull")).toBe("/api/moderation/reports/42/pull");
+    expect(resolveUrl(42, "add-answer")).toBe("/api/moderation/reports/42/add-answer");
   });
 });
 
@@ -72,7 +72,7 @@ describe("submitResolve", () => {
 
     expect(result).toEqual({ ok: true, response: { status: "resolved" } });
     expect(fetchImpl).toHaveBeenCalledWith(
-      "/api/moderasyon/reports/42/reject",
+      "/api/moderation/reports/42/reject",
       expect.objectContaining({ method: "POST", body: "{}" }),
     );
   });
@@ -86,7 +86,7 @@ describe("submitResolve", () => {
 
     expect(result).toMatchObject({ ok: true, response: { status: "resolved" } });
     expect(fetchImpl).toHaveBeenCalledWith(
-      "/api/moderasyon/reports/42/pull",
+      "/api/moderation/reports/42/pull",
       expect.objectContaining({ body: JSON.stringify({ status: "retired" }) }),
     );
   });
@@ -103,7 +103,7 @@ describe("submitResolve", () => {
 
     expect(result).toEqual({ ok: true, response: { status: "already_accepted" } });
     expect(fetchImpl).toHaveBeenCalledWith(
-      "/api/moderasyon/reports/42/add-answer",
+      "/api/moderation/reports/42/add-answer",
       expect.objectContaining({ body: JSON.stringify({ source: "rejected", normalizedAnswer: "cekic" }) }),
     );
   });

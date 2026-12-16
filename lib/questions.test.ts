@@ -9,11 +9,11 @@ const q = (id: number, letter: string): ActiveQuestion => ({
 });
 
 describe("pickOneQuestionPerLetter", () => {
-  it("boş girişte boş çıkış verir", () => {
+  it("returns empty array for empty input", () => {
     expect(pickOneQuestionPerLetter([])).toEqual([]);
   });
 
-  it("tek harften, o harften tam olarak bir soru seçer", () => {
+  it("picks exactly one question when all questions share one letter", () => {
     const pool = [q(1, "ç"), q(2, "ç"), q(3, "ç")];
     const selected = pickOneQuestionPerLetter(pool);
 
@@ -22,7 +22,7 @@ describe("pickOneQuestionPerLetter", () => {
     expect(pool.some((p) => p.id === selected[0].id)).toBe(true);
   });
 
-  it("her harften tam olarak bir soru seçer, harf bulunamayanı atlar", () => {
+  it("picks one question per available letter and skips missing letters", () => {
     const pool = [q(1, "a"), q(2, "a"), q(3, "b")];
     const selected = pickOneQuestionPerLetter(pool);
 
@@ -30,7 +30,7 @@ describe("pickOneQuestionPerLetter", () => {
     expect(letters).toEqual(["a", "b"]);
   });
 
-  it("rng sabitlendiğinde deterministik seçim yapar", () => {
+  it("picks deterministically when rng is fixed", () => {
     const pool = [q(1, "ç"), q(2, "ç"), q(3, "ç")];
 
     expect(pickOneQuestionPerLetter(pool, () => 0)[0].id).toBe(1);
