@@ -1,13 +1,13 @@
 """
-TDK Sözlük Döküm ve Sorgulama Aracı (TDK Dictionary Extractor)
-Pasaparola soru-cevap haznesi veri hazırlığı için geliştirilmiştir.
+TDK Dictionary Extractor & Query Tool
+Prepared for Rolla / Pasaparola clue-bank data preparation.
 
-Özellikler:
-1. sozluk.gov.tr/gts uç noktasından canlı sorgulama (SQLite önbellek + rate limiting).
-2. TDK 12. Baskı offline veritabanı (v12.gts.sqlite3.db) üzerinden toplu döküm ve harf bölümleme.
-3. Türkçe-farkında küçük harf dönüşümü (I->ı, İ->i, ç/c, ö/o ayrımı).
-4. Harf bazlı JSONL çıktısı: {"madde": "...", "anlamlar": ["..."], "ozellikler": ["..."]}
-5. Ğ, I, J harflerini kapsam dışı bırakarak harf derinlik istatistikleri üretimi.
+Features:
+1. Live lookups against the sozluk.gov.tr/gts endpoint (with SQLite cache + rate limiting).
+2. Bulk dump and per-letter partitioning from the TDK 12th Edition offline SQLite database (v12.gts.sqlite3.db).
+3. Turkish-aware case folding (I -> ı, İ -> i, distinguishing ç/c, ö/o, etc.).
+4. Per-letter JSONL output: {"madde": "...", "anlamlar": ["..."], "ozellikler": ["..."]}.
+5. Per-letter depth statistics excluding Ğ, I, and J.
 """
 
 import argparse
@@ -20,10 +20,9 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from collections import Counter
 from typing import Dict, List, Optional, Tuple
 
-# Windows konsolunda UTF-8 çıktı desteğini sağla
+# Ensure UTF-8 output support on Windows consoles
 if sys.platform == "win32":
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -42,19 +41,19 @@ DEFAULT_DB_FILE = os.path.join(DATA_DIR, "v12.gts.sqlite3.db")
 DEFAULT_CACHE_FILE = os.path.join(DATA_DIR, "tdk_api_cache.sqlite3")
 DEFAULT_OUTPUT_DIR = os.path.join(DATA_DIR, "tdk_harfler")
 
-# Pasaparola kapsamında hariç tutulacak harfler
+# Letters excluded from the game round
 EXCLUDED_LETTERS = {"ğ", "ı", "j"}
 
-# Türkçe alfabesi sırası
+# Turkish alphabet order
 TR_ALPHABET = [
     "a", "b", "c", "ç", "d", "e", "f", "g", "ğ", "h",
     "ı", "i", "j", "k", "l", "m", "n", "o", "ö", "p",
-    "r", "s", "ş", "t", "u", "ü", "v", "y", "z"
+    "r", "s", "ş", "t", "u", "ü", "v", "y", "z",
 ]
 
 
 def turkish_lower(text: str) -> str:
-    """Türkçe büyük-küçük harf dönüşümünü doğru yapar (I -> ı, İ -> i)."""
+    """Perform Turkish-aware lowercasing (I -> ı, İ -> i)."""
     if not text:
         return ""
     trans = str.maketrans({"I": "ı", "İ": "i"})
@@ -62,7 +61,7 @@ def turkish_lower(text: str) -> str:
 
 
 def turkish_upper(text: str) -> str:
-    """Türkçe küçük-büyük harf dönüşümünü doğru yapar (i -> İ, ı -> I)."""
+    """Perform Turkish-aware uppercasing (i -> İ, ı -> I)."""
     if not text:
         return ""
     trans = str.maketrans({"i": "İ", "ı": "I"})
@@ -70,7 +69,7 @@ def turkish_upper(text: str) -> str:
 
 
 def clean_text(raw: Optional[str]) -> str:
-    """HTML etiketlerini, özel sembolleri ve fazla boşlukları temizler."""
+    """Strip HTML tags, special symbols, and extra whitespace."""
     if not raw:
         return ""
     text = html.unescape(raw)
@@ -81,9 +80,11 @@ def clean_text(raw: Optional[str]) -> str:
 
 
 # =====================================================================
-# 1. CANLI API İSTEMCİSİ (sozluk.gov.tr/gts + SQLite Cache + Rate Limit)
+# 1. LIVE API CLIENT (sozluk.gov.tr/gts + SQLite Cache + Rate Limiting)
 # =====================================================================
 class TDKApiClient:
+    """HTTP client for querying sozluk.gov.tr/gts with local SQLite caching."""
+
     def __init__(self, cache_file: str = DEFAULT_CACHE_FILE, min_interval_sec: float = 0.8):
         self.cache_file = cache_file
         self.min_interval = min_interval_sec
@@ -123,7 +124,7 @@ class TDKApiClient:
             conn.commit()
 
     def fetch_word_raw(self, word: str) -> Tuple[Optional[str], int, bool]:
-        """Kelimeyi çeker. (raw_json_str, status_code, from_cache_mi) döner."""
+        """Fetch raw word payload. Returns (raw_json_str, status_code, from_cache)."""
         word_norm = turkish_lower(word.strip())
         cached = self._get_from_cache(word_norm)
         if cached is not None:
@@ -137,7 +138,10 @@ class TDKApiClient:
         encoded_word = urllib.parse.quote(word_norm)
         url = f"{self.base_url}?ara={encoded_word}"
         headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            ),
             "Accept": "application/json, text/plain, */*",
         }
 
@@ -153,12 +157,12 @@ class TDKApiClient:
             self.last_request_time = time.time()
             self._save_to_cache(word_norm, None, e.code)
             return None, e.code, False
-        except Exception as e:
+        except Exception:
             self.last_request_time = time.time()
             return None, -1, False
 
     def get_word_record(self, word: str) -> Optional[Dict]:
-        """Kelimeyi çeker ve standart {madde, anlamlar[], ozellikler[]} nesnesine dönüştürür."""
+        """Fetch a word and convert it to a standard {madde, anlamlar[], ozellikler[]} record."""
         body, status, _ = self.fetch_word_raw(word)
         if not body or status != 200:
             return None
@@ -169,63 +173,64 @@ class TDKApiClient:
                 return None
 
             entry = data[0]
-            madde = clean_text(entry.get("madde", word))
-            anlamlar = []
-            ozellikler_set = set()
+            headword = clean_text(entry.get("madde", word))
+            senses = []
+            tags_set = set()
 
-            for a in entry.get("anlamlarListe", []):
-                anlam_str = clean_text(a.get("anlam"))
-                if anlam_str:
-                    anlamlar.append(anlam_str)
-                for oz in a.get("ozelliklerListe", []):
-                    oz_name = clean_text(oz.get("tam_adi"))
-                    if oz_name:
-                        ozellikler_set.add(oz_name)
+            for sense_item in entry.get("anlamlarListe", []):
+                sense_text = clean_text(sense_item.get("anlam"))
+                if sense_text:
+                    senses.append(sense_text)
+                for tag_item in sense_item.get("ozelliklerListe", []):
+                    tag_name = clean_text(tag_item.get("tam_adi"))
+                    if tag_name:
+                        tags_set.add(tag_name)
 
-            if not anlamlar:
+            if not senses:
                 return None
 
             return {
-                "madde": madde,
-                "anlamlar": anlamlar,
-                "ozellikler": sorted(list(ozellikler_set)),
+                "madde": headword,
+                "anlamlar": senses,
+                "ozellikler": sorted(list(tags_set)),
             }
         except Exception:
             return None
 
 
 # =====================================================================
-# 2. ÇEVRİMDIŞI DÖKÜM VE BÖLÜMLEME (Offline TDK SQLite DB)
+# 2. OFFLINE DUMP AND PARTITIONING (Offline TDK SQLite DB)
 # =====================================================================
 class TDKOfflineExtractor:
+    """Extracts and partitions entries from the offline TDK SQLite database."""
+
     def __init__(self, db_path: str = DEFAULT_DB_FILE):
         self.db_path = db_path
 
     def ensure_database(self):
-        """Veritabanı mevcut değilse güvenilir açık kaynak depodan indirir."""
+        """Download the TDK SQLite database from the upstream repository if missing."""
         if os.path.exists(self.db_path):
             return
-        print(f"[*] TDK SQLite veritabanı bulunamadı, indiriliyor: {TDK_SQLITE_URL}")
+        print(f"[*] TDK SQLite database not found; downloading: {TDK_SQLITE_URL}")
         urllib.request.urlretrieve(TDK_SQLITE_URL, self.db_path)
-        print(f"[+] İndirme tamamlandı: {self.db_path} ({os.path.getsize(self.db_path)} bayt)")
+        print(f"[+] Download complete: {self.db_path} ({os.path.getsize(self.db_path)} bytes)")
 
     def get_all_records(self, filter_single_word: bool = True, filter_special: bool = True) -> List[Dict]:
-        """Tüm sözlük maddelerini anlamları ve özellikleri ile birlikte getirir."""
+        """Load all dictionary entries together with their senses and grammar/domain tags."""
         self.ensure_database()
         conn = sqlite3.connect(self.db_path)
         cur = conn.cursor()
 
-        # Anlam ve özellik haritasını önbelleğe alalım (hızlı join için)
-        print("[*] Sözlük veritabanı okunuyor...")
-        
+        print("[*] Reading dictionary database...")
+
         query = """
-            SELECT 
-                m.madde_id, 
-                m.madde, 
-                m.ozel_mi, 
-                a.anlam_id, 
-                a.anlam_sira, 
-                a.anlam, 
+            SELECT
+                m.madde_id,
+                m.madde,
+                m.ozel_mi,
+                a.anlam_id,
+                a.anlam_sira,
+                a.anlam,
                 o.tam_adi
             FROM madde m
             LEFT JOIN anlam a ON m.madde_id = a.madde_id
@@ -237,72 +242,71 @@ class TDKOfflineExtractor:
 
         records_by_id: Dict[int, Dict] = {}
 
-        for mid, madde_raw, ozel_mi, aid, asira, anlam_raw, ozellik_raw in cur:
-            if not madde_raw:
+        for mid, raw_headword, is_proper, aid, _sense_order, raw_sense, raw_tag in cur:
+            if not raw_headword:
                 continue
 
-            madde_str = clean_text(madde_raw)
-            # Noktalama ile başlayan deyim/şablonları filtrele (... durumunda olmak vb.)
-            if madde_str.startswith((".", "-", "(", "\"", "'")):
+            headword = clean_text(raw_headword)
+            # Filter out idiom templates starting with punctuation (e.g. "... durumunda olmak")
+            if headword.startswith((".", "-", "(", "\"", "'")):
                 continue
 
-            if filter_special and ozel_mi == 1:
+            if filter_special and is_proper == 1:
                 continue
 
-            if filter_single_word and (" " in madde_str or not madde_str.isalpha()):
+            if filter_single_word and (" " in headword or not headword.isalpha()):
                 continue
 
             if mid not in records_by_id:
                 records_by_id[mid] = {
-                    "madde": madde_str,
-                    "anlamlar_dict": {},
-                    "ozellikler_set": set(),
+                    "headword": headword,
+                    "senses_by_id": {},
+                    "tags_set": set(),
                 }
 
             rec = records_by_id[mid]
-            if aid and anlam_raw:
-                anlam_clean = clean_text(anlam_raw)
-                if anlam_clean:
-                    rec["anlamlar_dict"][aid] = anlam_clean
+            if aid and raw_sense:
+                sense_clean = clean_text(raw_sense)
+                if sense_clean:
+                    rec["senses_by_id"][aid] = sense_clean
 
-            if ozellik_raw:
-                oz_clean = clean_text(ozellik_raw)
-                if oz_clean:
-                    rec["ozellikler_set"].add(oz_clean)
+            if raw_tag:
+                tag_clean = clean_text(raw_tag)
+                if tag_clean:
+                    rec["tags_set"].add(tag_clean)
 
         conn.close()
 
         final_records = []
-        for mid, data in records_by_id.items():
-            anlamlar = list(data["anlamlar_dict"].values())
-            if not anlamlar:
+        for data in records_by_id.values():
+            senses = list(data["senses_by_id"].values())
+            if not senses:
                 continue
             final_records.append({
-                "madde": data["madde"],
-                "anlamlar": anlamlar,
-                "ozellikler": sorted(list(data["ozellikler_set"])),
+                "madde": data["headword"],
+                "anlamlar": senses,
+                "ozellikler": sorted(list(data["tags_set"])),
             })
 
-        print(f"[+] Toplam geçerli madde sayısı: {len(final_records)}")
+        print(f"[+] Total valid entries: {len(final_records)}")
         return final_records
 
     def partition_by_letter(
         self, records: List[Dict], output_dir: str = DEFAULT_OUTPUT_DIR
     ) -> Dict[str, List[Dict]]:
-        """Kayıtları ilk harfe göre Türkçe kurallarına uygun olarak böler ve JSONL kaydeder."""
+        """Partition records by initial letter using Turkish casing rules and save JSONL files."""
         os.makedirs(output_dir, exist_ok=True)
         partitioned: Dict[str, List[Dict]] = {char: [] for char in TR_ALPHABET}
 
         for rec in records:
-            madde = rec["madde"]
-            low = turkish_lower(madde)
+            headword = rec["madde"]
+            low = turkish_lower(headword)
             if not low:
                 continue
             first_char = low[0]
             if first_char in partitioned:
                 partitioned[first_char].append(rec)
 
-        # JSONL dosyalarına yaz
         for char, items in partitioned.items():
             out_file = os.path.join(output_dir, f"{char}.jsonl")
             with open(out_file, "w", encoding="utf-8") as f:
@@ -312,52 +316,51 @@ class TDKOfflineExtractor:
         return partitioned
 
     def print_statistics(self, partitioned: Dict[str, List[Dict]]):
-        """Harf başına madde sayılarını ve en sığ 5 harfi yazdırır."""
+        """Print per-letter entry counts and the 5 shallowest letters."""
         in_scope = {c: len(items) for c, items in partitioned.items() if c not in EXCLUDED_LETTERS}
 
         print("\n" + "=" * 62)
-        print("TÜRKÇE SÖZLÜK HARF BAŞINA MADDE DAĞILIM TABLOSU")
+        print("TURKISH DICTIONARY ENTRY DISTRIBUTION BY LETTER")
         print("=" * 62)
-        print(f"{'HARF':^6} | {'DURUM':^14} | {'MADDE SAYISI':^16} | {'ORAN (%)':^12}")
+        print(f"{'LETTER':^6} | {'STATUS':^14} | {'ENTRY COUNT':^16} | {'SHARE (%)':^12}")
         print("-" * 62)
 
         total_in_scope = sum(in_scope.values())
         for char in TR_ALPHABET:
             count = len(partitioned.get(char, []))
             if char in EXCLUDED_LETTERS:
-                durum = "KAPSAM DIŞI"
+                status = "OUT OF SCOPE"
                 pct = "-"
             else:
-                durum = "KAPSAMDA"
+                status = "IN SCOPE"
                 pct = f"{(count / total_in_scope * 100):.2f}%" if total_in_scope > 0 else "0.00%"
             label = f"{turkish_upper(char)}/{char}"
-            print(f"{label:^6} | {durum:^14} | {count:^16} | {pct:^12}")
+            print(f"{label:^6} | {status:^14} | {count:^16} | {pct:^12}")
 
         print("=" * 62)
-        print(f"Kapsam İçi Toplam Madde: {total_in_scope}")
+        print(f"Total in-scope entries: {total_in_scope}")
         excluded_display = [f"{turkish_upper(c)}/{c}" for c in sorted(list(EXCLUDED_LETTERS))]
-        print(f"Kapsam Dışı Harfler: {', '.join(excluded_display)}")
+        print(f"Out-of-scope letters: {', '.join(excluded_display)}")
 
-        # En sığ 5 harf
         shallowest_5 = sorted(in_scope.items(), key=lambda x: x[1])[:5]
         print("\n" + "#" * 45)
-        print("EN SIĞ 5 HARF (PASAPAROLA RİSK GRUBU)")
+        print("SHALLOWEST 5 LETTERS (RISK GROUP)")
         print("#" * 45)
         for rank, (char, count) in enumerate(shallowest_5, 1):
-            print(f"{rank}. Harf '{turkish_upper(char)}/{char}': {count} madde")
+            print(f"{rank}. Letter '{turkish_upper(char)}/{char}': {count} entries")
         print("#" * 45 + "\n")
 
 
 # =====================================================================
-# 3. CLI KOMUT DİREKSİYONU
+# 3. CLI ENTRYPOINT
 # =====================================================================
 def main():
-    parser = argparse.ArgumentParser(description="TDK Sözlük Döküm ve Bölümleme Aracı")
-    parser.add_argument("--word", type=str, help="sozluk.gov.tr üzerinden tek kelime sorgula (önbellekli)")
-    parser.add_argument("--dump", action="store_true", help="Tüm sözlüğü JSONL harf dosyalarına böl")
-    parser.add_argument("--stats", action="store_true", help="Harf dağılım tablosunu ve en sığ harfleri göster")
-    parser.add_argument("--letter", type=str, help="Sadece belirtilen harfin dökümünü çıkar/göster (örn: ç)")
-    parser.add_argument("--output-dir", type=str, default=DEFAULT_OUTPUT_DIR, help="Çıktı dizini")
+    parser = argparse.ArgumentParser(description="TDK Dictionary Extractor and Letter Partitioner")
+    parser.add_argument("--word", type=str, help="Query a single word via sozluk.gov.tr (cached)")
+    parser.add_argument("--dump", action="store_true", help="Dump the full dictionary into per-letter JSONL files")
+    parser.add_argument("--stats", action="store_true", help="Show letter distribution table and shallowest letters")
+    parser.add_argument("--letter", type=str, help="Extract/report only the specified letter (e.g., ç)")
+    parser.add_argument("--output-dir", type=str, default=DEFAULT_OUTPUT_DIR, help="Output directory")
 
     args = parser.parse_args()
 
@@ -367,7 +370,7 @@ def main():
         if res:
             print(json.dumps(res, ensure_ascii=False, indent=2))
         else:
-            print(f"'{args.word}' için TDK kaydı bulunamadı veya geçersiz.")
+            print(f"No valid TDK record found for '{args.word}'.")
         return
 
     extractor = TDKOfflineExtractor()
@@ -380,7 +383,7 @@ def main():
         target_char = turkish_lower(args.letter.strip())[0]
         items = partitioned.get(target_char, [])
         out_file = os.path.join(args.output_dir, f"{target_char}.jsonl")
-        print(f"[+] '{target_char.upper()}' harfi için {len(items)} madde '{out_file}' dosyasına yazıldı.")
+        print(f"[+] Wrote {len(items)} entries for '{turkish_upper(target_char)}' to '{out_file}'.")
 
     extractor.print_statistics(partitioned)
 

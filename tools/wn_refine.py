@@ -1,29 +1,28 @@
 """
-Open English WordNet Arıtma Aracı (WordNet Refiner)
-rolla / Pasaparola İngilizce sürümü için oynanabilir aday havuzu hazırlar.
+Open English WordNet Refiner
+Prepares a playable English candidate pool for Rolla from raw WordNet dumps.
 
-Özellikler:
-1. data/en/wn_raw/{letter}.jsonl ham dökümünü oynanabilir aday havuzuna çevirir.
-2. Çıktı: data/en/wn_clean/{letter}.jsonl ve data/en/wn_clean/_rejected/{letter}.jsonl
-3. İki seviyeli eleme:
-   - Anlam seviyesi: circular, cross_reference, too_technical (zipf < 3.0), gloss_too_long, offensive (disparagement vb.)
-   - Lemma seviyesi: proper_noun, too_rare (zipf < 2.0), non_alpha, abbreviation, offensive (vulgarism / ethnic slur), no_sense_left
-4. answer_leaks tespiti (ortak önek >= 4, related_forms eşleşmesi, morphy kök eşleşmesi).
-5. Gerçek frekanstan difficulty (1-3) ve recognizability (0-100) hesabı.
-6. Raporlama: _report.json, harf tablosu, eleme sebepleri, zipf histogramı.
+Features:
+1. Refines raw data/en/wn_raw/{letter}.jsonl into playable candidate pools.
+2. Output: data/en/wn_clean/{letter}.jsonl and data/en/wn_clean/_rejected/{letter}.jsonl.
+3. Two-level filtering:
+   - Sense level: circular, cross_reference, too_technical (zipf < 3.0), gloss_too_long, offensive
+   - Lemma level: capitalized, too_rare (zipf < 2.0), non_alpha, abbreviation, adverb, compound_adjective, offensive, no_sense_left
+4. answer_leaks detection (common prefix >= 4, related_forms match, morphy base-form match).
+5. Frequency-based difficulty (1-3) and recognizability (0-100) scoring.
+6. Reporting: _report.json, letter summary table, rejection counts, and Zipf histogram.
 """
 
 import argparse
-import html
 import json
 import os
 import random
 import re
 import sys
 from collections import Counter, defaultdict
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Tuple
 
-# Windows konsolunda UTF-8 çıktı desteğini sağla
+# Ensure UTF-8 output support on Windows consoles
 if sys.platform == "win32":
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -61,7 +60,7 @@ TECHNICAL_LEXNAMES = {"noun.plant", "noun.animal", "noun.substance"}
 HARD_OFFENSIVE_TAGS = {"vulgarism", "ethnic slur", "obscenity"}
 ALL_OFFENSIVE_TAGS = {"vulgarism", "ethnic slur", "obscenity", "disparagement"}
 
-# Boş / döngüsel tanım kalıpları
+# Empty / circular definition prefixes
 RE_CIRCULAR_PREFIXES = (
     re.compile(r"^(?:the\s+)?(?:act|process|action|practice)\s+of\b", re.IGNORECASE),
     re.compile(r"^(?:the\s+)?(?:state|condition|quality)\s+of\s+(?:being\s+)?\b", re.IGNORECASE),
@@ -71,7 +70,7 @@ RE_CIRCULAR_PREFIXES = (
 
 
 class MorphologyHelper:
-    """Morphy düzensiz çekim haritasını hızlıca önbelleğe alır."""
+    """Caches irregular inflection mappings from the WordNet SQLite database."""
 
     def __init__(self):
         self.exceptions: Dict[str, str] = {}
@@ -90,7 +89,7 @@ class MorphologyHelper:
             for irregular, base in cur.fetchall():
                 self.exceptions[irregular.lower()] = base.lower()
         except Exception as e:
-            print(f"[!] Morfoloji veritabanı önbelleği yüklenemedi: {e}")
+            print(f"[!] Failed to load morphology cache: {e}")
 
     def base_form(self, word: str) -> str:
         w_low = word.lower()
@@ -109,16 +108,16 @@ def get_morphy_helper() -> MorphologyHelper:
 
 def check_answer_leaks(lemma: str, related_forms: List[str], gloss: str) -> bool:
     """
-    Gloss cevabın kökünü ele veriyor mu?
-    1. Ortak önek >= 4 karakter (hammer / hammering)
-    2. related_forms'tan biri gloss içinde geçiyor
-    3. Gloss'taki kelimelerin morphy ile bulunan taban biçimi lemma'ya eşit (mice -> mouse, ran -> run)
+    Check whether a gloss leaks the answer's stem:
+    1. Common prefix >= 4 characters (hammer / hammering)
+    2. Any entry from related_forms appears in the gloss
+    3. Any word in the gloss reduces via morphy to the lemma (mice -> mouse, ran -> run)
     """
     lemma_low = lemma.lower()
     gloss_low = gloss.lower()
     words = re.findall(r"\w+", gloss_low)
 
-    # 1. Ortak önek >= 4 karakter
+    # 1. Common prefix >= 4 characters
     if len(lemma_low) >= 4:
         for w in words:
             if len(w) >= 4:
@@ -131,7 +130,7 @@ def check_answer_leaks(lemma: str, related_forms: List[str], gloss: str) -> bool
                 if prefix_len >= 4:
                     return True
 
-    # 2. related_forms kontrolü
+    # 2. related_forms match
     word_set = set(words)
     for rf in related_forms:
         rf_low = rf.lower()
@@ -142,7 +141,7 @@ def check_answer_leaks(lemma: str, related_forms: List[str], gloss: str) -> bool
             if rf_low in word_set:
                 return True
 
-    # 3. Morphy taban biçimi kontrolü
+    # 3. Morphy base-form match
     helper = get_morphy_helper()
     for w in words:
         base = helper.base_form(w)
@@ -153,9 +152,7 @@ def check_answer_leaks(lemma: str, related_forms: List[str], gloss: str) -> bool
 
 
 def sense_rejection_reason(lemma: str, related_forms: List[str], sense: Dict, zipf: float) -> Optional[str]:
-    """
-    Anlam oynanamaz ise eleme sebebini, oynanabilir ise None döner.
-    """
+    """Return a rejection reason if the sense is unplayable, or None if playable."""
     gloss = (sense.get("gloss") or "").strip()
     if not gloss:
         return "cross_reference"
@@ -164,12 +161,12 @@ def sense_rejection_reason(lemma: str, related_forms: List[str], sense: Dict, zi
     if len(words) < 3:
         return "cross_reference"
 
-    # 1. offensive: Anlam seviyesinde hakaret / küfür / aşağılama etiketleri elenir
+    # 1. offensive: drop senses tagged with slurs/vulgarity/disparagement
     domains = [d.lower() for d in sense.get("domains", [])]
     if any(d in ALL_OFFENSIVE_TAGS for d in domains):
         return "offensive"
 
-    # 2. circular: Tanım boş şablon ve lemma veya türevini içeriyor
+    # 2. circular: empty template containing the lemma or a derivative
     is_circular_template = any(pattern.search(gloss) for pattern in RE_CIRCULAR_PREFIXES)
     if is_circular_template:
         words_low = [w.lower() for w in words]
@@ -181,12 +178,12 @@ def sense_rejection_reason(lemma: str, related_forms: List[str], sense: Dict, zi
         if contains_lemma and len(words) <= 8:
             return "circular"
 
-    # 3. too_technical: lexname uzmanlık dosyası VE zipf < 3.0
+    # 3. too_technical: technical lexname with Zipf < 3.0
     lexname = sense.get("lexname") or ""
     if lexname in TECHNICAL_LEXNAMES and zipf < 3.0:
         return "too_technical"
 
-    # 4. gloss_too_long: 30 kelimeden uzun ve noktalı virgülle bölünemiyor
+    # 4. gloss_too_long: longer than 30 words and cannot be split on a semicolon
     if len(words) > 30:
         if ";" in gloss:
             first_part = gloss.split(";")[0].strip()
@@ -200,31 +197,29 @@ def sense_rejection_reason(lemma: str, related_forms: List[str], sense: Dict, zi
 
 
 def lemma_rejection_reason(rec: Dict, min_zipf: float) -> Optional[str]:
-    """
-    Lemma seviyesinde eleme. Sebep veya None.
-    """
+    """Lemma-level filtering. Returns a rejection reason or None."""
     lemma = rec["lemma"]
     pos = rec.get("pos", "")
     if not lemma:
         return "non_alpha"
 
-    # 1. abbreviation: tamamı büyük harf veya 2 harften kısa
+    # 1. abbreviation: all-uppercase or shorter than 2 chars
     if lemma.isupper() or len(lemma) < 2:
         return "abbreviation"
 
-    # 2. non_alpha: rakam, nokta, eğik çizgi içeriyor
+    # 2. non_alpha: contains digits, dots, or slashes
     if any(c in lemma for c in "0123456789./\\"):
         return "non_alpha"
 
-    # 3. capitalized: büyük harfle başlayan lemma elenir (istisnasız)
+    # 3. capitalized: drop proper/capitalized lemmas unconditionally
     if lemma[0].isupper():
         return "capitalized"
 
-    # 4. adverb: zarflar kapsam dışı
+    # 4. adverb: adverbs are out of scope
     if pos == "r":
         return "adverb"
 
-    # 5. compound_adjective: çok kelimeli veya tireli sıfatlar elenir
+    # 5. compound_adjective: multiword or hyphenated adjectives
     if pos in ("a", "s") and (rec.get("multiword", False) or "-" in lemma):
         return "compound_adjective"
 
@@ -232,7 +227,7 @@ def lemma_rejection_reason(rec: Dict, min_zipf: float) -> Optional[str]:
     if rec["zipf"] < min_zipf:
         return "too_rare"
 
-    # 7. offensive: vulgarism veya ethnic slur taşıyan maddeler doğrudan elenir
+    # 7. offensive: entries carrying hard offensive tags are dropped outright
     senses = rec.get("senses", [])
     for s in senses:
         for d in s.get("domains", []):
@@ -242,9 +237,14 @@ def lemma_rejection_reason(rec: Dict, min_zipf: float) -> Optional[str]:
     return None
 
 
-def calculate_recognizability(zipf: float, multiword: bool, lemma_len: int,
-                               sense_count: int, main_sense_dropped: bool,
-                               lexnames: List[str]) -> int:
+def calculate_recognizability(
+    zipf: float,
+    multiword: bool,
+    lemma_len: int,
+    sense_count: int,
+    main_sense_dropped: bool,
+    lexnames: List[str],
+) -> int:
     score = (zipf - 1.5) / 5.5 * 100.0
 
     if multiword:
@@ -256,10 +256,10 @@ def calculate_recognizability(zipf: float, multiword: bool, lemma_len: int,
     if main_sense_dropped:
         score -= 15
 
-    # 5. Somutluk ağırlığı
-    if any(l in CONCRETE_LEXNAMES for l in lexnames):
+    # Concreteness bonus/penalty
+    if any(lx in CONCRETE_LEXNAMES for lx in lexnames):
         score += 15
-    elif any(l in ABSTRACT_OR_ADJ_LEXNAMES for l in lexnames):
+    elif any(lx in ABSTRACT_OR_ADJ_LEXNAMES for lx in lexnames):
         score -= 15
 
     return max(0, min(100, round(score)))
@@ -275,6 +275,8 @@ def calculate_difficulty(zipf: float, cuts: Tuple[float, float]) -> int:
 
 
 class WnRefiner:
+    """Filters raw WordNet JSONL dumps into playable English candidate pools."""
+
     def __init__(
         self,
         raw_dir: str = DEFAULT_RAW_DIR,
@@ -362,10 +364,10 @@ class WnRefiner:
         target_char = letter.lower()
         raw_file = os.path.join(self.raw_dir, f"{target_char}.jsonl")
         if not os.path.exists(raw_file):
-            print(f"[!] Ham dosya bulunamadı: {raw_file}")
+            print(f"[!] Raw file not found: {raw_file}")
             return []
 
-        print(f"[*] '{target_char}' harfi arıtılıyor: {raw_file}")
+        print(f"[*] Refining letter '{target_char}': {raw_file}")
         refined_by_lemma: Dict[str, List[Dict]] = defaultdict(list)
         letter_rejected: List[Dict] = []
 
@@ -390,22 +392,20 @@ class WnRefiner:
                     letter_rejected.append(rej)
                     self.rejected_records.append(rej)
 
-        # Lemma başına tek kayıt (deduplication)
-        # 1. İsim ('n') varsa onu al
-        # 2. Yoksa en yüksek recognizability
-        # 3. Eşitlikte daha çok senses
+        # Deduplicate to one record per lemma:
+        # 1. Prefer noun ('n') if available
+        # 2. Otherwise highest recognizability
+        # 3. Tie-break by number of senses
         refined: List[Dict] = []
-        for lemma, candidates in refined_by_lemma.items():
+        for _lemma, candidates in refined_by_lemma.items():
             if len(candidates) == 1:
-                c = candidates[0]
-                c["merged_pos"] = []
-                refined.append(c)
+                cand = candidates[0]
+                cand["merged_pos"] = []
+                refined.append(cand)
             else:
                 def sort_key(c):
                     is_n = 1 if c["pos"] == "n" else 0
-                    recog = c["recognizability"]
-                    sense_c = len(c["senses"])
-                    return (is_n, recog, sense_c)
+                    return (is_n, c["recognizability"], len(c["senses"]))
 
                 sorted_cands = sorted(candidates, key=sort_key, reverse=True)
                 winner = sorted_cands[0]
@@ -441,7 +441,7 @@ class WnRefiner:
             for rec in letter_rejected:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
-        print(f"[+] '{target_char}' tamamlandı: {len(refined)} aday havuzda, {len(letter_rejected)} elendi.")
+        print(f"[+] Completed '{target_char}': {len(refined)} candidates kept, {len(letter_rejected)} rejected.")
         return refined
 
     def process_all(self) -> Dict[str, List[Dict]]:
@@ -476,9 +476,9 @@ class WnRefiner:
         scope = [target_letter] if target_letter else EN_ALPHABET
 
         print("\n" + "=" * 74)
-        print("ARITILMIŞ HAVUZ — HARF BAŞINA OYNANABİLİR ADAY")
+        print("REFINED POOL — PLAYABLE CANDIDATES PER LETTER")
         print("=" * 74)
-        print(f"{'HARF':^6}|{'TOPLAM':^9}|{'KOLAY':^8}|{'ORTA':^8}|{'ZOR':^8}|{'DURUM / HAVUZ':^18}")
+        print(f"{'LETTER':^6}|{'TOTAL':^9}|{'EASY':^8}|{'MEDIUM':^8}|{'HARD':^8}|{'STATUS / POOL':^20}")
         print("-" * 74)
 
         low_count_letters = []
@@ -486,36 +486,36 @@ class WnRefiner:
             recs = all_refined.get(char, [])
             n = len(recs)
             d = diff_distribution[char]
-            kolay = d[1]
+            easy = d[1]
             if n < 300:
-                durum = f"{n} aday (KRİTİK <300)"
+                status = f"{n} cand (CRITICAL <300)"
                 low_count_letters.append((char, n))
-            elif kolay < 100:
-                durum = f"{kolay} kolay (SIĞ)"
+            elif easy < 100:
+                status = f"{easy} easy (SHALLOW)"
             else:
-                durum = f"{kolay} kolay (YETERLİ)"
-            print(f"{char.upper()}/{char:^4}|{n:^9}|{kolay:^8}|{d[2]:^8}|{d[3]:^8}|{durum:^18}")
+                status = f"{easy} easy (OK)"
+            print(f"{char.upper()}/{char:^4}|{n:^9}|{easy:^8}|{d[2]:^8}|{d[3]:^8}|{status:^20}")
 
         print("=" * 74)
-        print(f"Kapsam içi toplam oynanabilir aday: {total_candidates}")
+        print(f"Total in-scope playable candidates: {total_candidates}")
         leaks_pct = (leaks_count / total_senses * 100) if total_senses > 0 else 0.0
-        print(f"Kök sızdıran anlam oranı (answer_leaks): %{leaks_pct:.1f} ({leaks_count}/{total_senses})")
+        print(f"Stem-leaking senses (answer_leaks): {leaks_pct:.1f}% ({leaks_count}/{total_senses})")
 
         if low_count_letters:
-            print("\n[!] 300 adayın altında kalan harfler:")
+            print("\n[!] Letters with fewer than 300 candidates:")
             for char, count in sorted(low_count_letters, key=lambda x: x[1]):
-                print(f"      {char.upper()}/{char}: {count} aday")
+                print(f"      {char.upper()}/{char}: {count} candidates")
 
         print("\n" + "-" * 74)
-        print("ELEME SEBEPLERİ DAĞILIMI")
+        print("REJECTION REASONS DISTRIBUTION")
         print("-" * 74)
         total_rejections = sum(self.rejection_counter.values())
         for reason, count in self.rejection_counter.most_common():
             pct = (count / total_rejections * 100) if total_rejections > 0 else 0.0
-            print(f"  {reason:<28} {count:>8} (%{pct:.1f})")
+            print(f"  {reason:<28} {count:>8} ({pct:.1f}%)")
 
         print("\n" + "-" * 74)
-        print("ZİPF HİSTOGRAMI (0.5 Aralıklarla)")
+        print("ZIPF HISTOGRAM (0.5 Buckets)")
         print("-" * 74)
         for bucket in sorted(zipf_hist.keys()):
             count = zipf_hist[bucket]
@@ -536,33 +536,36 @@ class WnRefiner:
         report_file = os.path.join(self.output_dir, REPORT_FILE)
         with open(report_file, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=2, ensure_ascii=False)
-        print(f"\n[+] Rapor yazıldı: {report_file}\n")
+        print(f"\n[+] Report written: {report_file}\n")
 
 
 def print_samples(records: List[Dict], count: int):
     print("\n" + "=" * 74)
-    print(f"HAVUZDAN ÖRNEK {count} KAYIT (Tanınırlık ve kaliteden emin olmak için)")
+    print(f"{count} SAMPLE RECORDS FROM POOL (inspect recognizability & quality)")
     print("=" * 74)
     if not records:
-        print("  Hiç kayıt yok.")
+        print("  No records.")
         return
     step = max(1, len(records) // count)
     samples = [records[i * step] for i in range(min(count, len(records)))]
     for i, rec in enumerate(samples, 1):
         s0 = rec["senses"][0]
-        print(f"\n  [{i}] {rec['lemma']} (zorluk: {rec['difficulty']}, tanınırlık: {rec['recognizability']}, zipf: {rec['zipf']})")
-        print(f"      anlam ({s0['lexname']}): {s0['gloss'][:80]}")
+        print(
+            f"\n  [{i}] {rec['lemma']} "
+            f"(difficulty: {rec['difficulty']}, recognizability: {rec['recognizability']}, zipf: {rec['zipf']})"
+        )
+        print(f"      sense ({s0['lexname']}): {s0['gloss'][:80]}")
         if s0.get("examples"):
-            print(f"      örnek: {s0['examples'][0][:80]}")
-        print(f"      kök sızıntısı: {'EVET (answer_leaks)' if s0['answer_leaks'] else 'HAYIR'}")
+            print(f"      example: {s0['examples'][0][:80]}")
+        print(f"      stem leak: {'YES (answer_leaks)' if s0['answer_leaks'] else 'NO'}")
 
 
 def print_rejected_samples(rejected: List[Dict], count: int):
     print("\n" + "=" * 74)
-    print(f"ELENENLERDEN RASTGELE {count} ÖRNEK (Filtrenin agresifliğini denetlemek için)")
+    print(f"{count} RANDOM REJECTED SAMPLES (check filter aggressiveness)")
     print("=" * 74)
     if not rejected:
-        print("  Hiç elenen kayıt yok.")
+        print("  No rejected records.")
         return
     samples = random.sample(rejected, min(count, len(rejected)))
     for i, rej in enumerate(samples, 1):
@@ -574,7 +577,7 @@ def inspect_word(word: str, refiner: WnRefiner, raw_dir: str):
     first_c = word_low[0] if word_low else ""
 
     if first_c not in IN_SCOPE_SET:
-        print(f"[*] '{word}' ({first_c.upper()}/{first_c}) PASAPAROLA KAPSAMI DIŞINDA (_out_of_scope).")
+        print(f"[*] '{word}' ({first_c.upper()}/{first_c}) is OUT OF SCOPE (_out_of_scope).")
         return
 
     raw_file = os.path.join(raw_dir, f"{first_c}.jsonl")
@@ -587,14 +590,17 @@ def inspect_word(word: str, refiner: WnRefiner, raw_dir: str):
                     found_any = True
                     clean_rec, reason = refiner.refine_record(rec)
                     if clean_rec:
-                        print(f"[+] '{word}' ({rec['wn_id']}) -> OYNANABİLİR HAVUZDA (KABUL)")
+                        print(f"[+] '{word}' ({rec['wn_id']}) -> ACCEPTED IN PLAYABLE POOL")
                         print(json.dumps(clean_rec, indent=2, ensure_ascii=False))
                     else:
-                        print(f"[-] '{word}' ({rec['wn_id']}) -> ELENDİ. Sebep: '{reason}'")
-                        print(f"    Ham zipf={rec['zipf']}, capitalized={rec['capitalized']}, pos={rec['pos']}")
+                        print(f"[-] '{word}' ({rec['wn_id']}) -> REJECTED. Reason: '{reason}'")
+                        print(f"    Raw zipf={rec['zipf']}, capitalized={rec['capitalized']}, pos={rec['pos']}")
                         for s in rec.get("senses", []):
-                            s_reason = sense_rejection_reason(rec["lemma"], rec.get("related_forms", []), s, rec["zipf"])
-                            print(f"    Anlam {s['rank']} ({s['lexname']}): {s['gloss'][:60]} -> {'ELENDİ: ' + s_reason if s_reason else 'GEÇTİ'}")
+                            s_reason = sense_rejection_reason(
+                                rec["lemma"], rec.get("related_forms", []), s, rec["zipf"]
+                            )
+                            status = f"REJECTED: {s_reason}" if s_reason else "PASSED"
+                            print(f"    Sense {s['rank']} ({s['lexname']}): {s['gloss'][:60]} -> {status}")
 
     if not found_any:
         oos_file = os.path.join(raw_dir, "_out_of_scope.jsonl")
@@ -603,10 +609,9 @@ def inspect_word(word: str, refiner: WnRefiner, raw_dir: str):
                 for line in f:
                     rec = json.loads(line)
                     if rec["lemma"].lower() == word_low:
-                        found_any = True
-                        print(f"[*] '{word}' ({rec['wn_id']}) -> KAPSAM DIŞI DOSYASINDA (_out_of_scope.jsonl)")
+                        print(f"[*] '{word}' ({rec['wn_id']}) -> IN OUT-OF-SCOPE FILE (_out_of_scope.jsonl)")
                         return
-        # Doğrudan WordNet üzerinden göster
+        # Fall back to live WordNet lookup
         if PROJECT_ROOT not in sys.path:
             sys.path.insert(0, PROJECT_ROOT)
         from tools.wn_extractor import WnExtractor
@@ -617,24 +622,24 @@ def inspect_word(word: str, refiner: WnRefiner, raw_dir: str):
                 raw_rec = ext.extract_word_record(w)
                 clean_rec, reason = refiner.refine_record(raw_rec)
                 if clean_rec:
-                    print(f"[+] '{word}' ({raw_rec['wn_id']}) -> OYNANABİLİR HAVUZDA (KABUL)")
+                    print(f"[+] '{word}' ({raw_rec['wn_id']}) -> ACCEPTED IN PLAYABLE POOL")
                     print(json.dumps(clean_rec, indent=2, ensure_ascii=False))
                 else:
-                    print(f"[-] '{word}' ({raw_rec['wn_id']}) -> ELENDİ. Sebep: '{reason}'")
+                    print(f"[-] '{word}' ({raw_rec['wn_id']}) -> REJECTED. Reason: '{reason}'")
             return
-        print(f"[?] '{word}' bulunamadı.")
+        print(f"[?] '{word}' not found.")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="WordNet Ham Dökümünü Pasaparola İçin Arıtır")
-    parser.add_argument("--letter", type=str, help="Sadece bu harfi işle (örn: h)")
-    parser.add_argument("--raw-dir", type=str, default=DEFAULT_RAW_DIR, help="Ham veri dizini")
-    parser.add_argument("--output-dir", type=str, default=DEFAULT_OUTPUT_DIR, help="Çıktı dizini")
-    parser.add_argument("--min-zipf", type=float, default=DEFAULT_MIN_ZIPF, help="Minimum zipf eşiği (varsayılan: 2.0)")
-    parser.add_argument("--difficulty-cuts", type=str, default="3.8,2.8", help="Zorluk eşikleri (varsayılan: 3.8,2.8)")
-    parser.add_argument("--sample", type=int, default=0, help="Çıktıdan N örnek göster")
-    parser.add_argument("--rejected-sample", type=int, default=0, help="Elenenlerden N örnek göster")
-    parser.add_argument("--word", type=str, help="Tek bir kelimenin akıbetini göster (havuz / elendi)")
+    parser = argparse.ArgumentParser(description="Refine raw WordNet dumps into a playable candidate pool")
+    parser.add_argument("--letter", type=str, help="Process only this letter (e.g., h)")
+    parser.add_argument("--raw-dir", type=str, default=DEFAULT_RAW_DIR, help="Raw input directory")
+    parser.add_argument("--output-dir", type=str, default=DEFAULT_OUTPUT_DIR, help="Output directory")
+    parser.add_argument("--min-zipf", type=float, default=DEFAULT_MIN_ZIPF, help="Minimum Zipf threshold (default: 2.0)")
+    parser.add_argument("--difficulty-cuts", type=str, default="3.8,2.8", help="Difficulty thresholds (default: 3.8,2.8)")
+    parser.add_argument("--sample", type=int, default=0, help="Show N sample records from output")
+    parser.add_argument("--rejected-sample", type=int, default=0, help="Show N random rejected records")
+    parser.add_argument("--word", type=str, help="Inspect the disposition of a single word (accepted / rejected)")
     args = parser.parse_args()
 
     cuts = tuple(float(x.strip()) for x in args.difficulty_cuts.split(","))

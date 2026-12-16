@@ -1,15 +1,15 @@
 """
-Open English WordNet Döküm Aracı (WordNet Extractor)
-rolla / Pasaparola İngilizce sürümü için ham sözlük dökümü üretir.
+Open English WordNet Extractor
+Produces raw per-letter dictionary dumps for the English edition of Rolla.
 
-Özellikler:
-1. Open English WordNet (oewn:2024) verilerini harf bazında ham JSONL dökümüne dönüştürür.
-2. entry_id deterministik integer eşlemesini (data/en/_entry_ids.json) tutar (100000+).
-3. 25 harf kapsamı (x kapsam dışı, _out_of_scope.jsonl dosyasına yazılır).
-4. Her synset için gloss, examples, lexname, domains, hypernyms, instance_of çıkarır.
-5. Türev ilişkileri + morphy çekimleri + düzenli eklerle (-s, -es, -ing, -ed, -er) related_forms üretir.
-6. wordfreq ile zipf frekansını ekler.
-7. İstatistiksel _report.json ve terminal özeti üretir.
+Features:
+1. Extracts Open English WordNet (oewn:2024) entries into per-letter raw JSONL files.
+2. Maintains deterministic integer entry_id mapping (data/en/_entry_ids.json, starting at 100000).
+3. Covers 25 letters (excluding x, which is written to _out_of_scope.jsonl).
+4. Extracts gloss, examples, lexname, domains, hypernyms, and instance_of per sense.
+5. Builds related_forms from derivational relations, morphy inflections, and regular suffixes (-s, -es, -ing, -ed, -er).
+6. Attaches zipf frequency scores via wordfreq.
+7. Produces _report.json and a terminal summary.
 """
 
 import argparse
@@ -21,7 +21,7 @@ import sys
 from collections import Counter, defaultdict
 from typing import Dict, List, Optional, Set, Tuple
 
-# Windows konsolunda UTF-8 çıktı desteğini sağla
+# Ensure UTF-8 output support on Windows consoles
 if sys.platform == "win32":
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -42,7 +42,7 @@ DEFAULT_ENTRY_IDS_FILE = os.path.join(EN_DATA_DIR, "_entry_ids.json")
 REPORT_FILE = "_report.json"
 OUT_OF_SCOPE_FILE = "_out_of_scope.jsonl"
 
-# 25 harf kapsamı (x pasaparola kapsamı dışındadır)
+# 25-letter game alphabet (x is out of scope)
 EN_ALPHABET = [c for c in "abcdefghijklmnopqrstuvwxyz" if c != "x"]
 IN_SCOPE_SET = set(EN_ALPHABET)
 STARTING_ENTRY_ID = 100000
@@ -50,8 +50,8 @@ STARTING_ENTRY_ID = 100000
 
 def get_regular_forms(lemma: str) -> List[str]:
     """
-    İngilizce lemma için düzenli eklerle (-s, -es, -ing, -ed, -er) biçimler üretir.
-    Çok kelimeli ise son kelimeye ek getirilir.
+    Generate regular inflected/derived forms (-s, -es, -ing, -ed, -er) for an English lemma.
+    For multiword lemmas, suffixes are attached to the final word.
     """
     parts = re.split(r"(\s+|_)", lemma)
     if len(parts) > 1:
@@ -102,7 +102,7 @@ def get_regular_forms(lemma: str) -> List[str]:
 
 
 def compute_zipf(lemma: str, multiword: bool) -> float:
-    """wordfreq üzerinden zipf puanı (0-8) hesaplar."""
+    """Compute Zipf frequency score (0-8) via wordfreq."""
     if multiword:
         words = [w for w in re.split(r"[\s_]+", lemma.strip()) if w]
         if words:
@@ -115,7 +115,7 @@ def compute_zipf(lemma: str, multiword: bool) -> float:
 
 
 class EntryIdManager:
-    """Kalıcı ve deterministik entry_id yönetim sınıfı."""
+    """Persistent deterministic mapping from WordNet IDs to integer entry IDs."""
 
     def __init__(self, path: str = DEFAULT_ENTRY_IDS_FILE):
         self.path = path
@@ -132,7 +132,7 @@ class EntryIdManager:
                 if self.mapping:
                     self.next_id = max(self.mapping.values()) + 1
             except Exception as e:
-                print(f"[!] entry_ids dosyası okunamadı, sıfırdan başlanıyor: {e}")
+                print(f"[!] Failed to read entry_ids file, starting fresh: {e}")
                 self.mapping = {}
                 self.next_id = STARTING_ENTRY_ID
         self.loaded = True
@@ -152,6 +152,8 @@ class EntryIdManager:
 
 
 class WnExtractor:
+    """Extracts raw word records from Open English WordNet."""
+
     def __init__(
         self,
         output_dir: str = DEFAULT_OUTPUT_DIR,
@@ -178,23 +180,23 @@ class WnExtractor:
             gloss = syn.definition() or ""
 
             # Examples
-            exs = []
+            examples = []
             for ex in syn.examples():
-                if ex and str(ex) not in exs:
-                    exs.append(str(ex))
+                if ex and str(ex) not in examples:
+                    examples.append(str(ex))
             for ex in s.examples():
-                if ex and str(ex) not in exs:
-                    exs.append(str(ex))
+                if ex and str(ex) not in examples:
+                    examples.append(str(ex))
 
             lexname = syn.lexfile() or ""
 
             # Domains
             domains_set: Set[str] = set()
-            for r in ("domain_topic", "domain_region", "exemplifies"):
-                for target in syn.relations().get(r, []):
+            for rel in ("domain_topic", "domain_region", "exemplifies"):
+                for target in syn.relations().get(rel, []):
                     if hasattr(target, "lemmas"):
                         domains_set.update(target.lemmas())
-                for target in s.relations().get(r, []):
+                for target in s.relations().get(rel, []):
                     if hasattr(target, "lemmas"):
                         domains_set.update(target.lemmas())
                     elif hasattr(target, "word"):
@@ -217,7 +219,7 @@ class WnExtractor:
                 "rank": rank,
                 "synset_id": syn.id,
                 "gloss": gloss,
-                "examples": exs,
+                "examples": examples,
                 "lexname": lexname,
                 "domains": sorted(list(domains_set)),
                 "hypernyms": hypernyms,
@@ -228,23 +230,23 @@ class WnExtractor:
         related: Set[str] = set()
         for dw in w.derived_words():
             related.add(dw.lemma())
-            for f in dw.forms():
-                related.add(f)
+            for form in dw.forms():
+                related.add(form)
 
         for s in w.senses():
-            for r, targets in s.relations().items():
-                if "derivation" in r.lower():
-                    for t in targets:
-                        if hasattr(t, "word"):
-                            tw = t.word()
+            for rel, targets in s.relations().items():
+                if "derivation" in rel.lower():
+                    for target in targets:
+                        if hasattr(target, "word"):
+                            tw = target.word()
                             related.add(tw.lemma())
-                            for f in tw.forms():
-                                related.add(f)
-                        elif hasattr(t, "lemmas"):
-                            related.update(t.lemmas())
+                            for form in tw.forms():
+                                related.add(form)
+                        elif hasattr(target, "lemmas"):
+                            related.update(target.lemmas())
 
-        for f in w.forms():
-            related.add(f)
+        for form in w.forms():
+            related.add(form)
 
         for rf in get_regular_forms(lemma):
             related.add(rf)
@@ -252,7 +254,6 @@ class WnExtractor:
         related.discard(lemma)
         related_forms = sorted(list(related))
 
-        # Zipf frequency
         zipf = compute_zipf(lemma, multiword)
 
         return {
@@ -268,7 +269,7 @@ class WnExtractor:
         }
 
     def get_entries_for_letter(self, letter: str) -> List[Tuple[str, str, str]]:
-        """Doğrudan SQLite üzerinden belirtilen harfle başlayan (e.id, form, pos) listesini döner."""
+        """Query SQLite directly for (e.id, form, pos) entries starting with the given letter."""
         conn = connect()
         cur = conn.cursor()
         char_low = letter.lower()
@@ -286,7 +287,7 @@ class WnExtractor:
         return cur.fetchall()
 
     def get_all_entries(self) -> List[Tuple[str, str, str]]:
-        """Tüm lemma kayıtlarını döner."""
+        """Return all lemma rows from the WordNet SQLite database."""
         conn = connect()
         cur = conn.cursor()
         cur.execute(
@@ -304,10 +305,10 @@ class WnExtractor:
         target_char = letter.lower()
         is_in_scope = target_char in IN_SCOPE_SET
         rows = self.get_entries_for_letter(target_char)
-        print(f"[*] '{target_char}' harfi için {len(rows)} WordNet kaydı çıkarılıyor...")
+        print(f"[*] Extracting {len(rows)} WordNet entries for letter '{target_char}'...")
 
         records = []
-        for eid, form, pos in rows:
+        for eid, form, _pos in rows:
             first_c = form[0].lower() if form else ""
             if first_c != target_char:
                 continue
@@ -329,20 +330,20 @@ class WnExtractor:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
         self.id_mgr.save()
-        print(f"[+] '{target_char}' harfi tamamlandı: {len(records)} kayıt -> {out_file}")
+        print(f"[+] Completed '{target_char}': {len(records)} records -> {out_file}")
         return records
 
     def process_all(self) -> Dict[str, List[Dict]]:
         rows = self.get_all_entries()
-        print(f"[*] Toplam {len(rows)} WordNet lemma girdisi işleniyor...")
+        print(f"[*] Processing {len(rows)} total WordNet lemma entries...")
 
         partitioned: Dict[str, List[Dict]] = defaultdict(list)
         out_of_scope_records: List[Dict] = []
 
         total = len(rows)
-        for idx, (eid, form, pos) in enumerate(rows, 1):
+        for idx, (eid, _form, _pos) in enumerate(rows, 1):
             if idx % 10000 == 0 or idx == total:
-                print(f"    İşleniyor: {idx}/{total} (%{idx / total * 100:.1f})")
+                print(f"    Processing: {idx}/{total} ({idx / total * 100:.1f}%)")
             w = self.ew.word(eid)
             rec = self.extract_word_record(w)
             first_c = rec["lemma"][0].lower() if rec["lemma"] else ""
@@ -367,7 +368,7 @@ class WnExtractor:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
         self.id_mgr.save()
-        print(f"[+] Tüm harfler ve kapsam dışı kayıtlar yazıldı.")
+        print("[+] All letters and out-of-scope records written.")
         return partitioned
 
     def generate_report(self, records: List[Dict], letter: Optional[str] = None) -> Dict:
@@ -403,28 +404,27 @@ class WnExtractor:
         with open(report_path, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=2, ensure_ascii=False)
 
-        # Terminale özet bas
         print("\n" + "=" * 65)
-        print("WORDNET RAW EXTRACTOR — DÖKÜM RAPORU")
+        print("WORDNET RAW EXTRACTOR — EXTRACTION REPORT")
         print("=" * 65)
-        print(f"Toplam İşlenen Lemma       : {total}")
+        print(f"Total lemmas processed    : {total}")
         if letter:
-            print(f"İşlenen Harf              : {letter.upper()} / {letter}")
-        print(f"Çok Kelimeli Oranı        : %{report['multiword_ratio'] * 100:.2f}")
-        print(f"Büyük Harfle Başlayan     : %{report['capitalized_ratio'] * 100:.2f}")
-        print(f"Zipf Medyanı              : {report['zipf_median']}")
-        print(f"related_forms Boş Olan    : %{report['empty_related_forms_ratio'] * 100:.2f}")
+            print(f"Processed letter          : {letter.upper()} / {letter}")
+        print(f"Multiword ratio           : {report['multiword_ratio'] * 100:.2f}%")
+        print(f"Capitalized ratio         : {report['capitalized_ratio'] * 100:.2f}%")
+        print(f"Median Zipf               : {report['zipf_median']}")
+        print(f"Empty related_forms ratio : {report['empty_related_forms_ratio'] * 100:.2f}%")
         print("-" * 65)
-        print("POS DAĞILIMI:")
+        print("POS DISTRIBUTION:")
         for pos, count in pos_dist.most_common():
-            print(f"  {pos:<5}: {count:>6} (%{count / total * 100:.1f})")
+            print(f"  {pos:<5}: {count:>6} ({count / total * 100:.1f}%)")
         print("=" * 65)
-        print(f"[+] Rapor kaydedildi: {report_path}\n")
+        print(f"[+] Report saved: {report_path}\n")
 
         return report
 
     def print_alphabet_stats(self):
-        """WordNet veritabanından harf başına dağılım tablosunu ve riskli harfleri yazdırır."""
+        """Print per-letter lemma counts and the 5 shallowest letters from the WordNet DB."""
         conn = connect()
         cur = conn.cursor()
         cur.execute(
@@ -441,44 +441,43 @@ class WnExtractor:
         total_in_scope = sum(in_scope_counts.values())
 
         print("\n" + "=" * 62)
-        print("WORDNET HARF BAŞINA LEMMA DAĞILIM TABLOSU (25 Harf)")
+        print("WORDNET LEMMA DISTRIBUTION BY LETTER (25 Letters)")
         print("=" * 62)
-        print(f"{'HARF':^6} | {'DURUM':^14} | {'LEMMA SAYISI':^16} | {'ORAN (%)':^12}")
+        print(f"{'LETTER':^6} | {'STATUS':^14} | {'LEMMA COUNT':^16} | {'SHARE (%)':^12}")
         print("-" * 62)
 
         for char in "abcdefghijklmnopqrstuvwxyz":
             count = counts.get(char, 0)
             if char == "x":
-                durum = "KAPSAM DIŞI"
+                status = "OUT OF SCOPE"
                 pct = "-"
             else:
-                durum = "KAPSAMDA"
+                status = "IN SCOPE"
                 pct = f"{(count / total_in_scope * 100):.2f}%" if total_in_scope > 0 else "0.00%"
             label = f"{char.upper()}/{char}"
-            print(f"{label:^6} | {durum:^14} | {count:^16} | {pct:^12}")
+            print(f"{label:^6} | {status:^14} | {count:^16} | {pct:^12}")
 
         print("=" * 62)
-        print(f"Kapsam İçi Toplam Lemma: {total_in_scope}")
-        print(f"Kapsam Dışı Harf: X/x ({counts.get('x', 0)} lemma)")
+        print(f"Total in-scope lemmas: {total_in_scope}")
+        print(f"Out-of-scope letter: X/x ({counts.get('x', 0)} lemmas)")
 
-        # En sığ 5 harf
         shallowest_5 = sorted(in_scope_counts.items(), key=lambda x: x[1])[:5]
         print("\n" + "#" * 45)
-        print("EN SIĞ 5 HARF (PASAPAROLA RİSK GRUBU)")
+        print("SHALLOWEST 5 LETTERS (RISK GROUP)")
         print("#" * 45)
         for rank, (char, count) in enumerate(shallowest_5, 1):
-            print(f"{rank}. Harf '{char.upper()}/{char}': {count} lemma")
+            print(f"{rank}. Letter '{char.upper()}/{char}': {count} lemmas")
         print("#" * 45 + "\n")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Open English WordNet Ham Döküm Aracı")
-    parser.add_argument("--letter", type=str, help="Sadece belirtilen harfi işle (örn: h)")
-    parser.add_argument("--sample", type=int, default=0, help="Çıktıdan N örnek kayıt yazdır")
-    parser.add_argument("--word", type=str, help="Belirli bir kelimenin tam kaydını göster")
-    parser.add_argument("--stats", action="store_true", help="Harf dağılım tablosunu ve en sığ harfleri göster")
-    parser.add_argument("--out", type=str, default=DEFAULT_OUTPUT_DIR, help="Çıktı dizini")
-    parser.add_argument("--entry-ids", type=str, default=DEFAULT_ENTRY_IDS_FILE, help="entry_ids JSON dosyası yolu")
+    parser = argparse.ArgumentParser(description="Open English WordNet Raw Extractor")
+    parser.add_argument("--letter", type=str, help="Process only the specified letter (e.g., h)")
+    parser.add_argument("--sample", type=int, default=0, help="Print N sample records from output")
+    parser.add_argument("--word", type=str, help="Display full extracted record(s) for a specific word")
+    parser.add_argument("--stats", action="store_true", help="Show letter distribution table and shallowest letters")
+    parser.add_argument("--out", type=str, default=DEFAULT_OUTPUT_DIR, help="Output directory")
+    parser.add_argument("--entry-ids", type=str, default=DEFAULT_ENTRY_IDS_FILE, help="Path to entry_ids JSON file")
     args = parser.parse_args()
 
     extractor = WnExtractor(output_dir=args.out, entry_ids_file=args.entry_ids)
@@ -491,9 +490,9 @@ def main():
         target_word = args.word.strip()
         matching_words = extractor.ew.words(target_word)
         if not matching_words:
-            print(f"[!] '{target_word}' için WordNet kaydı bulunamadı.")
+            print(f"[!] No WordNet record found for '{target_word}'.")
             return
-        print(f"[*] '{target_word}' için {len(matching_words)} kayıt bulundu:\n")
+        print(f"[*] Found {len(matching_words)} records for '{target_word}':\n")
         for w in matching_words:
             rec = extractor.extract_word_record(w)
             print(json.dumps(rec, ensure_ascii=False, indent=2))
@@ -504,15 +503,14 @@ def main():
         extractor.generate_report(records, letter=args.letter)
 
         if args.sample > 0 and records:
-            print(f"\n--- '{args.letter}' HARFİNDEN {args.sample} ÖRNEK KAYIT ---")
+            print(f"\n--- {args.sample} SAMPLE RECORDS FOR '{args.letter}' ---")
             step = max(1, len(records) // args.sample)
             samples = [records[i * step] for i in range(min(args.sample, len(records)))]
             for i, s in enumerate(samples, 1):
-                print(f"\n[Örnek {i}] {s['lemma']} ({s['pos']}, entry_id={s['entry_id']}):")
+                print(f"\n[Sample {i}] {s['lemma']} ({s['pos']}, entry_id={s['entry_id']}):")
                 print(json.dumps(s, ensure_ascii=False, indent=2))
         return
 
-    # Tüm harfler
     partitioned = extractor.process_all()
     all_records = [r for recs in partitioned.values() for r in recs]
     extractor.generate_report(all_records)

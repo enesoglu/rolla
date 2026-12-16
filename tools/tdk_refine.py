@@ -1,37 +1,42 @@
 """
-TDK Sözlük Arıtma Aracı (TDK Dictionary Refiner)
-rolla / Pasaparola soru üretimi için oynanabilir aday havuzu hazırlar.
+TDK Dictionary Refiner
+Prepares a playable Turkish candidate pool for Rolla / Pasaparola clue generation
+from the offline TDK 12th Edition SQLite database (v12.gts.sqlite3.db).
 
-tdk_extractor.py'nin ham dökümündeki üç yapısal sorunu çözer:
+Addresses three structural issues in the raw tdk_extractor.py dump:
 
-  1. Havuzun ~%40'ı oyunda kullanılamayan türetme maddesidir
-     ("çerezlenme -> Çerezlenmek işi" gibi döngüsel tanımlar, "-ebilmek"
-     yeterlilik fiilleri, tek kelimelik çapraz göndermeler). Bunlar ANLAM
-     seviyesinde elenir; maddenin diğer anlamları sağlamsa madde korunur.
+  1. Roughly 40% of the raw pool consists of unplayable derivative entries
+     (circular definitions such as "çerezlenme -> Çerezlenmek işi", potential
+     verbs ending in "-ebilmek", and single-word cross-references). These are
+     filtered at the SENSE level; if an entry has other valid senses, the entry
+     is preserved.
 
-  2. Ham dökümde "ozellikler" madde seviyesine düzleştirildiği için
-     anlam-özellik bağı kaybolur (örn. "çakı" maddesi, yalnızca 2. anlamına
-     ait olan "hayvan bilimi" etiketini alır). Burada her anlam kendi
-     etiketini taşır.
+  2. Flattening "ozellikler" to the entry level loses sense-tag bindings
+     (e.g., "çakı" receives the "hayvan bilimi" tag that belongs only to sense 2).
+     Here each sense retains its own tags.
 
-  3. Veritabanının ipucu yazımı için en değerli tabloları kullanılmaz.
-     Bu araç 45.000+ örnek cümleyi (ornek), kökenleri (lisan), birleşikleri
-     ve telaffuzu kayda ekler.
+  3. Valuable tables for clue writing are ignored in the raw dump. This tool
+     attaches 45,000+ example sentences (ornek), origins (lisan), compounds,
+     and pronunciation to each record.
 
-Ayrıca her madde için bir TANINIRLIK TAHMİNİ üretir. DİKKAT: TDK
-veritabanında kelime sıklığı verisi YOKTUR. Bu puan, sözlüğün kendi
-sinyallerinden (örnek cümle verilmiş mi, birleşik türetmiş mi, kaç anlamı
-var, eskimiş/ağız etiketli mi) türetilen bir VEKİL ÖLÇÜDÜR, ölçülmüş
-frekans değildir. Gerçek frekans listesi varsa --frekans ile verilir ve
-tahminin yerine geçer; kayıtlardaki "zorluk_kaynak" alanı hangisinin
-kullanıldığını söyler.
+Also computes a RECOGNIZABILITY ESTIMATE for each entry. NOTE: The TDK database
+contains no word-frequency data. This score is a PROXY derived from internal
+dictionary signals (example sentences, compounds, sense count, rare/dialect tags),
+not a measured corpus frequency. When a real frequency list is available via
+--frequency, it overrides the heuristic difficulty tier; the "zorluk_kaynak"
+field on each record indicates which source was used ("tahmin" or "frekans").
 
-Kullanım:
-    python tools/tdk_refine.py                      # tüm harfler
-    python tools/tdk_refine.py --harf ç             # tek harf
-    python tools/tdk_refine.py --harf ç --ornekle 15   # çıktıdan örnek göster
-    python tools/tdk_refine.py --harf ç --elenen-ornek 15  # NE elendiğini göster
-    python tools/tdk_refine.py --frekans data/frekans.txt  # gerçek frekansla
+Schema note: Emitted candidate JSONL files under data/tdk_temiz/ preserve their
+existing field names (madde, madde_id, anlamlar, cevap_siziyor, zorluk,
+zorluk_kaynak, etc.) for compatibility with existing data/tdk_temiz/*.jsonl
+files and validate_clues.py.
+
+Usage:
+    python tools/tdk_refine.py                                # all letters
+    python tools/tdk_refine.py --letter ç                      # single letter
+    python tools/tdk_refine.py --letter ç --sample 15          # show output samples
+    python tools/tdk_refine.py --letter ç --rejected-sample 15 # show rejected samples
+    python tools/tdk_refine.py --frequency data/freq.txt       # use real frequency list
 """
 
 import argparse
@@ -59,8 +64,8 @@ DATA_DIR = os.path.join(PROJECT_ROOT, "data")
 
 DEFAULT_DB_FILE = os.path.join(DATA_DIR, "v12.gts.sqlite3.db")
 DEFAULT_OUTPUT_DIR = os.path.join(DATA_DIR, "tdk_temiz")
-REJECT_SUBDIR = "_elenen"
-REPORT_FILE = "_rapor.json"
+REJECT_SUBDIR = "_rejected"
+REPORT_FILE = "_report.json"
 
 TR_ALPHABET = [
     "a", "b", "c", "ç", "d", "e", "f", "g", "ğ", "h",
@@ -68,12 +73,12 @@ TR_ALPHABET = [
     "r", "s", "ş", "t", "u", "ü", "v", "y", "z",
 ]
 
-# Pasaparola turunda sorulmayan harfler
+# Letters excluded from the game round
 EXCLUDED_LETTERS = {"ğ", "ı", "j"}
 
-# Bu etiketler kelimeyi genel oyuncu için zorlaştırır
-NADIR_ETIKETLER = {"eskimiş", "ağızlardan", "halk ağzında"}
-UZMANLIK_ETIKETLERI = {
+# Tags from TDK SQLite ozellik.tam_adi that make a word harder for general players
+RARE_TAGS = {"eskimiş", "ağızlardan", "halk ağzında"}
+DOMAIN_TAGS = {
     "tıp", "kimya", "fizik", "felsefe", "anatomi", "biyoloji", "jeoloji",
     "matematik", "dil bilgisi", "ruh bilimi", "toplum bilimi", "mantık",
     "gök bilimi", "madencilik", "ekonomi", "hukuk", "askerlik", "denizcilik",
@@ -82,24 +87,25 @@ UZMANLIK_ETIKETLERI = {
 }
 
 # ---------------------------------------------------------------------------
-# Metin yardımcıları
+# Text helpers
 # ---------------------------------------------------------------------------
 
 def turkish_lower(text: str) -> str:
-    """Türkçe küçük harf dönüşümü (I -> ı, İ -> i)."""
+    """Perform Turkish-aware lowercasing (I -> ı, İ -> i)."""
     if not text:
         return ""
     return text.translate(str.maketrans({"I": "ı", "İ": "i"})).lower()
 
 
 def turkish_upper(text: str) -> str:
+    """Perform Turkish-aware uppercasing (i -> İ, ı -> I)."""
     if not text:
         return ""
     return text.translate(str.maketrans({"i": "İ", "ı": "I"})).upper()
 
 
 def clean_text(raw: Optional[str]) -> str:
-    """HTML etiketlerini, yönlendirme simgelerini ve fazla boşlukları temizler."""
+    """Strip HTML tags, arrow symbols, and extra whitespace."""
     if not raw:
         return ""
     text = html.unescape(raw)
@@ -109,7 +115,7 @@ def clean_text(raw: Optional[str]) -> str:
 
 
 def fold(text: str) -> str:
-    """Karşılaştırma için: küçük harf + aksan/şapka sadeleştirme (â -> a)."""
+    """Normalize text for comparison: Turkish lowercase + strip diacritics (â -> a)."""
     low = turkish_lower(text)
     decomposed = unicodedata.normalize("NFD", low)
     stripped = "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
@@ -117,27 +123,27 @@ def fold(text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Anlam seviyesi elemeler
+# Sense-level filtering
 # ---------------------------------------------------------------------------
 
-# "Çerezlenmek işi", "Üşümek durumu", "Çöktürme işini yaptırmak",
-# "Çatıştırma işi yapılmak" — tanım boş şablon, ettirgen/edilgen türevler dâhil
-RE_SABLON_ISI = re.compile(
-    r"^\S+(?:me|ma|mek|mak)\s+(?:işi|işini|işine|durumu|hâli|hali)\b", re.IGNORECASE
+# Empty action/state templates such as "Çerezlenmek işi", "Üşümek durumu",
+# "Çöktürme işini yaptırmak", "Çatıştırma işi yapılmak" (including causative/passive derivatives)
+RE_ACTION_TEMPLATE = re.compile(
+    r"^\S+(?:me|ma|mek|mak)\s+(?:işi|işini|işine|durumu|hâli|hali)\b", re.IGNORECASE,
 )
-# "güç (I)" — romen rakamlı eş sesli göndermesi de çapraz göndermedir
-RE_CAPRAZ_ROMEN = re.compile(r"^\S+\s*\([IVXLC]+\)\.?$")
-# "Üniversiteli olma durumu", "Çift olma durumu"
-RE_SABLON_OLMA = re.compile(
-    r"^\S+(?:\s+\S+)?\s+(?:olma|olması|olmak)\s+(?:durumu|hâli|hali|işi)\b", re.IGNORECASE
+# Roman-numeral homonym cross-reference such as "güç (I)"
+RE_ROMAN_CROSSREF = re.compile(r"^\S+\s*\([IVXLC]+\)\.?$")
+# State templates such as "Üniversiteli olma durumu", "Çift olma durumu"
+RE_STATE_TEMPLATE = re.compile(
+    r"^\S+(?:\s+\S+)?\s+(?:olma|olması|olmak)\s+(?:durumu|hâli|hali|işi)\b", re.IGNORECASE,
 )
-# Yeterlilik fiili: çözünebilmek, çuvallayabilmek
-RE_YETERLILIK = re.compile(r"(?:abilmek|ebilmek)$", re.IGNORECASE)
-# Tezlik fiili: salıvermek, acıkıvermek, çoğaltıvermek
-RE_TEZLIK = re.compile(r"(?:[ıiuü]ver|[ae]yver)mek$", re.IGNORECASE)
+# Potential verb suffix: çözünebilmek, çuvallayabilmek
+RE_POTENTIAL_VERB = re.compile(r"(?:abilmek|ebilmek)$", re.IGNORECASE)
+# Accelerative verb suffix: salıvermek, acıkıvermek, çoğaltıvermek
+RE_QUICK_VERB = re.compile(r"(?:[ıiuü]ver|[ae]yver)mek$", re.IGNORECASE)
 
 
-def _ortak_onek(a: str, b: str) -> int:
+def _common_prefix(a: str, b: str) -> int:
     n = 0
     for x, y in zip(a, b):
         if x != y:
@@ -146,229 +152,228 @@ def _ortak_onek(a: str, b: str) -> int:
     return n
 
 
-def cevap_siziyor_mu(madde: str, anlam: str) -> bool:
+def clue_leaks_answer(headword: str, definition: str) -> bool:
     """
-    Tanım, maddenin kökünü ele veriyor mu?
-    ("çaldırmak" -> "Çalma işini yaptırmak", "çevrimsel" -> "Çevrimle ilgili")
+    Check whether a definition leaks the headword's stem
+    (e.g., "çaldırmak" -> "Çalma işini yaptırmak", "çevrimsel" -> "Çevrimle ilgili").
 
-    Ölçüt: tanımdaki bir kelimeyle madde en az 4 harflik ortak öneke sahip,
-    ya da ortak önek 3+ harf VE kısa olanın en az %60'ını kaplıyor.
-    Eşik gevşek tutulur; bu bir ELEME değil İŞARETLEME olduğu için
-    yanlış pozitifin maliyeti sadece üretim kurallarına fazladan uyarı düşmesidir.
+    Criterion: a token in the definition shares a common prefix of >= 4 chars with
+    the headword, or >= 3 chars covering at least 60% of the shorter word.
+    The threshold is intentionally permissive because this is a warning flag rather
+    than a filter; false positives only surface an extra reminder during generation.
     """
-    m = fold(madde)
-    for kelime in re.findall(r"\w+", fold(anlam)):
-        lcp = _ortak_onek(m, kelime)
-        if lcp >= 4 or (lcp >= 3 and lcp >= 0.6 * min(len(m), len(kelime))):
+    folded_word = fold(headword)
+    for token in re.findall(r"\w+", fold(definition)):
+        prefix_len = _common_prefix(folded_word, token)
+        if prefix_len >= 4 or (prefix_len >= 3 and prefix_len >= 0.6 * min(len(folded_word), len(token))):
             return True
     return False
 
 
-def anlam_elenir_mi(madde: str, anlam: str) -> Optional[str]:
+def should_drop_sense(headword: str, definition: str) -> Optional[str]:
     """
-    Anlam oynanamaz ise eleme sebebini, oynanabilir ise None döner.
+    Return a rejection reason if the sense is unplayable, or None if playable.
 
-    Yalnızca İÇERİĞİ OLMAYAN tanımlar elenir. Kökü ele veren ama bilgi taşıyan
-    tanımlar elenmez, işaretlenir (bkz. cevap_siziyor_mu) — çünkü ipucunu
-    sözlük değil üretim aşaması yazacak ve içerik oradan geliyor.
+    Only CONTENTLESS definitions are dropped. Definitions that leak the stem while
+    carrying useful information are kept and flagged (see clue_leaks_answer), because
+    clues are written during generation rather than copied verbatim.
     """
-    if not anlam:
-        return "bos_tanim"
+    if not definition:
+        return "empty_definition"
 
-    kelimeler = anlam.rstrip(".").split()
+    words = definition.rstrip(".").split()
 
-    # Tanım tek kelime -> eş anlamlıya çapraz gönderme ("çıngırdak -> çıngırak").
-    # Cevabın yerine başka bir cevap koyar, ipucu üretilemez.
-    if len(kelimeler) == 1 or RE_CAPRAZ_ROMEN.match(anlam):
-        return "capraz_gonderme"
+    # Single-word synonym cross-reference (e.g., "çıngırdak -> çıngırak").
+    if len(words) == 1 or RE_ROMAN_CROSSREF.match(definition):
+        return "cross_reference"
 
-    # Boş şablon: "Çerezlenmek işi" / "Çift olma durumu".
-    # SADECE şablondaki kök maddeyle aynıysa elenir — o zaman tanımda
-    # maddeden başka hiçbir bilgi kalmaz. "çekidüzen -> Düzenli olma durumu"
-    # gibi kök sızdırmayan şablonlar KORUNUR, çünkü ipucu yazılabilir.
-    if RE_SABLON_ISI.match(anlam) or RE_SABLON_OLMA.match(anlam):
-        if cevap_siziyor_mu(madde, anlam):
-            return "iceriksiz_dongusel_tanim"
+    # Empty template ("Çerezlenmek işi" / "Çift olma durumu").
+    # Dropped ONLY when the template's stem matches the headword itself.
+    # Templates that do not leak the stem (e.g., "çekidüzen -> Düzenli olma durumu")
+    # are kept because a valid clue can still be authored from them.
+    if RE_ACTION_TEMPLATE.match(definition) or RE_STATE_TEMPLATE.match(definition):
+        if clue_leaks_answer(headword, definition):
+            return "empty_circular_definition"
 
     return None
 
 
-def madde_elenir_mi(madde: str, ozel_mi: int) -> Optional[str]:
+def should_drop_entry(headword: str, is_proper: int) -> Optional[str]:
     """
-    Madde başlığı seviyesinde eleme. Sebep veya None.
+    Entry-level filtering. Returns a rejection reason or None.
 
-    NOT: m.cogul_mu bilerek KULLANILMAZ. TDK bu bayrağı "ahlak", "ahbap",
-    "ahali" gibi Arapça kırık çoğullara da koyuyor; bunlar Pasaparola için
-    gayet geçerli cevaplardır ve filtreye alınırsa 600+ iyi kelime kaybedilir.
+    NOTE: m.cogul_mu is intentionally NOT used. TDK marks Arabic broken plurals
+    such as "ahlak", "ahbap", and "ahali" with this flag; they are valid game
+    answers and filtering on it would discard 600+ good words.
     """
-    if not madde:
-        return "bos_madde"
-    if ozel_mi == 1:
-        return "ozel_ad"
-    if " " in madde:
-        return "cok_kelimeli"
-    if not madde.isalpha():
-        return "alfabetik_degil"
-    if madde[0] in ".-(\"'":
-        return "deyim_sablonu"
-    if RE_YETERLILIK.search(madde):
-        return "yeterlilik_fiili"
-    if RE_TEZLIK.search(madde):
-        return "tezlik_fiili"
-    if len(madde) < 2:
-        return "tek_harf"
-    if len(madde) > 16:
-        return "asiri_uzun"
+    if not headword:
+        return "empty_headword"
+    if is_proper == 1:
+        return "proper_noun"
+    if " " in headword:
+        return "multiword"
+    if not headword.isalpha():
+        return "non_alpha"
+    if headword[0] in ".-(\"'":
+        return "idiom_template"
+    if RE_POTENTIAL_VERB.search(headword):
+        return "potential_verb"
+    if RE_QUICK_VERB.search(headword):
+        return "accelerative_verb"
+    if len(headword) < 2:
+        return "single_char"
+    if len(headword) > 16:
+        return "too_long"
     return None
 
 
 # ---------------------------------------------------------------------------
-# Tanınırlık tahmini (VEKİL ölçü — ölçülmüş frekans değil)
+# Recognizability estimate (PROXY score — not measured corpus frequency)
 # ---------------------------------------------------------------------------
 
-def taninirlik_tahmini(kayit: Dict) -> int:
+def estimate_recognizability(record: Dict) -> int:
     """
-    0-100 arası tanınırlık vekil puanı.
+    Compute a 0-100 recognizability proxy score.
 
-    Sinyaller ve gerekçeleri:
-      + TDK örnek cümle vermişse  -> kelime edebi/günlük kullanımda geçiyor
-      + Birleşik türetmişse       -> dile yerleşmiş ("ağız" 60+ birleşik)
-      + Çok anlamlıysa            -> çok anlamlılık kullanım sıklığıyla artar
-      + Kısaysa                   -> kısa kelimeler istatistiksel olarak yaygın
-      - Tüm anlamları eskimiş/ağız-> genel oyuncu bilmez
-      - Yalnızca uzmanlık alanı   -> genel oyuncu bilmez
+    Signals and rationale:
+      + Example sentences provided -> word appears in literary/everyday usage
+      + Forms compounds            -> established in the language ("ağız" has 60+)
+      + Polysemous                 -> sense count correlates with usage frequency
+      + Short                      -> shorter words are statistically more common
+      - All senses archaic/dialect -> unfamiliar to general players
+      - Specialist domain only     -> unfamiliar to general players
     """
-    puan = 30
-    anlamlar = kayit["anlamlar"]
+    score = 30
+    senses = record["anlamlar"]
 
-    ornek_say = sum(len(a["ornekler"]) for a in anlamlar)
-    if ornek_say >= 1:
-        puan += 25
-    if ornek_say >= 3:
-        puan += 10
+    example_count = sum(len(s["ornekler"]) for s in senses)
+    if example_count >= 1:
+        score += 25
+    if example_count >= 3:
+        score += 10
 
-    birlesik_say = len(kayit.get("birlesikler") or [])
-    if birlesik_say >= 1:
-        puan += 15
-    if birlesik_say >= 10:
-        puan += 10
+    compound_count = len(record.get("birlesikler") or [])
+    if compound_count >= 1:
+        score += 15
+    if compound_count >= 10:
+        score += 10
 
-    puan += min(15, 5 * (len(anlamlar) - 1))
+    score += min(15, 5 * (len(senses) - 1))
 
-    uzunluk = len(kayit["madde"])
-    if uzunluk <= 6:
-        puan += 10
-    elif uzunluk <= 8:
-        puan += 5
-    elif uzunluk >= 12:
-        puan -= 10
+    length = len(record["madde"])
+    if length <= 6:
+        score += 10
+    elif length <= 8:
+        score += 5
+    elif length >= 12:
+        score -= 10
 
-    tum_etiketler: List[Set[str]] = [set(a["ozellikler"]) for a in anlamlar]
-    if tum_etiketler and all(et & NADIR_ETIKETLER for et in tum_etiketler):
-        puan -= 30
-    if tum_etiketler and all(et & UZMANLIK_ETIKETLERI for et in tum_etiketler):
-        puan -= 15
+    all_tags: List[Set[str]] = [set(s["ozellikler"]) for s in senses]
+    if all_tags and all(tags & RARE_TAGS for tags in all_tags):
+        score -= 30
+    if all_tags and all(tags & DOMAIN_TAGS for tags in all_tags):
+        score -= 15
 
-    # Maddenin 1. anlamı elendiyse geriye yan/uzak anlamlar kalmıştır.
-    # ("çarpma"nın 1. anlamı "Çarpmak işi" gidince ilk sırada olta iğnesi kalır.)
-    # Kelime tanıdık olsa da o anlamdan yazılacak ipucu zorlaşır.
-    if kayit.get("ana_anlam_elendi"):
-        puan -= 15
+    # If the primary sense was dropped, only secondary/distant senses remain.
+    if record.get("ana_anlam_elendi"):
+        score -= 15
 
-    return max(0, min(100, puan))
+    return max(0, min(100, score))
 
 
-def zorluk_kademesi(puan: int) -> int:
-    """Tanınırlık puanını 1 (kolay) - 3 (zor) kademesine çevirir."""
-    if puan >= 60:
+def difficulty_tier(score: int) -> int:
+    """Map recognizability score to difficulty tier 1 (easy) - 3 (hard)."""
+    if score >= 60:
         return 1
-    if puan >= 38:
+    if score >= 38:
         return 2
     return 3
 
 
-def frekans_listesi_yukle(path: str) -> Dict[str, int]:
+def load_frequency_list(path: str) -> Dict[str, int]:
     """
-    'kelime<TAB>sayi' veya 'kelime sayi' satırlarından frekans listesi okur.
-    Sayı sütunu yoksa satır sırası rank olarak kullanılır.
+    Read a frequency list from 'word<TAB>count' or 'word count' lines.
+    If no count column is present, line order is used as rank.
     """
-    frek: Dict[str, int] = {}
+    freq: Dict[str, int] = {}
     with open(path, encoding="utf-8") as f:
-        for sira, satir in enumerate(f):
-            satir = satir.strip()
-            if not satir or satir.startswith("#"):
+        for rank, line in enumerate(f):
+            line = line.strip()
+            if not line or line.startswith("#"):
                 continue
-            parcalar = re.split(r"[\t ]+", satir)
-            kelime = fold(parcalar[0])
-            if len(parcalar) > 1 and parcalar[1].isdigit():
-                frek[kelime] = max(frek.get(kelime, 0), int(parcalar[1]))
+            parts = re.split(r"[\t ]+", line)
+            word = fold(parts[0])
+            if len(parts) > 1 and parts[1].isdigit():
+                freq[word] = max(freq.get(word, 0), int(parts[1]))
             else:
-                frek.setdefault(kelime, max(1, 1_000_000 - sira))
-    return frek
+                freq.setdefault(word, max(1, 1_000_000 - rank))
+    return freq
 
 
-def frekanstan_zorluk(madde: str, frek: Dict[str, int], esikler: List[int]) -> Optional[int]:
-    sayi = frek.get(fold(madde))
-    if sayi is None:
+def difficulty_from_frequency(headword: str, freq: Dict[str, int], thresholds: List[int]) -> Optional[int]:
+    count = freq.get(fold(headword))
+    if count is None:
         return None
-    if sayi >= esikler[0]:
+    if count >= thresholds[0]:
         return 1
-    if sayi >= esikler[1]:
+    if count >= thresholds[1]:
         return 2
     return 3
 
 
 # ---------------------------------------------------------------------------
-# Veritabanı okuma
+# Database reader
 # ---------------------------------------------------------------------------
 
-class SozlukArindirici:
-    def __init__(self, db_path: str = DEFAULT_DB_FILE, ornek_limit: int = 3):
+class DictionaryRefiner:
+    """Reads the TDK SQLite database and filters entries into playable candidates."""
+
+    def __init__(self, db_path: str = DEFAULT_DB_FILE, example_limit: int = 3):
         if not os.path.exists(db_path):
             raise FileNotFoundError(
-                f"Sözlük veritabanı yok: {db_path}\n"
-                f"Önce 'python tools/tdk_extractor.py --dump' çalıştırıp indirin."
+                f"Dictionary database not found: {db_path}\n"
+                f"Run 'python tools/tdk_extractor.py --dump' first to download it."
             )
         self.db_path = db_path
-        self.ornek_limit = ornek_limit
-        self.eleme_sayaci: Counter = Counter()
-        self.elenenler: List[Dict] = []
+        self.example_limit = example_limit
+        self.rejection_counts: Counter = Counter()
+        self.rejected: List[Dict] = []
 
-    def _ornekleri_getir(self, conn) -> Dict[int, List[str]]:
-        """anlam_id -> örnek cümleler."""
+    def _fetch_examples(self, conn) -> Dict[int, List[str]]:
+        """Map anlam_id -> example sentences."""
         cur = conn.cursor()
         cur.execute("SELECT anlam_id, ornek FROM ornek ORDER BY anlam_id, ornek_sira")
-        harita: Dict[int, List[str]] = defaultdict(list)
-        for anlam_id, ornek in cur:
-            if len(harita[anlam_id]) >= self.ornek_limit:
+        examples_by_sense: Dict[int, List[str]] = defaultdict(list)
+        for sense_id, example in cur:
+            if len(examples_by_sense[sense_id]) >= self.example_limit:
                 continue
-            temiz = clean_text(ornek)
-            if temiz:
-                harita[anlam_id].append(temiz)
-        return harita
+            cleaned = clean_text(example)
+            if cleaned:
+                examples_by_sense[sense_id].append(cleaned)
+        return examples_by_sense
 
-    def _ozellikleri_getir(self, conn) -> Dict[int, List[str]]:
-        """anlam_id -> özellik adları. Anlam-özellik bağı KORUNUR."""
+    def _fetch_tags(self, conn) -> Dict[int, List[str]]:
+        """Map anlam_id -> tag names, preserving sense-level tag bindings."""
         cur = conn.cursor()
         cur.execute(
             """SELECT ao.anlam_id, o.tam_adi
                FROM anlam_ozellik ao
                JOIN ozellik o ON o.ozellik_id = ao.ozellik_id"""
         )
-        harita: Dict[int, Set[str]] = defaultdict(set)
-        for anlam_id, tam_adi in cur:
-            temiz = clean_text(tam_adi)
-            if temiz:
-                harita[anlam_id].add(temiz)
-        return {k: sorted(v) for k, v in harita.items()}
+        tags_by_sense: Dict[int, Set[str]] = defaultdict(set)
+        for sense_id, full_name in cur:
+            cleaned = clean_text(full_name)
+            if cleaned:
+                tags_by_sense[sense_id].add(cleaned)
+        return {k: sorted(v) for k, v in tags_by_sense.items()}
 
-    def kayitlari_uret(self, hedef_harf: Optional[str] = None) -> List[Dict]:
+    def build_records(self, target_letter: Optional[str] = None) -> List[Dict]:
         conn = sqlite3.connect(self.db_path)
-        print("[*] Yardımcı tablolar okunuyor (ornek, anlam_ozellik)...")
-        ornek_haritasi = self._ornekleri_getir(conn)
-        ozellik_haritasi = self._ozellikleri_getir(conn)
+        print("[*] Reading auxiliary tables (ornek, anlam_ozellik)...")
+        examples_map = self._fetch_examples(conn)
+        tags_map = self._fetch_tags(conn)
 
-        print("[*] Maddeler işleniyor...")
+        print("[*] Processing dictionary entries...")
         cur = conn.cursor()
         cur.execute(
             """SELECT m.madde_id, m.madde, m.kac, m.ozel_mi, m.cogul_mu,
@@ -379,287 +384,305 @@ class SozlukArindirici:
                ORDER BY m.madde_id, a.anlam_sira"""
         )
 
-        ham: Dict[int, Dict] = {}
-        elenen_madde_ids: Set[int] = set()
+        raw_entries: Dict[int, Dict] = {}
+        rejected_entry_ids: Set[int] = set()
 
-        for (mid, madde_raw, kac, ozel_mi, cogul_mu, lisan, telaffuz,
-             birlesikler, anlam_id, anlam_sira, anlam_raw) in cur:
-            if mid in elenen_madde_ids:
+        for (mid, raw_headword, homonym_no, is_proper, _is_plural, origin, pronunciation,
+             compounds, sense_id, sense_order, raw_sense) in cur:
+            if mid in rejected_entry_ids:
                 continue
 
-            madde = clean_text(madde_raw)
-            if mid not in ham:
-                sebep = madde_elenir_mi(madde, ozel_mi or 0)
-                if sebep:
-                    elenen_madde_ids.add(mid)
-                    self.eleme_sayaci[sebep] += 1
-                    if madde and madde.isalpha() and " " not in madde:
-                        self._elenen_kaydet(madde, sebep, None)
+            headword = clean_text(raw_headword)
+            if mid not in raw_entries:
+                reason = should_drop_entry(headword, is_proper or 0)
+                if reason:
+                    rejected_entry_ids.add(mid)
+                    self.rejection_counts[reason] += 1
+                    if headword and headword.isalpha() and " " not in headword:
+                        self._record_rejected(headword, reason, None)
                     continue
 
-                harf = turkish_lower(madde)[0]
-                if hedef_harf and harf != hedef_harf:
-                    elenen_madde_ids.add(mid)
+                letter = turkish_lower(headword)[0]
+                if target_letter and letter != target_letter:
+                    rejected_entry_ids.add(mid)
                     continue
 
-                ham[mid] = {
-                    "madde": madde,
+                raw_entries[mid] = {
+                    "madde": headword,
                     "madde_id": mid,
-                    "esses_no": kac or 0,
-                    "harf": harf,
-                    "koken": clean_text(lisan) or None,
-                    "telaffuz": clean_text(telaffuz) or None,
+                    "esses_no": homonym_no or 0,
+                    "harf": letter,
+                    "koken": clean_text(origin) or None,
+                    "telaffuz": clean_text(pronunciation) or None,
                     "birlesikler": [
-                        b.strip() for b in (birlesikler or "").split(",") if b.strip()
+                        b.strip() for b in (compounds or "").split(",") if b.strip()
                     ],
                     "anlamlar": [],
                     "ana_anlam_elendi": False,
                 }
 
-            if not anlam_id or not anlam_raw:
+            if not sense_id or not raw_sense:
                 continue
 
-            anlam = clean_text(anlam_raw)
-            sebep = anlam_elenir_mi(ham[mid]["madde"], anlam)
-            if sebep:
-                self.eleme_sayaci[sebep] += 1
-                self._elenen_kaydet(ham[mid]["madde"], sebep, anlam)
-                if anlam_sira == 1:
-                    ham[mid]["ana_anlam_elendi"] = True
+            definition = clean_text(raw_sense)
+            reason = should_drop_sense(raw_entries[mid]["madde"], definition)
+            if reason:
+                self.rejection_counts[reason] += 1
+                self._record_rejected(raw_entries[mid]["madde"], reason, definition)
+                if sense_order == 1:
+                    raw_entries[mid]["ana_anlam_elendi"] = True
                 continue
 
-            ham[mid]["anlamlar"].append({
-                "sira": anlam_sira,
-                "anlam": anlam,
-                "ozellikler": ozellik_haritasi.get(anlam_id, []),
-                "ornekler": ornek_haritasi.get(anlam_id, []),
-                # True ise: tanım maddenin kökünü içeriyor. Üretim kuralları
-                # ipucunda bu kökü kullanmamalı, yoksa cevabı ele verir.
-                "cevap_siziyor": cevap_siziyor_mu(ham[mid]["madde"], anlam),
+            raw_entries[mid]["anlamlar"].append({
+                "sira": sense_order,
+                "anlam": definition,
+                "ozellikler": tags_map.get(sense_id, []),
+                "ornekler": examples_map.get(sense_id, []),
+                # True when the definition contains the headword's stem; clue generation
+                # must avoid reusing this stem so it does not leak the answer.
+                "cevap_siziyor": clue_leaks_answer(raw_entries[mid]["madde"], definition),
             })
 
         conn.close()
 
-        kayitlar = []
-        for kayit in ham.values():
-            if not kayit["anlamlar"]:
-                self.eleme_sayaci["tum_anlamlari_elendi"] += 1
-                self._elenen_kaydet(kayit["madde"], "tum_anlamlari_elendi", None)
+        records = []
+        for rec in raw_entries.values():
+            if not rec["anlamlar"]:
+                self.rejection_counts["all_senses_dropped"] += 1
+                self._record_rejected(rec["madde"], "all_senses_dropped", None)
                 continue
-            kayit["uzunluk"] = len(kayit["madde"])
-            kayit["taninirlik"] = taninirlik_tahmini(kayit)
-            kayit["zorluk"] = zorluk_kademesi(kayit["taninirlik"])
-            kayit["zorluk_kaynak"] = "tahmin"
-            kayitlar.append(kayit)
+            rec["uzunluk"] = len(rec["madde"])
+            rec["taninirlik"] = estimate_recognizability(rec)
+            rec["zorluk"] = difficulty_tier(rec["taninirlik"])
+            rec["zorluk_kaynak"] = "tahmin"
+            records.append(rec)
 
-        print(f"[+] Oynanabilir aday madde: {len(kayitlar)}")
-        return kayitlar
+        print(f"[+] Playable candidate entries: {len(records)}")
+        return records
 
-    def _elenen_kaydet(self, madde: str, sebep: str, anlam: Optional[str]):
-        if len(self.elenenler) < 200_000:
-            self.elenenler.append({"madde": madde, "neden": sebep, "anlam": anlam})
+    def _record_rejected(self, headword: str, reason: str, definition: Optional[str]):
+        if len(self.rejected) < 200_000:
+            self.rejected.append({"headword": headword, "reason": reason, "definition": definition})
 
 
 # ---------------------------------------------------------------------------
-# Yazma ve raporlama
+# Output & reporting
 # ---------------------------------------------------------------------------
 
-def zorluklari_frekansla_guncelle(kayitlar: List[Dict], frek: Dict[str, int]) -> int:
-    """Frekans listesinde bulunan maddelerin zorluğunu ölçüme göre değiştirir."""
-    sayilar = sorted(frek.values(), reverse=True)
-    if not sayilar:
+def update_difficulties_with_frequency(records: List[Dict], freq: Dict[str, int]) -> int:
+    """Override difficulty tiers for entries present in a measured frequency list."""
+    counts = sorted(freq.values(), reverse=True)
+    if not counts:
         return 0
-    esikler = [
-        sayilar[int(len(sayilar) * 0.15)],   # üst %15 -> kolay
-        sayilar[int(len(sayilar) * 0.50)],   # üst %50 -> orta
+    thresholds = [
+        counts[int(len(counts) * 0.15)],   # top 15% -> easy
+        counts[int(len(counts) * 0.50)],   # top 50% -> medium
     ]
-    guncellenen = 0
-    for k in kayitlar:
-        z = frekanstan_zorluk(k["madde"], frek, esikler)
-        if z is not None:
-            k["zorluk"] = z
-            k["zorluk_kaynak"] = "frekans"
-            guncellenen += 1
-    return guncellenen
+    updated = 0
+    for rec in records:
+        tier = difficulty_from_frequency(rec["madde"], freq, thresholds)
+        if tier is not None:
+            rec["zorluk"] = tier
+            rec["zorluk_kaynak"] = "frekans"
+            updated += 1
+    return updated
 
 
-def harflere_yaz(kayitlar: List[Dict], output_dir: str) -> Dict[str, int]:
+def write_by_letter(records: List[Dict], output_dir: str) -> Dict[str, int]:
     os.makedirs(output_dir, exist_ok=True)
-    gruplar: Dict[str, List[Dict]] = defaultdict(list)
-    for k in kayitlar:
-        gruplar[k["harf"]].append(k)
+    groups: Dict[str, List[Dict]] = defaultdict(list)
+    for rec in records:
+        groups[rec["harf"]].append(rec)
 
-    sayimlar = {}
-    for harf, items in gruplar.items():
-        # Tanınırlığı yüksek olan başa: üretimde önce iyi kelimeler harcanır
+    counts = {}
+    for letter, items in groups.items():
+        # Highest recognizability first so clue generation consumes the best words first
         items.sort(key=lambda x: (-x["taninirlik"], x["madde"]))
-        yol = os.path.join(output_dir, f"{harf}.jsonl")
-        with open(yol, "w", encoding="utf-8") as f:
+        out_path = os.path.join(output_dir, f"{letter}.jsonl")
+        with open(out_path, "w", encoding="utf-8") as f:
             for item in items:
                 f.write(json.dumps(item, ensure_ascii=False) + "\n")
-        sayimlar[harf] = len(items)
-    return sayimlar
+        counts[letter] = len(items)
+    return counts
 
 
-def elenenleri_yaz(elenenler: List[Dict], output_dir: str):
-    """Filtre denetlenebilir olsun diye elenenler sebebiyle birlikte yazılır."""
-    hedef = os.path.join(output_dir, REJECT_SUBDIR)
-    os.makedirs(hedef, exist_ok=True)
-    gruplar: Dict[str, List[Dict]] = defaultdict(list)
-    for e in elenenler:
-        if e["madde"]:
-            gruplar[turkish_lower(e["madde"])[0]].append(e)
-    for harf, items in gruplar.items():
-        if harf not in TR_ALPHABET:
+def write_rejected(rejected: List[Dict], output_dir: str):
+    """Write rejected entries with their rejection reasons for auditability."""
+    target_dir = os.path.join(output_dir, REJECT_SUBDIR)
+    os.makedirs(target_dir, exist_ok=True)
+    groups: Dict[str, List[Dict]] = defaultdict(list)
+    for item in rejected:
+        if item["headword"]:
+            groups[turkish_lower(item["headword"])[0]].append(item)
+    for letter, items in groups.items():
+        if letter not in TR_ALPHABET:
             continue
-        with open(os.path.join(hedef, f"{harf}.jsonl"), "w", encoding="utf-8") as f:
+        with open(os.path.join(target_dir, f"{letter}.jsonl"), "w", encoding="utf-8") as f:
             for item in items:
                 f.write(json.dumps(item, ensure_ascii=False) + "\n")
 
 
-def rapor_yaz(kayitlar: List[Dict], sayimlar: Dict[str, int],
-              eleme_sayaci: Counter, output_dir: str, frekans_kullanildi: bool,
-              hedef_harf: Optional[str] = None):
-    zorluk_dagilimi: Dict[str, Counter] = defaultdict(Counter)
-    for k in kayitlar:
-        zorluk_dagilimi[k["harf"]][k["zorluk"]] += 1
+def write_report(
+    records: List[Dict],
+    counts: Dict[str, int],
+    rejection_counts: Counter,
+    output_dir: str,
+    frequency_used: bool,
+    target_letter: Optional[str] = None,
+):
+    difficulty_dist: Dict[str, Counter] = defaultdict(Counter)
+    for rec in records:
+        difficulty_dist[rec["harf"]][rec["zorluk"]] += 1
 
-    # Tek harf işlendiyse tabloyu diğer 25 harf için "0" ile doldurma
-    if hedef_harf:
-        kapsam = [hedef_harf]
+    # When processing a single letter, do not pad the table with zeros for the other 25 letters
+    if target_letter:
+        scope = [target_letter]
     else:
-        kapsam = [h for h in TR_ALPHABET if h not in EXCLUDED_LETTERS]
-    toplam = sum(sayimlar.get(h, 0) for h in kapsam)
+        scope = [ch for ch in TR_ALPHABET if ch not in EXCLUDED_LETTERS]
+    total = sum(counts.get(ch, 0) for ch in scope)
 
     print("\n" + "=" * 74)
-    print("ARITILMIŞ HAVUZ — HARF BAŞINA OYNANABİLİR ADAY")
+    print("REFINED POOL — PLAYABLE CANDIDATES PER LETTER")
     print("=" * 74)
-    # Oyunda her harften TEK soru sorulur; bir harfin kolay havuzundaki aday
-    # sayısı = o harfin tekrara düşmeden kaç oyun besleyebileceğidir.
-    print(f"{'HARF':^6}|{'TOPLAM':^9}|{'KOLAY':^8}|{'ORTA':^8}|{'ZOR':^8}|{'KAÇ OYUNLUK':^18}")
+    # Each game asks one question per letter; the easy pool size approximates
+    # how many games that letter can supply without repetition.
+    print(f"{'LETTER':^6}|{'TOTAL':^9}|{'EASY':^8}|{'MEDIUM':^8}|{'HARD':^8}|{'GAME CAPACITY':^18}")
     print("-" * 74)
-    riskli = []
-    for harf in kapsam:
-        n = sayimlar.get(harf, 0)
-        d = zorluk_dagilimi[harf]
-        kolay = d[1]
-        if kolay < 100:
-            durum = f"{kolay} oyun (SIĞ)"
-            riskli.append((harf, kolay))
+    at_risk = []
+    for letter in scope:
+        n = counts.get(letter, 0)
+        dist = difficulty_dist[letter]
+        easy = dist[1]
+        if easy < 100:
+            status = f"{easy} games (SHALLOW)"
+            at_risk.append((letter, easy))
         else:
-            durum = f"{kolay} oyun"
-        print(f"{turkish_upper(harf)}/{harf:^4}|{n:^9}|{kolay:^8}|{d[2]:^8}|{d[3]:^8}|{durum:^18}")
+            status = f"{easy} games"
+        print(f"{turkish_upper(letter)}/{letter:^4}|{n:^9}|{easy:^8}|{dist[2]:^8}|{dist[3]:^8}|{status:^18}")
     print("=" * 74)
-    print(f"Kapsam içi toplam oynanabilir aday: {toplam}")
-    print(f"Zorluk kaynağı: {'ölçülmüş frekans listesi' if frekans_kullanildi else 'TAHMİN (vekil puan)'}")
+    print(f"Total in-scope playable candidates: {total}")
+    print(f"Difficulty source: {'measured frequency list' if frequency_used else 'HEURISTIC (proxy score)'}")
 
-    sizintili = sum(1 for k in kayitlar if any(a["cevap_siziyor"] for a in k["anlamlar"]))
-    print(f"Tanımı kökü ele veren madde: {sizintili} "
-          f"(%{sizintili / len(kayitlar) * 100:.1f}) — elenmedi, işaretlendi; "
-          f"üretim kuralları bu kökü ipucunda kullanmamalı")
+    leaking_count = sum(1 for rec in records if any(s["cevap_siziyor"] for s in rec["anlamlar"]))
+    print(
+        f"Entries with stem-leaking definitions: {leaking_count} "
+        f"({leaking_count / len(records) * 100:.1f}%) — kept and flagged; "
+        f"clue generation must avoid reusing that stem"
+    )
 
-    if riskli:
-        print("\n[!] Kolay havuzu 100 oyunun altında kalan harfler. Uzun vadede")
-        print("    bu harflerde orta kademeye inmek ya da havuzu başka kaynakla")
-        print("    beslemek gerekecek:")
-        for harf, kolay in sorted(riskli, key=lambda x: x[1]):
-            print(f"      {turkish_upper(harf)}/{harf}: {kolay} kolay aday")
+    if at_risk:
+        print("\n[!] Letters with fewer than 100 easy candidates. Long term, these")
+        print("    letters will need medium-tier words or external sources:")
+        for letter, easy in sorted(at_risk, key=lambda x: x[1]):
+            print(f"      {turkish_upper(letter)}/{letter}: {easy} easy candidates")
 
     print("\n" + "-" * 74)
-    print("ELEME SEBEPLERİ")
+    print("REJECTION REASONS")
     print("-" * 74)
-    for sebep, adet in eleme_sayaci.most_common():
-        print(f"  {sebep:<32}{adet:>8}")
+    for reason, count in rejection_counts.most_common():
+        print(f"  {reason:<32}{count:>8}")
 
-    rapor = {
-        "kapsam_ici_toplam": toplam,
-        "harf_sayimlari": sayimlar,
-        "zorluk_dagilimi": {h: dict(c) for h, c in zorluk_dagilimi.items()},
-        "eleme_sayaci": dict(eleme_sayaci),
-        "zorluk_kaynak": "frekans" if frekans_kullanildi else "tahmin",
+    report = {
+        "in_scope_total": total,
+        "letter_counts": counts,
+        "difficulty_distribution": {ch: dict(c) for ch, c in difficulty_dist.items()},
+        "rejection_counts": dict(rejection_counts),
+        "difficulty_source": "frequency" if frequency_used else "heuristic",
     }
     with open(os.path.join(output_dir, REPORT_FILE), "w", encoding="utf-8") as f:
-        json.dump(rapor, f, ensure_ascii=False, indent=2)
-    print(f"\n[+] Rapor yazıldı: {os.path.join(output_dir, REPORT_FILE)}")
+        json.dump(report, f, ensure_ascii=False, indent=2)
+    print(f"\n[+] Report written: {os.path.join(output_dir, REPORT_FILE)}")
 
 
-def ornek_goster(kayitlar: List[Dict], adet: int):
+def show_samples(records: List[Dict], count: int):
     print("\n" + "=" * 74)
-    print(f"ÇIKTIDAN RASTGELE {adet} ÖRNEK (gözle doğrulama için)")
+    print(f"{count} RANDOM SAMPLES FROM OUTPUT (for manual inspection)")
     print("=" * 74)
-    for k in random.sample(kayitlar, min(adet, len(kayitlar))):
-        a0 = k["anlamlar"][0]
-        print(f"\n  {k['madde']}  (zorluk {k['zorluk']}, tanınırlık {k['taninirlik']})")
-        print(f"    etiket : {', '.join(a0['ozellikler']) or '-'}")
-        print(f"    tanım  : {a0['anlam'][:90]}")
-        if a0["ornekler"]:
-            print(f"    örnek  : {a0['ornekler'][0][:90]}")
-        if k["koken"]:
-            print(f"    köken  : {k['koken']}")
+    for rec in random.sample(records, min(count, len(records))):
+        s0 = rec["anlamlar"][0]
+        print(f"\n  {rec['madde']}  (difficulty {rec['zorluk']}, recognizability {rec['taninirlik']})")
+        print(f"    tags      : {', '.join(s0['ozellikler']) or '-'}")
+        print(f"    definition: {s0['anlam'][:90]}")
+        if s0["ornekler"]:
+            print(f"    example   : {s0['ornekler'][0][:90]}")
+        if rec["koken"]:
+            print(f"    origin    : {rec['koken']}")
 
 
-def elenen_goster(elenenler: List[Dict], adet: int, harf: Optional[str]):
-    havuz = [e for e in elenenler if not harf or turkish_lower(e["madde"] or " ")[0] == harf]
+def show_rejected(rejected: List[Dict], count: int, letter: Optional[str]):
+    pool = [e for e in rejected if not letter or turkish_lower(e["headword"] or " ")[0] == letter]
     print("\n" + "=" * 74)
-    print(f"ELENENLERDEN RASTGELE {adet} ÖRNEK (filtre fazla agresif mi?)")
+    print(f"{count} RANDOM REJECTED SAMPLES (check filter aggressiveness)")
     print("=" * 74)
-    for e in random.sample(havuz, min(adet, len(havuz))):
-        satir = f"  [{e['neden']:<26}] {e['madde']}"
-        if e["anlam"]:
-            satir += f"  ->  {e['anlam'][:55]}"
-        print(satir)
+    for item in random.sample(pool, min(count, len(pool))):
+        line = f"  [{item['reason']:<26}] {item['headword']}"
+        if item["definition"]:
+            line += f"  ->  {item['definition'][:55]}"
+        print(line)
 
 
 # ---------------------------------------------------------------------------
 
 def main():
-    p = argparse.ArgumentParser(
-        description="TDK ham dökümünü Pasaparola için oynanabilir aday havuzuna arıtır."
+    parser = argparse.ArgumentParser(
+        description="Refine raw TDK dictionary entries into a playable candidate pool."
     )
-    p.add_argument("--harf", type=str, help="Sadece bu harfi işle (örn: ç)")
-    p.add_argument("--db", type=str, default=DEFAULT_DB_FILE, help="TDK SQLite yolu")
-    p.add_argument("--output-dir", type=str, default=DEFAULT_OUTPUT_DIR, help="Çıktı dizini")
-    p.add_argument("--ornek-limit", type=int, default=3, help="Anlam başına örnek cümle sayısı")
-    p.add_argument("--frekans", type=str, help="Frekans listesi ('kelime<TAB>sayi'). Zorluk tahminini ölçümle değiştirir.")
-    p.add_argument("--ornekle", type=int, default=0, help="Çıktıdan N rastgele kayıt göster")
-    p.add_argument("--elenen-ornek", type=int, default=0, help="Elenenlerden N rastgele kayıt göster")
-    p.add_argument("--seed", type=int, default=None, help="Örnekleme için rastgelelik tohumu")
-    args = p.parse_args()
+    parser.add_argument("--letter", type=str, help="Process only this letter (e.g., ç)")
+    parser.add_argument("--db", type=str, default=DEFAULT_DB_FILE, help="Path to TDK SQLite database")
+    parser.add_argument("--output-dir", type=str, default=DEFAULT_OUTPUT_DIR, help="Output directory")
+    parser.add_argument("--example-limit", type=int, default=3, help="Max example sentences per sense")
+    parser.add_argument(
+        "--frequency",
+        type=str,
+        help="Frequency list ('word<TAB>count'). Overrides heuristic difficulty tiers.",
+    )
+    parser.add_argument("--sample", type=int, default=0, help="Show N random records from output")
+    parser.add_argument("--rejected-sample", type=int, default=0, help="Show N random rejected records")
+    parser.add_argument("--seed", type=int, default=None, help="Random seed for sampling")
+    args = parser.parse_args()
 
     if args.seed is not None:
         random.seed(args.seed)
 
-    hedef_harf = turkish_lower(args.harf.strip())[0] if args.harf else None
-    if hedef_harf and hedef_harf in EXCLUDED_LETTERS:
-        print(f"[!] '{hedef_harf}' Pasaparola kapsamı dışında ama yine de işleniyor.")
+    target_letter = turkish_lower(args.letter.strip())[0] if args.letter else None
+    if target_letter and target_letter in EXCLUDED_LETTERS:
+        print(f"[!] '{target_letter}' is outside the game alphabet, processing anyway.")
 
-    arindirici = SozlukArindirici(db_path=args.db, ornek_limit=args.ornek_limit)
-    kayitlar = arindirici.kayitlari_uret(hedef_harf=hedef_harf)
+    refiner = DictionaryRefiner(db_path=args.db, example_limit=args.example_limit)
+    records = refiner.build_records(target_letter=target_letter)
 
-    if not kayitlar:
-        print("[!] Hiç kayıt üretilmedi.")
+    if not records:
+        print("[!] No records produced.")
         return
 
-    frekans_kullanildi = False
-    if args.frekans:
-        if os.path.exists(args.frekans):
-            frek = frekans_listesi_yukle(args.frekans)
-            n = zorluklari_frekansla_guncelle(kayitlar, frek)
-            frekans_kullanildi = True
-            print(f"[+] Frekans listesi uygulandı: {n}/{len(kayitlar)} madde eşleşti "
-                  f"(eşleşmeyenler tahmini puanla kaldı).")
+    frequency_used = False
+    if args.frequency:
+        if os.path.exists(args.frequency):
+            freq = load_frequency_list(args.frequency)
+            matched = update_difficulties_with_frequency(records, freq)
+            frequency_used = True
+            print(
+                f"[+] Applied frequency list: {matched}/{len(records)} entries matched "
+                f"(unmatched entries kept heuristic score)."
+            )
         else:
-            print(f"[!] Frekans dosyası bulunamadı: {args.frekans} — tahmin kullanılıyor.")
+            print(f"[!] Frequency file not found: {args.frequency} — using heuristic.")
 
-    sayimlar = harflere_yaz(kayitlar, args.output_dir)
-    elenenleri_yaz(arindirici.elenenler, args.output_dir)
-    rapor_yaz(kayitlar, sayimlar, arindirici.eleme_sayaci, args.output_dir,
-              frekans_kullanildi, hedef_harf)
+    counts = write_by_letter(records, args.output_dir)
+    write_rejected(refiner.rejected, args.output_dir)
+    write_report(
+        records,
+        counts,
+        refiner.rejection_counts,
+        args.output_dir,
+        frequency_used,
+        target_letter,
+    )
 
-    if args.ornekle:
-        ornek_goster(kayitlar, args.ornekle)
-    if args.elenen_ornek:
-        elenen_goster(arindirici.elenenler, args.elenen_ornek, hedef_harf)
+    if args.sample:
+        show_samples(records, args.sample)
+    if args.rejected_sample:
+        show_rejected(refiner.rejected, args.rejected_sample, target_letter)
 
 
 if __name__ == "__main__":

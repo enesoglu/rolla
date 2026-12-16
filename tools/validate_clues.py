@@ -1,16 +1,16 @@
 """
-Üretilen ipuçlarının programatik denetimi.
+Programmatic validator for generated clues.
 
-Üretim aşaması bir LLM olduğu için çıktının kurallara uyduğu VARSAYILAMAZ.
-Bu araç her satırı kaynak sözlüğe karşı doğrular ve insan gözünün
-yakalayamayacağı yapısal hataları bulur.
+Because clues are produced by an LLM, rule compliance CANNOT be assumed.
+This tool validates every row against its source dictionary pool and catches
+structural defects that manual inspection may miss.
 
-Kullanım:
-    python tools/validate_clues.py data/clues/a.jsonl --harf a
-    python tools/validate_clues.py data/clues/a.jsonl --harf a --goster hata
+Usage:
+    python tools/validate_clues.py data/clues/a.jsonl --letter a
+    python tools/validate_clues.py data/clues/a.jsonl --letter a --show error
     python tools/validate_clues.py data/en/clues/h.jsonl --locale en --letter h
 
-HATA = yayına giremez. UYARI = gözden geçir, karar senin.
+ERROR = blocks release. WARNING = review and decide.
 """
 
 import argparse
@@ -19,7 +19,7 @@ import os
 import re
 import sys
 import unicodedata
-from collections import Counter, defaultdict
+from collections import Counter
 from typing import Dict, List, Optional, Tuple
 
 if sys.platform == "win32":
@@ -35,7 +35,7 @@ LOCALE_CONFIG = {
     "tr": {
         "clean_dir": os.path.join(PROJECT_ROOT, "data", "tdk_temiz"),
         "in_scope_letters": set("abcçdefghiklmnoöprsştuüvyz"),
-        "source_id_field": "source_madde_id",
+        "source_id_field": "source_entry_id",
         "pool_id_field": "madde_id",
         "pool_word_field": "madde",
         "min_target_words": 5,
@@ -74,7 +74,7 @@ LOCALE_CONFIG = {
 IRREGULAR_PLURALS_EN = {
     "children": "child", "men": "man", "women": "woman",
     "feet": "foot", "teeth": "tooth", "geese": "goose",
-    "mice": "mouse", "people": "person", "oxen": "ox"
+    "mice": "mouse", "people": "person", "oxen": "ox",
 }
 
 _wn_morphy_callable = None
@@ -89,7 +89,7 @@ def get_wn_morphy():
             from wn.morphy import morphy
             _wn_morphy_callable = morphy
         except ImportError:
-            print("[!] 'wn' paketi bulunamadı, morphy kök kontrolü atlanıyor.", file=sys.stderr)
+            print("[!] 'wn' package not found; skipping morphy stem check.", file=sys.stderr)
             _wn_morphy_callable = None
     return _wn_morphy_callable
 
@@ -103,12 +103,12 @@ def to_lower(text: str, locale: str = "tr") -> str:
 
 
 def fold(text: str, locale: str = "tr") -> str:
-    """Karşılaştırma için: küçük harf + aksan sadeleştirme."""
-    d = unicodedata.normalize("NFD", to_lower(text, locale))
-    return unicodedata.normalize("NFC", "".join(c for c in d if unicodedata.category(c) != "Mn"))
+    """Normalize text for comparison: lowercase + strip diacritics."""
+    decomposed = unicodedata.normalize("NFD", to_lower(text, locale))
+    return unicodedata.normalize("NFC", "".join(c for c in decomposed if unicodedata.category(c) != "Mn"))
 
 
-def _ortak_onek(a: str, b: str) -> int:
+def _common_prefix(a: str, b: str) -> int:
     n = 0
     for x, y in zip(a, b):
         if x != y:
@@ -117,148 +117,157 @@ def _ortak_onek(a: str, b: str) -> int:
     return n
 
 
-def kok_siziyor_mu(cevap: str, metin: str, locale: str = "tr", related_forms: Optional[List[str]] = None) -> Optional[str]:
-    """Metinde cevabın kökünü ele veren kelime varsa onu döner."""
-    c = fold(cevap, locale)
-    folded_metin = fold(metin, locale)
-    words = re.findall(r"\w+", folded_metin)
+def stem_leaks_answer(
+    answer: str,
+    text: str,
+    locale: str = "tr",
+    related_forms: Optional[List[str]] = None,
+) -> Optional[str]:
+    """Return the offending token if the clue text leaks the answer's stem."""
+    folded_answer = fold(answer, locale)
+    folded_text = fold(text, locale)
+    words = re.findall(r"\w+", folded_text)
 
     if locale == "tr":
-        for kelime in words:
-            lcp = _ortak_onek(c, kelime)
-            if lcp >= 4 or (lcp >= 3 and lcp >= 0.6 * min(len(c), len(kelime))):
-                return kelime
+        for word in words:
+            prefix_len = _common_prefix(folded_answer, word)
+            if prefix_len >= 4 or (prefix_len >= 3 and prefix_len >= 0.6 * min(len(folded_answer), len(word))):
+                return word
         return None
 
-    # İngilizce dalı
-    # 1. Ortak önek >= 4 karakter
-    for kelime in words:
-        if _ortak_onek(c, kelime) >= 4:
-            return kelime
+    # English checks
+    # 1. Common prefix >= 4 characters
+    for word in words:
+        if _common_prefix(folded_answer, word) >= 4:
+            return word
 
-    # 2. related_forms kontrolü
+    # 2. related_forms match
     if related_forms:
         for rf in related_forms:
-            rf_f = fold(rf, "en")
-            if " " in rf_f:
-                if rf_f in folded_metin:
+            rf_folded = fold(rf, "en")
+            if " " in rf_folded:
+                if rf_folded in folded_text:
                     return rf
             else:
-                if rf_f in words:
+                if rf_folded in words:
                     return rf
 
-    # 3. morphy taban biçimi kontrolü
+    # 3. morphy base-form match
     morphy = get_wn_morphy()
     if morphy:
-        for kelime in words:
-            res = morphy(kelime)
+        for word in words:
+            res = morphy(word)
             for pos_set in res.values():
-                if c in pos_set:
-                    return kelime
+                if folded_answer in pos_set:
+                    return word
 
-    # Irregular plurals fallback
-    for kelime in words:
-        if IRREGULAR_PLURALS_EN.get(kelime) == c:
-            return kelime
+    # 4. Irregular plurals fallback
+    for word in words:
+        if IRREGULAR_PLURALS_EN.get(word) == folded_answer:
+            return word
 
     return None
 
 
-def sozlugu_yukle(harf: str, config: dict) -> Dict[int, dict]:
-    yol = os.path.join(config["clean_dir"], f"{harf}.jsonl")
-    if not os.path.exists(yol):
-        sys.exit(f"Kaynak havuz bulunamadı: {yol}\nÖnce arıtma aracını çalıştırın.")
-    kayitlar = {}
+def load_dictionary(letter: str, config: dict) -> Dict[int, dict]:
+    path = os.path.join(config["clean_dir"], f"{letter}.jsonl")
+    if not os.path.exists(path):
+        sys.exit(f"Source pool not found: {path}\nRun the refiner tool first.")
+    records = {}
     id_field = config["pool_id_field"]
-    with open(yol, encoding="utf-8") as f:
-        for satir in f:
-            if satir.strip():
-                r = json.loads(satir)
-                kayitlar[r[id_field]] = r
-    return kayitlar
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                rec = json.loads(line)
+                records[rec[id_field]] = rec
+    return records
 
 
-def satiri_denetle(obj: dict, sozluk: Dict[int, dict], harf: str, locale: str = "tr") -> tuple:
-    """(hatalar, uyarilar) döner."""
-    hata, uyari = [], []
+def validate_row(
+    obj: dict,
+    dictionary: Dict[int, dict],
+    letter: str,
+    locale: str = "tr",
+) -> Tuple[List[str], List[str]]:
+    """Validate a single clue row and return (errors, warnings)."""
+    errors, warnings = [], []
     cfg = LOCALE_CONFIG[locale]
     src_id_field = cfg["source_id_field"]
     pool_word_field = cfg["pool_word_field"]
 
     if obj.get("skip"):
         if not obj.get(src_id_field):
-            hata.append(f"skip kaydında {src_id_field} yok")
+            errors.append(f"skip row missing {src_id_field}")
         if not obj.get("reason"):
-            uyari.append("skip kaydında gerekçe yok")
-        return hata, uyari
+            warnings.append("skip row missing reason")
+        return errors, warnings
 
-    for alan in ("letter", "clue", "accepted", "difficulty", src_id_field):
-        if alan not in obj:
-            hata.append(f"eksik alan: {alan}")
-    if hata:
-        return hata, uyari
+    for field in ("letter", "clue", "accepted", "difficulty", src_id_field):
+        if field not in obj:
+            errors.append(f"missing field: {field}")
+    if errors:
+        return errors, warnings
 
-    clue, kabul = obj["clue"], obj["accepted"]
+    clue, accepted = obj["clue"], obj["accepted"]
 
-    if obj["letter"] != harf:
-        hata.append(f"letter '{obj['letter']}', beklenen '{harf}'")
+    if obj["letter"] != letter:
+        errors.append(f"letter '{obj['letter']}', expected '{letter}'")
     if obj["letter"] not in cfg["in_scope_letters"]:
-        hata.append(f"kapsam dışı harf: {obj['letter']}")
+        errors.append(f"out-of-scope letter: {obj['letter']}")
     if not isinstance(obj["difficulty"], int) or not 1 <= obj["difficulty"] <= 3:
-        hata.append(f"difficulty geçersiz: {obj['difficulty']}")
+        errors.append(f"invalid difficulty: {obj['difficulty']}")
 
-    if not isinstance(kabul, list) or not kabul:
-        hata.append("accepted boş veya liste değil")
-        return hata, uyari
+    if not isinstance(accepted, list) or not accepted:
+        errors.append("accepted is empty or not a list")
+        return errors, warnings
 
-    cevap = kabul[0]
-    if to_lower(cevap, locale)[0] != harf:
-        hata.append(f"kanonik cevap '{cevap}' '{harf}' ile başlamıyor")
+    answer = accepted[0]
+    if to_lower(answer, locale)[0] != letter:
+        errors.append(f"canonical answer '{answer}' does not start with '{letter}'")
 
-    # Kaynak eşleşmesi
+    # Source dictionary lookup
     src_id = obj[src_id_field]
-    kaynak = sozluk.get(src_id)
-    if kaynak is None:
-        hata.append(f"{src_id_field} {src_id} havuzda yok")
-    elif to_lower(kaynak[pool_word_field], locale) != to_lower(cevap, locale):
-        hata.append(f"cevap '{cevap}' ≠ kaynak madde '{kaynak[pool_word_field]}' (id {src_id})")
+    source_entry = dictionary.get(src_id)
+    if source_entry is None:
+        errors.append(f"{src_id_field} {src_id} not found in pool")
+    elif to_lower(source_entry[pool_word_field], locale) != to_lower(answer, locale):
+        errors.append(f"answer '{answer}' != source entry '{source_entry[pool_word_field]}' (id {src_id})")
 
-    # Kök sızıntısı
-    rel_forms = kaynak.get("related_forms") if kaynak else None
-    sizan = kok_siziyor_mu(cevap, clue, locale=locale, related_forms=rel_forms)
-    if sizan:
-        hata.append(f"ipucu cevabın kökünü sızdırıyor: '{sizan}'")
+    # Stem leakage check
+    rel_forms = source_entry.get("related_forms") if source_entry else None
+    leaked = stem_leaks_answer(answer, clue, locale=locale, related_forms=rel_forms)
+    if leaked:
+        errors.append(f"clue leaks answer stem: '{leaked}'")
 
-    # Alternatif cevap kontrolleri
-    canonical_char = to_lower(cevap, locale)[0]
-    for alt in kabul[1:]:
-        # İlk harf kontrolü (her iki locale için de geçerli)
+    # Alternative answer checks
+    canonical_char = to_lower(answer, locale)[0]
+    for alt in accepted[1:]:
         alt_low = to_lower(alt, locale)
         if not alt_low or alt_low[0] != canonical_char:
-            uyari.append(f"farklı harfle başlayan alternatif ({alt}) — ipucu fazla gevşek olabilir")
+            warnings.append(f"alternative starts with different letter ({alt}) — clue may be too loose")
 
         if locale == "tr":
-            fa, fc = fold(alt, "tr").replace(" ", ""), fold(cevap, "tr").replace(" ", "")
+            fa, fc = fold(alt, "tr").replace(" ", ""), fold(answer, "tr").replace(" ", "")
             if fa == fc:
-                uyari.append(f"normalizasyonla zaten eşleşen gereksiz alternatif ({alt})")
+                warnings.append(f"redundant alternative already matched by normalization ({alt})")
             elif fa in (fc + "ler", fc + "lar", fc + "leri", fc + "lari"):
-                uyari.append(f"çoğul eki alternatif, eklenmemeli ({alt})")
+                warnings.append(f"plural suffix alternative should not be listed ({alt})")
             elif any(
                 (fc.endswith(u) and fa == fc[: -len(u)] + k)
                 or (fa.endswith(u) and fc == fa[: -len(u)] + k)
                 for u, k in (("mak", "ma"), ("mek", "me"))
             ):
-                uyari.append(f"mekanik fiil türevi alternatif, eklenmemeli ({alt})")
+                warnings.append(f"mechanical verbal-noun alternative should not be listed ({alt})")
         else:
             fa = fold(alt, "en")
-            fc = fold(cevap, "en")
+            fc = fold(answer, "en")
             norm_a = re.sub(r"[^a-z0-9]", "", fa)
             norm_c = re.sub(r"[^a-z0-9]", "", fc)
             if norm_a == norm_c:
-                uyari.append(f"normalizasyonla zaten eşleşen gereksiz alternatif ({alt})")
+                warnings.append(f"redundant alternative already matched by normalization ({alt})")
                 continue
 
-            # Çoğul kontrolü
+            # Plural check
             is_plural = False
             if fa.endswith("s") and fa[:-1] == fc:
                 is_plural = True
@@ -266,197 +275,204 @@ def satiri_denetle(obj: dict, sozluk: Dict[int, dict], harf: str, locale: str = 
                 is_plural = True
             elif fa.endswith("ies") and fc.endswith("y") and fa[:-3] == fc[:-1]:
                 is_plural = True
-            elif IRREGULAR_PLURALS_EN.get(fa) == fc or (fc in IRREGULAR_PLURALS_EN.values() and any(k == fa for k, v in IRREGULAR_PLURALS_EN.items() if v == fc)):
+            elif IRREGULAR_PLURALS_EN.get(fa) == fc or (
+                fc in IRREGULAR_PLURALS_EN.values()
+                and any(k == fa for k, v in IRREGULAR_PLURALS_EN.items() if v == fc)
+            ):
                 is_plural = True
 
             if is_plural:
-                uyari.append(f"çoğul eki alternatif, eklenmemeli ({alt})")
+                warnings.append(f"plural suffix alternative should not be listed ({alt})")
                 continue
 
-            # Fiil çekimi kontrolü
+            # Verb inflection check
             is_verb_form = False
-            if fa.endswith("ing") and (fa[:-3] == fc or fa[:-3] == fc.rstrip("e") or (len(fa) > 4 and fa[-4] == fa[-5] and fa[:-4] == fc)):
+            if fa.endswith("ing") and (
+                fa[:-3] == fc
+                or fa[:-3] == fc.rstrip("e")
+                or (len(fa) > 4 and fa[-4] == fa[-5] and fa[:-4] == fc)
+            ):
                 is_verb_form = True
-            elif fa.endswith("ed") and (fa[:-2] == fc or fa[:-1] == fc or (len(fa) > 3 and fa[-3] == fa[-4] and fa[:-3] == fc)):
+            elif fa.endswith("ed") and (
+                fa[:-2] == fc
+                or fa[:-1] == fc
+                or (len(fa) > 3 and fa[-3] == fa[-4] and fa[:-3] == fc)
+            ):
                 is_verb_form = True
 
             if is_verb_form:
-                uyari.append(f"fiil çekimi alternatif, eklenmemeli ({alt})")
+                warnings.append(f"verb inflection alternative should not be listed ({alt})")
                 continue
 
-            # -er fail adı kontrolü
+            # -er agent noun check
             is_er_agent = False
-            if fa.endswith("er") and (fa[:-2] == fc or fa[:-1] == fc or (len(fa) > 3 and fa[-3] == fa[-4] and fa[:-3] == fc)):
+            if fa.endswith("er") and (
+                fa[:-2] == fc
+                or fa[:-1] == fc
+                or (len(fa) > 3 and fa[-3] == fa[-4] and fa[:-3] == fc)
+            ):
                 is_er_agent = True
 
             if is_er_agent:
-                uyari.append(f"-er fail adı alternatif, eklenmemeli ({alt})")
+                warnings.append(f"-er agent noun alternative should not be listed ({alt})")
                 continue
 
-    n = len(clue.split())
+    word_count = len(clue.split())
     max_w = cfg["max_words"]
-    if n > max_w:
-        uyari.append(f"ipucu üst sınırdan uzun ({n} kelime, sınır {max_w})")
+    if word_count > max_w:
+        warnings.append(f"clue exceeds word limit ({word_count} words, max {max_w})")
     if clue.rstrip().endswith("."):
-        uyari.append("ipucu nokta ile bitiyor (ipucunda sonda nokta bulunmaz)")
+        warnings.append("clue ends with a period (clues should not have a trailing period)")
 
-    for kalip in cfg["filler_patterns"]:
-        match = re.search(kalip, clue, re.IGNORECASE)
+    for pattern in cfg["filler_patterns"]:
+        match = re.search(pattern, clue, re.IGNORECASE)
         if match:
-            uyari.append(f"dolgu kalıbı: '{match.group()}'")
+            warnings.append(f"filler pattern: '{match.group()}'")
             break
 
-    if obj.get("style") not in ("duz", "zipir", None):
-        uyari.append(f"style değeri tanınmıyor: {obj['style']}")
+    if obj.get("style") not in ("plain", "playful", None):
+        warnings.append(f"unrecognized style value: {obj['style']}")
 
-    return hata, uyari
+    return errors, warnings
 
 
 def main():
-    p = argparse.ArgumentParser(description="Üretilen ipuçlarını kaynağa karşı denetler.")
-    p.add_argument("dosya", help="Denetlenecek JSONL")
-    p.add_argument("--harf", "--letter", required=True, dest="harf", help="Beklenen harf (örn: ç, h)")
-    p.add_argument("--locale", choices=["tr", "en"], default="tr", help="Dil / bölge ayarı (varsayılan: tr)")
-    p.add_argument("--goster", "--show", dest="goster",
-                   choices=["hata", "uyari", "hepsi", "error", "warning", "all"],
-                   help="Bulguları tek tek listele")
-    p.add_argument("--temiz-cikti", "--clean-out", dest="temiz_cikti",
-                   help="Yalnızca hatasız satırları bu dosyaya yaz")
-    args = p.parse_args()
-
-    # Alias normalizasyonu
-    show_map = {"error": "hata", "warning": "uyari", "all": "hepsi"}
-    goster = show_map.get(args.goster, args.goster)
+    parser = argparse.ArgumentParser(description="Validate generated clues against the source dictionary pool.")
+    parser.add_argument("file", help="Path to clue JSONL file")
+    parser.add_argument("--letter", required=True, help="Expected letter (e.g., ç, h)")
+    parser.add_argument("--locale", choices=["tr", "en"], default="tr", help="Locale setting (default: tr)")
+    parser.add_argument("--show", choices=["error", "warning", "all"], help="Print individual findings")
+    parser.add_argument("--clean-out", help="Write only error-free non-skip rows to this file")
+    args = parser.parse_args()
 
     locale = args.locale
     cfg = LOCALE_CONFIG[locale]
-    harf = to_lower(args.harf, locale)[0]
-    sozluk = sozlugu_yukle(harf, cfg)
+    letter = to_lower(args.letter, locale)[0]
+    dictionary = load_dictionary(letter, cfg)
 
-    satirlar, bozuk_json = [], 0
-    with open(args.dosya, encoding="utf-8") as f:
-        for i, satir in enumerate(f, 1):
-            if not satir.strip():
+    rows, malformed_json = [], 0
+    with open(args.file, encoding="utf-8") as f:
+        for line_no, raw_line in enumerate(f, 1):
+            if not raw_line.strip():
                 continue
             try:
-                satirlar.append((i, json.loads(satir)))
+                rows.append((line_no, json.loads(raw_line)))
             except json.JSONDecodeError as e:
-                bozuk_json += 1
-                print(f"  satır {i}: JSON bozuk — {e}")
+                malformed_json += 1
+                print(f"  line {line_no}: malformed JSON — {e}")
 
-    hatali, uyarili, temiz = [], [], []
-    hata_turleri, uyari_turleri = Counter(), Counter()
+    failed, warned, clean = [], [], []
+    error_types, warning_types = Counter(), Counter()
 
-    for no, obj in satirlar:
-        h, u = satiri_denetle(obj, sozluk, harf, locale=locale)
-        for x in h:
-            hata_turleri[x.split(":")[0].split("—")[0].strip()] += 1
-        for x in u:
-            uyari_turleri[x.split(":")[0].split("(")[0].strip()] += 1
-        if h:
-            hatali.append((no, obj, h, u))
+    for line_no, obj in rows:
+        errs, warns = validate_row(obj, dictionary, letter, locale=locale)
+        for e in errs:
+            error_types[e.split(":")[0].split("—")[0].strip()] += 1
+        for w in warns:
+            warning_types[w.split(":")[0].split("(")[0].strip()] += 1
+        if errs:
+            failed.append((line_no, obj, errs, warns))
         else:
-            temiz.append(obj)
-            if u:
-                uyarili.append((no, obj, u))
+            clean.append(obj)
+            if warns:
+                warned.append((line_no, obj, warns))
 
-    ipuclari = Counter()
-    uzunluklar = []
-    stiller = Counter()
-    for _, o in satirlar:
-        if not o.get("skip") and o.get("clue"):
-            ipuclari[to_lower(o["clue"].strip(), locale)] += 1
-            uzunluklar.append(len(o["clue"].split()))
-            stiller[o.get("style", "belirtilmemiş")] += 1
-    tekrar_ipucu = {k: v for k, v in ipuclari.items() if v > 1}
+    clue_texts = Counter()
+    lengths = []
+    styles = Counter()
+    for _, obj in rows:
+        if not obj.get("skip") and obj.get("clue"):
+            clue_texts[to_lower(obj["clue"].strip(), locale)] += 1
+            lengths.append(len(obj["clue"].split()))
+            styles[obj.get("style", "unspecified")] += 1
+    duplicate_clues = {k: v for k, v in clue_texts.items() if v > 1}
 
-    skip_say = sum(1 for _, o in satirlar if o.get("skip"))
-    uretilen = len(satirlar) - skip_say
+    skip_count = sum(1 for _, obj in rows if obj.get("skip"))
+    generated_count = len(rows) - skip_count
 
     min_t = cfg["min_target_words"]
     max_t = cfg["max_target_words"]
     max_w = cfg["max_words"]
 
     print("=" * 70)
-    print(f"DENETİM — {args.dosya} (locale: {locale})")
+    print(f"AUDIT — {args.file} (locale: {locale})")
     print("=" * 70)
-    print(f"  Toplam satır          : {len(satirlar)}  (bozuk JSON: {bozuk_json})")
-    print(f"  Üretilen ipucu        : {uretilen}")
-    print(f"  Atlanan (skip)        : {skip_say}")
-    print(f"  HATALI (yayına giremez): {len(hatali)}")
-    print(f"  Uyarılı (gözden geçir) : {len(uyarili)}")
-    print(f"  Tertemiz               : {len(temiz) - len(uyarili)}")
+    print(f"  Total rows           : {len(rows)}  (malformed JSON: {malformed_json})")
+    print(f"  Generated clues      : {generated_count}")
+    print(f"  Skipped              : {skip_count}")
+    print(f"  FAILED (blocking)    : {len(failed)}")
+    print(f"  With warnings        : {len(warned)}")
+    print(f"  Clean                : {len(clean) - len(warned)}")
 
-    if hata_turleri:
-        print("\n  --- hata türleri ---")
-        for k, v in hata_turleri.most_common():
-            print(f"    {k:<48}{v:>4}")
-    if uyari_turleri:
-        print("\n  --- uyarı türleri ---")
-        for k, v in uyari_turleri.most_common():
-            print(f"    {k:<48}{v:>4}")
+    if error_types:
+        print("\n  --- error types ---")
+        for k, v in error_types.most_common():
+            print(f"    {k:<52}{v:>4}")
+    if warning_types:
+        print("\n  --- warning types ---")
+        for k, v in warning_types.most_common():
+            print(f"    {k:<52}{v:>4}")
 
-    if uzunluklar:
-        uzunluklar.sort()
-        medyan = uzunluklar[len(uzunluklar) // 2]
-        hedefte = sum(1 for u in uzunluklar if min_t <= u <= max_t)
-        print("\n  --- uzunluk ---")
-        print(f"    medyan {medyan} kelime  (hedef {min_t}-{max_t})")
-        print(f"    hedef aralıkta: {hedefte}/{len(uzunluklar)}  "
-              f"(%{hedefte / len(uzunluklar) * 100:.0f})")
-        print(f"    {max_w} kelimeden uzun: {sum(1 for u in uzunluklar if u > max_w)}")
+    if lengths:
+        lengths.sort()
+        median_len = lengths[len(lengths) // 2]
+        in_target = sum(1 for length in lengths if min_t <= length <= max_t)
+        print("\n  --- length ---")
+        print(f"    median {median_len} words  (target {min_t}-{max_t})")
+        print(f"    within target: {in_target}/{len(lengths)}  ({in_target / len(lengths) * 100:.0f}%)")
+        print(f"    over {max_w} words: {sum(1 for length in lengths if length > max_w)}")
 
-    if stiller:
-        zipir = stiller.get("zipir", 0)
-        toplam = sum(stiller.values())
-        print("\n  --- stil dağılımı ---")
-        print(f"    zıpır: {zipir}/{toplam} (%{zipir / toplam * 100:.0f}) — hedef ~%15")
-        if stiller.get("belirtilmemiş"):
-            print(f"    style alanı boş: {stiller['belirtilmemiş']}")
-        if zipir / toplam > 0.25:
-            print("    [!] Zıpır oranı yüksek — düz tanım varsayılan olmalı")
+    if styles:
+        playful = styles.get("playful", 0)
+        total_styles = sum(styles.values())
+        print("\n  --- style distribution ---")
+        print(f"    playful: {playful}/{total_styles} ({playful / total_styles * 100:.0f}%) — target ~15%")
+        if styles.get("unspecified"):
+            print(f"    missing style field: {styles['unspecified']}")
+        if playful / total_styles > 0.25:
+            print("    [!] Playful ratio is high — plain should be the default")
 
-    if tekrar_ipucu:
-        print(f"\n  [!] Birebir tekrar eden ipucu metni: {len(tekrar_ipucu)} adet")
+    if duplicate_clues:
+        print(f"\n  [!] Duplicate clue texts: {len(duplicate_clues)}")
 
-    if goster in ("hata", "hepsi"):
+    if args.show in ("error", "all"):
         print("\n" + "=" * 70)
-        print("HATALI SATIRLAR")
+        print("FAILED ROWS")
         print("=" * 70)
-        for no, o, h, u in hatali:
-            print(f"\n  satır {no}: {o.get('accepted', ['?'])[0]}")
-            print(f"    ipucu: {o.get('clue', '')[:95]}")
-            for x in h:
-                print(f"    HATA : {x}")
-            if goster == "hepsi":
-                for x in u:
-                    print(f"    uyarı: {x}")
-    if goster in ("uyari", "hepsi"):
+        for line_no, obj, errs, warns in failed:
+            print(f"\n  line {line_no}: {obj.get('accepted', ['?'])[0]}")
+            print(f"    clue   : {obj.get('clue', '')[:95]}")
+            for e in errs:
+                print(f"    ERROR  : {e}")
+            if args.show == "all":
+                for w in warns:
+                    print(f"    warning: {w}")
+
+    if args.show in ("warning", "all"):
         print("\n" + "=" * 70)
-        print("UYARILI SATIRLAR")
+        print("WARNING ROWS")
         print("=" * 70)
-        for no, o, u in uyarili:
-            print(f"\n  satır {no}: {o['accepted'][0]}")
-            print(f"    ipucu: {o['clue'][:95]}")
-            for x in u:
-                print(f"    uyarı: {x}")
-        if goster == "uyari":
-            for no, o, h, u in hatali:
-                if u:
-                    print(f"\n  satır {no}: {o.get('accepted', ['?'])[0]} (hatalı satırda uyarı)")
-                    print(f"    ipucu: {o.get('clue', '')[:95]}")
-                    for x in u:
-                        print(f"    uyarı: {x}")
+        for line_no, obj, warns in warned:
+            print(f"\n  line {line_no}: {obj['accepted'][0]}")
+            print(f"    clue   : {obj['clue'][:95]}")
+            for w in warns:
+                print(f"    warning: {w}")
+        if args.show == "warning":
+            for line_no, obj, errs, warns in failed:
+                if warns:
+                    print(f"\n  line {line_no}: {obj.get('accepted', ['?'])[0]} (warning on failed row)")
+                    print(f"    clue   : {obj.get('clue', '')[:95]}")
+                    for w in warns:
+                        print(f"    warning: {w}")
 
-    if args.temiz_cikti:
-        with open(args.temiz_cikti, "w", encoding="utf-8") as f:
-            for o in temiz:
-                if not o.get("skip"):
-                    f.write(json.dumps(o, ensure_ascii=False) + "\n")
-        print(f"\n[+] Hatasız {sum(1 for o in temiz if not o.get('skip'))} satır "
-              f"'{args.temiz_cikti}' dosyasına yazıldı.")
+    if args.clean_out:
+        clean_rows = [obj for obj in clean if not obj.get("skip")]
+        with open(args.clean_out, "w", encoding="utf-8") as f:
+            for obj in clean_rows:
+                f.write(json.dumps(obj, ensure_ascii=False) + "\n")
+        print(f"\n[+] Wrote {len(clean_rows)} error-free rows to '{args.clean_out}'.")
 
-    sys.exit(1 if hatali or bozuk_json else 0)
+    sys.exit(1 if failed or malformed_json else 0)
 
 
 if __name__ == "__main__":
