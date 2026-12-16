@@ -1,11 +1,11 @@
-// DB'ye dokunuyor: hedef yerel değilse çalışmayı reddeder. DB'ye dokunan ilk
-// import'tan ÖNCE gelmek zorunda (bkz. tests/db-test-guard.test.ts).
+// Touches the DB: refuses to run against a non-local target. Must appear
+// BEFORE the first import that reaches the DB (see tests/db-test-guard.test.ts).
 import "./support/require-local-database";
 import { eq, inArray } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../auth", () => ({ auth: vi.fn() }));
-// Gerçek seçim çalışır; yalnız boş havuz denemesi tek seferlik sonuç verir.
+// Real selection runs; only the empty-pool test injects a one-off result.
 vi.mock("../lib/questions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/questions")>();
   return { ...actual, pickOneQuestionPerLetter: vi.fn(actual.pickOneQuestionPerLetter) };
@@ -22,9 +22,9 @@ import { cleanupFixtures, createQuestion, createUser, trackSession, warmPool } f
 const authMock = vi.mocked(auth) as unknown as ReturnType<typeof vi.fn>;
 
 /**
- * POST /api/game dilsel ayrımı GERÇEK sorgu üzerinden denemeli: fikstür
- * soruları gerçek havuzun yanına yazılır ve route onların arasından seçim
- * yapar. Havuz karışsa test şimdi fark eder, oyuncu sonra.
+ * POST /api/game must test locale isolation through the REAL query: fixture
+ * questions are inserted alongside the real pool and the route picks from them.
+ * If pools ever cross, this test catches it before players do.
  */
 
 beforeAll(warmPool);
@@ -47,15 +47,15 @@ async function callStartGame(body?: unknown, rawBody?: string): Promise<StartedG
   const response = await startGame(new Request("http://localhost/api/game", init));
   const parsed = { status: response.status, body: await response.json() };
 
-  // Route oturumu kendi oluşturur; temizlik listesine burada eklenmezse
-  // kullanıcı/soru silinirken FK'lar patlar.
+  // The route creates the session itself; if not tracked here, deleting the
+  // user/questions hits FK constraints during cleanup.
   if (parsed.status === 200) {
     trackSession(parsed.body.sessionId);
   }
   return parsed;
 }
 
-/** İki havuz, aynı harften birer soruyla: karışsa yanlış havuzdan 'a' gelirdi. */
+/** Two pools with a shared letter: cross-contamination would pick the wrong 'a'. */
 async function seedBothPools() {
   return {
     tr: {
@@ -68,7 +68,7 @@ async function seedBothPools() {
   };
 }
 
-/** Yanıttaki her soru istenen dilde mi — DB'den, yanıttan değil. */
+/** Checks the locale of each returned question from the DB, not the response. */
 async function localesOfQuestionIds(ids: number[]): Promise<string[]> {
   const rows = await db
     .select({ id: questions.id, locale: questions.locale })
@@ -77,8 +77,8 @@ async function localesOfQuestionIds(ids: number[]): Promise<string[]> {
   return rows.map((row) => row.locale);
 }
 
-describe("POST /api/game — dil seçimi", () => {
-  it("gövdesiz istek Türkçe kurar: davranış ve oturum dili değişmez", async () => {
+describe("POST /api/game — locale selection", () => {
+  it("request without body starts a Turkish game: default behavior and session locale unchanged", async () => {
     authMock.mockResolvedValue({ user: { id: await createUser() } });
     await seedBothPools();
 
@@ -96,7 +96,7 @@ describe("POST /api/game — dil seçimi", () => {
     expect(session.locale).toBe("tr");
   });
 
-  it("locale: 'en' yalnız İngilizce havuzdan kurar ve oturuma 'en' yazar", async () => {
+  it("locale: 'en' draws only from the English pool and records 'en' on the session", async () => {
     authMock.mockResolvedValue({ user: { id: await createUser() } });
     const pools = await seedBothPools();
 
@@ -104,14 +104,14 @@ describe("POST /api/game — dil seçimi", () => {
 
     expect(game.status).toBe(200);
     const letters = game.body.questions.map((q) => q.letter).sort();
-    // 'w' yalnız İngilizce halkada vardır: fikstür onu havuza koydu, oyun aldı.
+    // 'w' exists only in the English ring: the fixture seeded it, the game dealt it.
     expect(letters).toContain("w");
-    // 'ç' yalnız Türkçede vardır; en oyunda asla görünemez.
+    // 'ç' exists only in Turkish; it must never appear in an English game.
     expect(letters).not.toContain("ç");
 
     const ids = game.body.questions.map((q) => q.questionId);
     expect(ids).not.toContain(pools.tr.a);
-    // Yanıttaki her soru gerçekten en havuzundandır — DB'den doğrulanır.
+    // Every returned question is truly from the en pool — verified from the DB.
     expect(await localesOfQuestionIds(ids)).toEqual(
       game.body.questions.map(() => "en"),
     );
@@ -123,16 +123,15 @@ describe("POST /api/game — dil seçimi", () => {
     expect(session.locale).toBe("en");
   });
 
-  it("iki havuz asla karışmaz: Türkçe oyunda 'w' ve en soruları yok", async () => {
+  it("pools never mix: Turkish games have no 'w' and no English questions", async () => {
     authMock.mockResolvedValue({ user: { id: await createUser() } });
     const pools = await seedBothPools();
 
     const game = await callStartGame({ locale: "tr" });
 
     expect(game.status).toBe(200);
-    // Fikstür aktif bir tr 'a' koydu: bu harf mutlaka döner. Aynı harfin en
-    // sorusu da havuzda — karışma burada yakalanır, çünkü 'a' grubundan
-    // yalnız tr sorular seçilebilir.
+    // Fixture inserted an active tr 'a': it must be returned. An en 'a' is also
+    // in the pool — mixing would be caught here since only tr questions may be picked.
     const letters = game.body.questions.map((q) => q.letter);
     expect(letters).toContain("a");
     expect(letters).not.toContain("w");
@@ -144,7 +143,7 @@ describe("POST /api/game — dil seçimi", () => {
       game.body.questions.map(() => "tr"),
     );
 
-    // Oyunun fiilen oynayacağı satırlar da (game_answers) tek dilden.
+    // Rows actually played (game_answers) are also from a single language.
     const played = await db
       .select({ questionId: gameAnswers.questionId, locale: questions.locale })
       .from(gameAnswers)
@@ -160,7 +159,7 @@ describe("POST /api/game — dil seçimi", () => {
     expect(session.locale).toBe("tr");
   });
 
-  it.each(["de", "TR", 7, null])("bilinmeyen locale (%p) 400 döner ve hiçbir şey yazmaz", async (locale) => {
+  it.each(["de", "TR", 7, null])("unknown locale (%p) returns 400 and writes nothing", async (locale) => {
     const userId = await createUser();
     authMock.mockResolvedValue({ user: { id: userId } });
 
@@ -172,7 +171,7 @@ describe("POST /api/game — dil seçimi", () => {
     expect(sessions).toHaveLength(0);
   });
 
-  it("havuz boşsa 503 döner ve oturum açmaz", async () => {
+  it("empty pool returns 503 and creates no session", async () => {
     const userId = await createUser();
     authMock.mockResolvedValue({ user: { id: userId } });
     vi.mocked(pickOneQuestionPerLetter).mockReturnValueOnce([]);
@@ -183,7 +182,7 @@ describe("POST /api/game — dil seçimi", () => {
     expect(await db.select().from(gameSessions).where(eq(gameSessions.userId, userId))).toHaveLength(0);
   });
 
-  it("biten İngilizce oyunun cevap anahtarı İngilizce alfabe sırasında", async () => {
+  it("finished English game answer key follows English alphabet order", async () => {
     const userId = await createUser();
     authMock.mockResolvedValue({ user: { id: userId } });
     await seedBothPools();
@@ -191,13 +190,13 @@ describe("POST /api/game — dil seçimi", () => {
     const game = await callStartGame({ locale: "en" });
     const finished = await finishGame({ userId, sessionId: game.body.sessionId });
 
-    // Türkçe alfabede 'w' yoktur (indeks -1): yanlış alfabeyle başa geçerdi.
+    // Turkish alphabet has no 'w' (index -1): the wrong alphabet would sort it before 'a'.
     const letters = finished.status === "ok" ? finished.result.answerKey.map((k) => k.letter) : [];
     expect(letters.indexOf("a")).toBe(0);
     expect(letters.indexOf("w")).toBeGreaterThan(0);
   });
 
-  it("bozuk JSON gövde 400 döner", async () => {
+  it("malformed JSON body returns 400", async () => {
     authMock.mockResolvedValue({ user: { id: await createUser() } });
 
     const game = await callStartGame(undefined, "{locale:");
@@ -205,7 +204,7 @@ describe("POST /api/game — dil seçimi", () => {
     expect(game.status).toBe(400);
   });
 
-  it.each(["null", "7", '"en"', "[]"])("nesne olmayan JSON gövde (%s) 400 döner", async (rawBody) => {
+  it.each(["null", "7", '"en"', "[]"])("non-object JSON body (%s) returns 400", async (rawBody) => {
     authMock.mockResolvedValue({ user: { id: await createUser() } });
 
     const game = await callStartGame(undefined, rawBody);
@@ -213,7 +212,7 @@ describe("POST /api/game — dil seçimi", () => {
     expect(game.status).toBe(400);
   });
 
-  it("girişsiz istek 401 döner (pilot kuralı değişmez)", async () => {
+  it("unauthenticated request returns 401", async () => {
     authMock.mockResolvedValue(null);
 
     const game = await callStartGame({ locale: "en" });

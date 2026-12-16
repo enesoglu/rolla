@@ -1,17 +1,16 @@
 /**
- * DB'ye yazan her test dosyasının İLK import'u:
+ * FIRST import of every test file that writes to the DB:
  *
  *   import "../tests/support/require-local-database";
  *
- * Yan etkili modül: import edildiği anda korumayı çalıştırır, güvenli değilse
- * fırlatır ve test dosyası hiçbir şey çalıştırılmadan başarısız olur. İlk
- * olmak zorunda — ES modülleri import sırasıyla değerlendirilir, böylece
- * `lib/db` (ve onu kullanan her şey) yüklenmeden önce hedef doğrulanmış olur.
- * Mantığın kendisi database-guard.ts'te; tests/db-test-guard.test.ts bu
- * import'un her DB testinde, doğru sırada bulunduğunu denetler.
+ * Side-effect module: runs the guard on import, throws if unsafe, and fails
+ * the test file before anything else runs. Must come first — ES modules are
+ * evaluated in import order, so the target is verified before `lib/db` (and
+ * anything that uses it) is loaded. The guard logic lives in database-guard.ts;
+ * tests/db-test-guard.test.ts enforces that every DB test imports this first.
  *
- * `dotenv/config`: DATABASE_URL'i lib/db.ts'in okuduğu .env'den aynı şekilde
- * yükler (zaten tanımlı bir değişkenin üstüne yazmaz).
+ * `dotenv/config`: loads DATABASE_URL from .env the same way lib/db.ts reads
+ * it (does not overwrite variables that are already set).
  */
 import "dotenv/config";
 

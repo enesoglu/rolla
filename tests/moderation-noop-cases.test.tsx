@@ -6,10 +6,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 vi.mock("../auth", () => ({ auth: vi.fn() }));
 
-import { POST as addAnswerRoute } from "../app/api/moderasyon/reports/[id]/add-answer/route";
-import { POST as pullRoute } from "../app/api/moderasyon/reports/[id]/pull/route";
-import { POST as rejectRoute } from "../app/api/moderasyon/reports/[id]/reject/route";
-import { ReportActionsView } from "../app/moderasyon/soru/[id]/report-actions-view";
+import { POST as addAnswerRoute } from "../app/api/moderation/reports/[id]/add-answer/route";
+import { POST as pullRoute } from "../app/api/moderation/reports/[id]/pull/route";
+import { POST as rejectRoute } from "../app/api/moderation/reports/[id]/reject/route";
+import { ReportActionsView } from "../app/moderation/questions/[id]/report-actions-view";
 import { auth } from "../auth";
 import { acceptedAnswers, questionReports, questionRevisions, questions, users } from "../db/schema";
 import { db } from "../lib/db";
@@ -41,7 +41,7 @@ const ROUTES = { "add-answer": addAnswerRoute, pull: pullRoute, reject: rejectRo
 
 /** What the client's submitResolve does with the answer, with the route handler as the "network". */
 async function viaRoute(reportId: number, action: ResolveAction, body: unknown): Promise<SubmitResolveResult> {
-  const request = new Request(`http://localhost/api/moderasyon/reports/${reportId}/${action}`, {
+  const request = new Request(`http://localhost/api/moderation/reports/${reportId}/${action}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -67,7 +67,7 @@ function panelFor(
     ReportActionsView({
       state,
       flow,
-      question: { letter: "z", clue: "test ipucu" },
+      question: { letter: "z", clue: "test clue" },
       pendingCount: props.pendingCount,
       typedAnswer: props.typedAnswer ?? null,
       rejectedAnswers: props.rejectedAnswers ?? [],

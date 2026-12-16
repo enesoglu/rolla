@@ -55,8 +55,8 @@ function collect(dir: string, fileName: string, out: string[] = []): string[] {
   return out.sort();
 }
 
-const routes = collect("app/api/moderasyon", "route.ts");
-const pages = collect("app/moderasyon", "page.tsx");
+const routes = collect("app/api/moderation", "route.ts");
+const pages = collect("app/moderation", "page.tsx");
 
 describe("awaitsFirst", () => {
   it("accepts a handler whose first await is the check", () => {
@@ -95,7 +95,7 @@ describe("exportedHandlers", () => {
 
 describe("moderation route handlers", () => {
   it("the scan is not empty: it finds the known endpoints", () => {
-    expect(routes.map((r) => r.replace("app/api/moderasyon/", ""))).toEqual(
+    expect(routes.map((r) => r.replace("app/api/moderation/", ""))).toEqual(
       expect.arrayContaining([
         "reports/[id]/add-answer/route.ts",
         "reports/[id]/pull/route.ts",
@@ -107,7 +107,7 @@ describe("moderation route handlers", () => {
   });
 
   it("each one awaits requireModerator() before anything else", () => {
-    // Üye paneli ve site modu yalnız yöneticiye açık: orada ilk await requireAdmin() olmalı.
+    // Member panel and site mode are admin-only: their first await must be requireAdmin().
     const offenders = routes.flatMap((file) => {
       const adminOnly = file.includes("/members/") || file.includes("/site-mode/");
       const check = adminOnly ? "requireAdmin()" : "requireModerator()";
@@ -130,10 +130,10 @@ describe("moderation pages", () => {
   it("the scan is not empty: it finds the known pages", () => {
     expect(pages).toEqual(
       expect.arrayContaining([
-        "app/moderasyon/page.tsx",
-        "app/moderasyon/soru/[id]/page.tsx",
-        "app/moderasyon/uyeler/page.tsx",
-        "app/moderasyon/site/page.tsx",
+        "app/moderation/page.tsx",
+        "app/moderation/questions/[id]/page.tsx",
+        "app/moderation/members/page.tsx",
+        "app/moderation/site/page.tsx",
       ]),
     );
   });
@@ -141,10 +141,10 @@ describe("moderation pages", () => {
   it("each one awaits denyUnlessModerator() before anything else", () => {
     const offenders = pages.filter((file) => {
       const source = readFileSync(file, "utf-8");
-      if (file.includes("/uyeler/") || file.includes("/moderasyon/site/")) {
+      if (file.includes("/members/") || file.includes("/moderation/site/")) {
         return !awaitsFirst(source, "denyUnlessAdmin()");
       }
-      // gateModeratorPage() aynı denetimdir; ayrıca rolü de döndürür (yönetici menüsü için).
+      // gateModeratorPage() runs the same check and also returns the role (for the admin menu).
       return !awaitsFirst(source, "denyUnlessModerator()") && !awaitsFirst(source, "gateModeratorPage()");
     });
 

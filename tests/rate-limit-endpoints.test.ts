@@ -1,5 +1,5 @@
-// Uç noktaların kendisini import eder, onlar veritabanına dokunur: koruma ilk
-// import'tan ÖNCE gelmek zorunda (bkz. tests/db-test-guard.test.ts).
+// Imports the route handlers themselves, which touch the DB: the guard must
+// come BEFORE the first DB-touching import (see tests/db-test-guard.test.ts).
 import "./support/require-local-database";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -9,12 +9,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 vi.mock("../auth", () => ({ auth: vi.fn() }));
 
-// Oyun kuran testlerin soruları testin kendisine ait ve TASLAK: havuza hiç
-// girmezler, eşzamanlı başlayan gerçek bir oyun ya da başka bir test dosyası
-// onları çekemez (çekse game_answers FK'sı temizliği bloklardı). Gerçek seçici
-// yalnız aktif havuzu gördüğü için burada, havuza bakmadan `owned`daki soruları
-// veren bir sahteyle değişir; seçim dışı her şey (kurma, cevaplama, bitirme)
-// gerçektir. `owned` boşken hiç soru seçilmez.
+// Questions for game-starting tests are test-owned DRAFTS: they never enter the
+// active pool, so a concurrent real game or another test file cannot draw them
+// (which would block cleanup via game_answers FKs). Because the real selector
+// only sees active questions, it is mocked here to deal from `owned`; everything
+// outside selection (session creation, answering, finishing) is real. When
+// `owned` is empty, no questions are dealt.
 const owned = vi.hoisted(() => ({
   questions: [] as { id: number; letter: string; clue: string }[],
 }));
@@ -27,11 +27,11 @@ import { POST as startGame } from "../app/api/game/route";
 import { POST as finishRoute } from "../app/api/game/finish/route";
 import { POST as reportRoute } from "../app/api/report/route";
 import { POST as reviewRoute } from "../app/api/review/route";
-import { POST as addAnswerRoute } from "../app/api/moderasyon/reports/[id]/add-answer/route";
-import { POST as pullRoute } from "../app/api/moderasyon/reports/[id]/pull/route";
-import { POST as rejectRoute } from "../app/api/moderasyon/reports/[id]/reject/route";
-import { POST as revokeMemberRoute } from "../app/api/moderasyon/members/[id]/revoke/route";
-import { POST as siteModeRoute } from "../app/api/moderasyon/site-mode/route";
+import { POST as addAnswerRoute } from "../app/api/moderation/reports/[id]/add-answer/route";
+import { POST as pullRoute } from "../app/api/moderation/reports/[id]/pull/route";
+import { POST as rejectRoute } from "../app/api/moderation/reports/[id]/reject/route";
+import { POST as revokeMemberRoute } from "../app/api/moderation/members/[id]/revoke/route";
+import { POST as siteModeRoute } from "../app/api/moderation/site-mode/route";
 import { auth } from "../auth";
 import { TURKISH_ALPHABET } from "../lib/alphabet";
 import { acceptedAnswers, gameAnswers, gameSessions, questionReports, questionReviews, questions, users } from "../db/schema";
@@ -52,13 +52,13 @@ import {
 const authMock = vi.mocked(auth) as unknown as ReturnType<typeof vi.fn>;
 
 /**
- * Hız limitlerini uç noktalarda olduğu gibi dener: her test yeni bir kullanıcı
- * (temiz kova) alır, Date dondurulur (test dakikası asla yuvarlanmaz, 429'lar
- * kesin) — DB sürücüsü ve gerçek zamanlayıcılar sahte değildir (bkz.
+ * Tests rate limits directly through the route handlers: each test gets a fresh
+ * user (clean bucket) and freezes Date (so the test window never rolls over and
+ * 429s are deterministic) — the DB driver and real timers stay unmocked (see
  * support/db-fixtures.ts skewAppClock).
  */
 const FROZEN_NOW = new Date("2026-12-12T10:30:15.000Z");
-/** Donmuş saat pencerenin 15. saniyesidir: her 429 "45" demek zorundadır. */
+/** Frozen clock is at second 15 of the window: every 429 must report "45". */
 const FROZEN_RETRY_AFTER = "45";
 
 beforeAll(warmPool);
@@ -69,15 +69,15 @@ beforeEach(() => {
 });
 afterEach(async () => {
   vi.useRealTimers();
-  // Await şart: temizlik sıradaki testin kurulumıyla yarışırsa, az önce
-  // kurulan satırları silebilir (kayıt defteri modül seviyesinde).
+  // Must await: if cleanup races with the next test's setup, it could delete
+  // the rows just created (the fixture registry is module-scoped).
   await cleanupFixtures();
   owned.questions = [];
 });
 
-/** Oyun kuran testin kendi sorusu: taslak kalır, yalnız sahte seçici verir. */
+/** Test-owned question for game-starting tests: stays draft, dealt via the mock selector. */
 async function dealQuestion(letter: string): Promise<void> {
-  owned.questions.push({ id: await createQuestion(letter), letter, clue: "test ipucu" });
+  owned.questions.push({ id: await createQuestion(letter), letter, clue: "test clue" });
 }
 
 type ModerationHandler = (
@@ -85,7 +85,7 @@ type ModerationHandler = (
   context: { params: Promise<{ id: string }> },
 ) => Promise<Response>;
 
-/** Ham gövdeyle POST: gövde yoksa `undefined`. */
+/** POST with raw body: `undefined` when omitted. */
 function requestWith(url: string, raw: string | undefined): Request {
   const init: RequestInit = { method: "POST" };
   if (raw !== undefined) init.body = raw;
@@ -93,13 +93,13 @@ function requestWith(url: string, raw: string | undefined): Request {
 }
 
 type Endpoint = {
-  /** app/api altındaki route klasörü; kaplama testiyle karşılaştırılır. */
+  /** Route folder under app/api; checked against the coverage test. */
   folder: string;
   name: string;
   action: RateLimitAction;
-  /** Uç noktayı çağırır; moderasyon için id varsayılan olarak var olmayan bir rapordur. */
+  /** Calls the endpoint; moderation defaults to a non-existent report id. */
   call: (raw: string | undefined) => Promise<Response>;
-  /** Bu uç noktanın istekcisini oturtur: oyuncu ya da moderatör. */
+  /** Signs in the caller for this endpoint: player or moderator. */
   signIn: (userId: string) => void;
 };
 
@@ -121,10 +121,10 @@ function playerEndpoint(
   };
 }
 
-/** Belirli bir rapor id'siyle bir moderasyon yolını çağıran kapı. */
+/** Helper to call a moderation route with a specific report id. */
 function moderationCall(handler: ModerationHandler, action: string, id: string) {
   return (raw: string | undefined) =>
-    handler(requestWith(`http://localhost/api/moderasyon/reports/${id}/${action}`, raw), {
+    handler(requestWith(`http://localhost/api/moderation/reports/${id}/${action}`, raw), {
       params: Promise.resolve({ id }),
     });
 }
@@ -137,14 +137,14 @@ function moderationEndpoint(
 ): Endpoint {
   return {
     name,
-    folder: `moderasyon/reports/[id]/${action}`,
+    folder: `moderation/reports/[id]/${action}`,
     action: "moderation",
     call: moderationCall(handler, action, id),
     signIn: (userId) => authMock.mockResolvedValue({ user: { id: userId, role: "moderator" } }),
   };
 }
 
-/** Moderasyon üçlüsü — rol, kota ve yazmama testleri üçünde de döner. */
+/** The three moderation endpoints — rotated through in role, quota, and no-write tests. */
 const rejectEndpoint = moderationEndpoint("reject", "reject", rejectRoute);
 const pullEndpoint = moderationEndpoint("pull", "pull", pullRoute);
 const addAnswerEndpoint = moderationEndpoint("add-answer", "add-answer", addAnswerRoute);
@@ -152,11 +152,11 @@ const MODERATION: Endpoint[] = [rejectEndpoint, pullEndpoint, addAnswerEndpoint]
 
 const revokeMemberEndpoint: Endpoint = {
   name: "member-revoke",
-  folder: "moderasyon/members/[id]/revoke",
+  folder: "moderation/members/[id]/revoke",
   action: "admin-members",
   call: (raw) =>
     revokeMemberRoute(
-      requestWith("http://localhost/api/moderasyon/members/missing-member/revoke", raw),
+      requestWith("http://localhost/api/moderation/members/missing-member/revoke", raw),
       { params: Promise.resolve({ id: "missing-member" }) },
     ),
   signIn: (userId) => authMock.mockResolvedValue({ user: { id: userId, role: "admin" } }),
@@ -164,14 +164,14 @@ const revokeMemberEndpoint: Endpoint = {
 
 const siteModeEndpoint: Endpoint = {
   name: "site-mode",
-  folder: "moderasyon/site-mode",
+  folder: "moderation/site-mode",
   action: "site-mode",
   // Bodies sent by the shared tests are never a valid mode, so the live row is never written.
-  call: (raw) => siteModeRoute(requestWith("http://localhost/api/moderasyon/site-mode", raw)),
+  call: (raw) => siteModeRoute(requestWith("http://localhost/api/moderation/site-mode", raw)),
   signIn: (userId) => authMock.mockResolvedValue({ user: { id: userId, role: "admin" } }),
 };
 
-/** Hız limiti kapsamındaki her uç nokta (auth hariç) — kaplama testi bunu denetler. */
+/** Every rate-limited endpoint (excluding auth) — verified by the coverage test. */
 const ENDPOINTS: Endpoint[] = [
   playerEndpoint("game", "game", "game-start", "http://localhost/api/game", startGame),
   playerEndpoint("answer", "answer", "answer", "http://localhost/api/answer", answerRoute),
@@ -187,10 +187,10 @@ const ENDPOINTS: Endpoint[] = [
   siteModeEndpoint,
 ];
 
-/** Bozuk JSON: gövde okuma 400'ü, başka hiçbir kat tetiklenmeden verir. */
+/** Malformed JSON: body parsing returns 400 before anything else runs. */
 const NOT_JSON = "{locale:";
 
-/** Moderasyon eyleminin 429'da dokunmaması gerekenlerin fotoğrafı. */
+/** Snapshot of rows that a 429 moderation call must leave untouched. */
 async function moderationStateOf(reportId: number, questionId: number) {
   const [report] = await db.select().from(questionReports).where(eq(questionReports.id, reportId));
   const [question] = await db.select().from(questions).where(eq(questions.id, questionId));
@@ -206,8 +206,8 @@ async function moderationStateOf(reportId: number, questionId: number) {
   };
 }
 
-describe("sıra: giriş (401), rol (403), limit (429), gövde (400/413)", () => {
-  it("girişsiz istek 401 verir ve limiter'de hiçbir iz bırakmaz", async () => {
+describe("order: auth (401), role (403), rate limit (429), body (400/413)", () => {
+  it("unauthenticated requests return 401 and leave no trace in the limiter", async () => {
     authMock.mockResolvedValue(null);
     const before = rateLimiter.size;
 
@@ -221,14 +221,14 @@ describe("sıra: giriş (401), rol (403), limit (429), gövde (400/413)", () => 
   });
 
   it.each(MODERATION)(
-    "$name: rolü yetmeyen istek 403 verir, limite hiç uğramaz (70 istekte bile 429 yok)",
+    "$name: insufficient role returns 403 and never touches the rate limit (no 429 even after 70 requests)",
     async (endpoint) => {
       const userId = await createUser();
       authMock.mockResolvedValue({ user: { id: userId, role: "user" } });
       const before = rateLimiter.size;
 
       for (let i = 0; i < 70; i++) {
-        expect((await endpoint.call("{}")).status, `istek ${i}`).toBe(403);
+        expect((await endpoint.call("{}")).status, `request ${i}`).toBe(403);
       }
 
       expect(rateLimiter.size).toBe(before);
@@ -236,14 +236,14 @@ describe("sıra: giriş (401), rol (403), limit (429), gövde (400/413)", () => 
   );
 
   it.each(["user", "moderator"] as const)(
-    "member-revoke: %s rolü 403 alır ve limite hiç uğramaz",
+    "member-revoke: %s role receives 403 and never touches the rate limit",
     async (role) => {
       const userId = await createUser();
       authMock.mockResolvedValue({ user: { id: userId, role } });
       const before = rateLimiter.size;
 
       for (let i = 0; i < 40; i++) {
-        expect((await revokeMemberEndpoint.call("{}")).status, `istek ${i}`).toBe(403);
+        expect((await revokeMemberEndpoint.call("{}")).status, `request ${i}`).toBe(403);
       }
 
       expect(rateLimiter.size).toBe(before);
@@ -251,28 +251,28 @@ describe("sıra: giriş (401), rol (403), limit (429), gövde (400/413)", () => 
   );
 
   it.each(ENDPOINTS)(
-    "$name: limit dolana dek gövde hatası 400, sonraki istek 429",
+    "$name: body error returns 400 until limit is reached, next request returns 429",
     async (endpoint) => {
       const userId = await createUser();
       endpoint.signIn(userId);
       const limit = RATE_LIMITS_PER_MINUTE[endpoint.action];
 
-      // Bozuk gövdeli istekler de kotayı yakar: limit gövdeden ÖNCE diye
-      // kontrol edilir, yoksa bozuk istemci bedava sel çeker.
+      // Malformed requests also burn quota: limit is checked BEFORE body
+      // parsing so a broken client cannot flood for free.
       for (let i = 0; i < limit; i++) {
-        expect((await endpoint.call(NOT_JSON)).status, `istek ${i}`).toBe(400);
+        expect((await endpoint.call(NOT_JSON)).status, `request ${i}`).toBe(400);
       }
 
       expect((await endpoint.call("{}")).status).toBe(429);
     },
   );
 
-  it("moderasyon kovası üç yol arasında paylaşılır: 60 istek hepsinden geliyor olsa dolar", async () => {
+  it("moderation bucket is shared across all three routes: 60 mixed requests fill it", async () => {
     const userId = await createUser();
     authMock.mockResolvedValue({ user: { id: userId, role: "moderator" } });
 
     for (let i = 0; i < RATE_LIMITS_PER_MINUTE.moderation; i++) {
-      expect((await MODERATION[i % MODERATION.length].call(NOT_JSON)).status, `istek ${i}`).toBe(400);
+      expect((await MODERATION[i % MODERATION.length].call(NOT_JSON)).status, `request ${i}`).toBe(400);
     }
 
     for (const route of MODERATION) {
@@ -280,7 +280,7 @@ describe("sıra: giriş (401), rol (403), limit (429), gövde (400/413)", () => 
     }
   });
 
-  it("429 Retry-After'ı saniye olarak taşır ve gövdesi ne zaman deneceğini söyler", async () => {
+  it("429 carries Retry-After in seconds and body tells when to retry", async () => {
     const userId = await createUser();
     asPlayer(userId);
     for (let i = 0; i < RATE_LIMITS_PER_MINUTE["game-start"]; i++) {
@@ -292,16 +292,16 @@ describe("sıra: giriş (401), rol (403), limit (429), gövde (400/413)", () => 
     expect(response.status).toBe(429);
     expect(response.headers.get("Retry-After")).toBe(FROZEN_RETRY_AFTER);
     expect(await response.json()).toEqual({
-      error: `Çok fazla istek; ${FROZEN_RETRY_AFTER} saniye sonra tekrar dene.`,
+      error: `Too many requests; try again in ${FROZEN_RETRY_AFTER} seconds.`,
     });
   });
 });
 
-describe("429 veritabanına hiçbir şey yazmaz", () => {
-  it("game: 11. başlatma hiçbir oturum satırı yazmaz", async () => {
+describe("429 writes nothing to the database", () => {
+  it("game: 11th start creates no session row", async () => {
     const userId = await createUser();
     asPlayer(userId);
-    // Oynanabilir soru var: limit olmasa bu istek gerçekten oturum yazardı.
+    // Playable question exists: without the limit this request would insert a session.
     await dealQuestion("z");
     for (let i = 0; i < RATE_LIMITS_PER_MINUTE["game-start"]; i++) {
       await startGame(requestWith("http://localhost/api/game", NOT_JSON));
@@ -314,7 +314,7 @@ describe("429 veritabanına hiçbir şey yazmaz", () => {
     expect(sessions).toHaveLength(0);
   });
 
-  it("answer: limit sonrası gerçek cevap satıra dokunmaz", async () => {
+  it("answer: after limit, a valid answer leaves the row untouched", async () => {
     const userId = await createUser();
     asPlayer(userId);
     const questionId = await createQuestion("z");
@@ -333,7 +333,7 @@ describe("429 veritabanına hiçbir şey yazmaz", () => {
     expect(row.submittedAnswer).toBeNull();
   });
 
-  it("finish: limit sonrası oturum açık kalır", async () => {
+  it("finish: after limit, session remains open", async () => {
     const userId = await createUser();
     asPlayer(userId);
     const questionId = await createQuestion("z");
@@ -351,7 +351,7 @@ describe("429 veritabanına hiçbir şey yazmaz", () => {
     expect(session.endedAt).toBeNull();
   });
 
-  it("report: limit sonrası hiçbir şikâyet satırı yazmaz", async () => {
+  it("report: after limit, no report row is inserted", async () => {
     const userId = await createUser();
     asPlayer(userId);
     const questionId = await createQuestion("z");
@@ -375,11 +375,11 @@ describe("429 veritabanına hiçbir şey yazmaz", () => {
     expect(reports).toHaveLength(0);
   });
 
-  it("review: limit sonrası geçerli hüküm bile yazmaz", async () => {
+  it("review: after limit, even a valid verdict writes nothing", async () => {
     const userId = await createUser();
     // Clue review is moderator-only.
     authMock.mockResolvedValue({ user: { id: userId, role: "moderator" } });
-    // Kapı tamamen açık olsun: yayında soru, bitmiş kendi oturumu.
+    // Leave every gate open: active question, own finished session.
     const questionId = await createQuestion("z", { status: "active" });
     const sessionId = await createSession(userId, [{ questionId, letter: "z" }]);
     await db.update(gameSessions).set({ endedAt: new Date() }).where(eq(gameSessions.id, sessionId));
@@ -419,7 +419,7 @@ describe("429 veritabanına hiçbir şey yazmaz", () => {
       good: JSON.stringify({ source: "typed" }),
     },
   ] as { name: string; action: string; handler: ModerationHandler; good: string }[])(
-    "$name: limit sonrası GEÇERLİ istek bile hiçbir şey yazmaz",
+    "$name: after limit, even a VALID request writes nothing",
     async (route) => {
       const userId = await createUser();
       authMock.mockResolvedValue({ user: { id: userId, role: "moderator" } });
@@ -431,19 +431,19 @@ describe("429 veritabanına hiçbir şey yazmaz", () => {
       });
       const before = await moderationStateOf(reportId, questionId);
 
-      // Kota üç yol dönüşümlü, bozuk gövdeyle doldurulur — dolduran istekler
-      // yazmaz: 400 gövdeden gelir, eyleme hiç varılmaz.
+      // Fill quota across all three routes with malformed bodies — fillers write
+      // nothing: 400 comes from body parsing, never reaching the action.
       const fillers = [
         moderationCall(rejectRoute, "reject", "999999999"),
         moderationCall(pullRoute, "pull", "999999999"),
         moderationCall(addAnswerRoute, "add-answer", "999999999"),
       ];
       for (let i = 0; i < RATE_LIMITS_PER_MINUTE.moderation; i++) {
-        expect((await fillers[i % fillers.length](NOT_JSON)).status, `istek ${i}`).toBe(400);
+        expect((await fillers[i % fillers.length](NOT_JSON)).status, `request ${i}`).toBe(400);
       }
 
-      // Geçerli gövde, gerçek rapor: 429 onu hiç yürütmez — şikâyet bekler,
-      // soru çekilmez, cevap eklenmez.
+      // Valid body, real report: 429 never executes it — report stays pending,
+      // question is not pulled, answer is not added.
       const response = await moderationCall(route.handler, route.action, String(reportId))(
         route.good,
       );
@@ -453,7 +453,7 @@ describe("429 veritabanına hiçbir şey yazmaz", () => {
     },
   );
 
-  it("member-revoke: limit sonrası geçerli geri alma isteği hiçbir şey yazmaz", async () => {
+  it("member-revoke: after limit, a valid revoke request writes nothing", async () => {
     const adminId = await createUser();
     await db.update(users).set({ role: "admin" }).where(eq(users.id, adminId));
     authMock.mockResolvedValue({ user: { id: adminId, role: "admin" } });
@@ -467,11 +467,11 @@ describe("429 veritabanına hiçbir şey yazmaz", () => {
     });
 
     for (let i = 0; i < RATE_LIMITS_PER_MINUTE["admin-members"]; i++) {
-      expect((await revokeMemberEndpoint.call(NOT_JSON)).status, `istek ${i}`).toBe(400);
+      expect((await revokeMemberEndpoint.call(NOT_JSON)).status, `request ${i}`).toBe(400);
     }
 
     const response = await revokeMemberRoute(
-      requestWith(`http://localhost/api/moderasyon/members/${targetId}/revoke`, "{}"),
+      requestWith(`http://localhost/api/moderation/members/${targetId}/revoke`, "{}"),
       { params: Promise.resolve({ id: targetId }) },
     );
 
@@ -486,24 +486,24 @@ describe("429 veritabanına hiçbir şey yazmaz", () => {
   });
 });
 
-describe("gövde kapıları — gövde okuyan her uç noktada", () => {
-  it.each(ENDPOINTS)("$name: geçerli JSON ama nesne değilse 400, asla 500 değil", async (endpoint) => {
+describe("body gates — across every endpoint that reads a body", () => {
+  it.each(ENDPOINTS)("$name: valid non-object JSON returns 400, never 500", async (endpoint) => {
     const userId = await createUser();
     endpoint.signIn(userId);
 
-    for (const raw of ["null", "7", "[]", '"metin"', "true"]) {
+    for (const raw of ["null", "7", "[]", '"text"', "true"]) {
       expect((await endpoint.call(raw)).status, raw).toBe(400);
     }
   });
 
-  it.each(ENDPOINTS)("$name: 10 KB üstü gövde 413, çözümlenmeden", async (endpoint) => {
+  it.each(ENDPOINTS)("$name: body over 10 KB returns 413 without parsing", async (endpoint) => {
     const userId = await createUser();
     endpoint.signIn(userId);
 
     expect((await endpoint.call("x".repeat(MAX_BODY_BYTES + 1))).status).toBe(413);
   });
 
-  it("moderasyon üçlüsünde bozuk URL id'si gövdeden önce gelir: koca gövde bile önce 400", async () => {
+  it("moderation trio validates URL id before body: even an oversize body gets 400 first", async () => {
     const userId = await createUser();
     authMock.mockResolvedValue({ user: { id: userId, role: "moderator" } });
     const oversize = "x".repeat(MAX_BODY_BYTES + 1);
@@ -519,7 +519,7 @@ describe("gövde kapıları — gövde okuyan her uç noktada", () => {
     }
   });
 
-  it("Content-Length olmadan akan büyük gövde de 413 alır (answer)", async () => {
+  it("streamed large body without Content-Length also returns 413 (answer)", async () => {
     const userId = await createUser();
     asPlayer(userId);
     const stream = new ReadableStream<Uint8Array>({
@@ -538,9 +538,9 @@ describe("gövde kapıları — gövde okuyan her uç noktada", () => {
   });
 });
 
-describe("gövde id'leri — pozitif tam sayı, Postgres integer aralığı", () => {
+describe("body IDs — positive integers within Postgres integer range", () => {
   it.each([0, -1, 1.5, 2_147_483_648, "3", null])(
-    "answer: geçersiz id (%p) 400 döner",
+    "answer: invalid id (%p) returns 400",
     async (bad) => {
       const userId = await createUser();
       asPlayer(userId);
@@ -557,9 +557,9 @@ describe("gövde id'leri — pozitif tam sayı, Postgres integer aralığı", ()
   );
 
   it.each([
-    ["sessionId bozuk, questionId sağlam", { sessionId: 1.5, questionId: 7 }],
-    ["sessionId sağlam, questionId bozuk", { sessionId: 7, questionId: 1.5 }],
-  ])("answer: %s → 400", async (_label, ids) => {
+    ["bad sessionId, valid questionId", { sessionId: 1.5, questionId: 7 }],
+    ["valid sessionId, bad questionId", { sessionId: 7, questionId: 1.5 }],
+  ])("answer: %s -> 400", async (_label, ids) => {
     const userId = await createUser();
     asPlayer(userId);
 
@@ -570,7 +570,7 @@ describe("gövde id'leri — pozitif tam sayı, Postgres integer aralığı", ()
     expect(response.status).toBe(400);
   });
 
-  it("answer: aralıkta olan id sıradan yoldan devam eder — var olmayan satır 404", async () => {
+  it("answer: in-range id proceeds normally — missing row returns 404", async () => {
     const userId = await createUser();
     asPlayer(userId);
 
@@ -585,7 +585,7 @@ describe("gövde id'leri — pozitif tam sayı, Postgres integer aralığı", ()
   });
 
   it.each([0, -1, 1.5, 2_147_483_648, "3", null])(
-    "finish: geçersiz sessionId (%p) 400 döner",
+    "finish: invalid sessionId (%p) returns 400",
     async (bad) => {
       const userId = await createUser();
       asPlayer(userId);
@@ -599,7 +599,7 @@ describe("gövde id'leri — pozitif tam sayı, Postgres integer aralığı", ()
   );
 
   it.each([0, -1, 1.5, 2_147_483_648, "3", null])(
-    "report: geçersiz id (%p) 400 döner",
+    "report: invalid id (%p) returns 400",
     async (bad) => {
       const userId = await createUser();
       asPlayer(userId);
@@ -616,9 +616,9 @@ describe("gövde id'leri — pozitif tam sayı, Postgres integer aralığı", ()
   );
 
   it.each([
-    ["sessionId bozuk, questionId sağlam", { sessionId: 1.5, questionId: 7 }],
-    ["sessionId sağlam, questionId bozuk", { sessionId: 7, questionId: 1.5 }],
-  ])("report: %s → 400", async (_label, ids) => {
+    ["bad sessionId, valid questionId", { sessionId: 1.5, questionId: 7 }],
+    ["valid sessionId, bad questionId", { sessionId: 7, questionId: 1.5 }],
+  ])("report: %s -> 400", async (_label, ids) => {
     const userId = await createUser();
     asPlayer(userId);
 
@@ -633,7 +633,7 @@ describe("gövde id'leri — pozitif tam sayı, Postgres integer aralığı", ()
   });
 });
 
-describe("gönderilen cevabın uzunluğu (answer)", () => {
+describe("submitted answer length (answer)", () => {
   async function answerOnce(answer: unknown) {
     const userId = await createUser();
     asPlayer(userId);
@@ -647,29 +647,29 @@ describe("gönderilen cevabın uzunluğu (answer)", () => {
     );
   }
 
-  it("100 karakter geçer; 101 karakter 400 ile reddedilir", async () => {
+  it("100 characters pass; 101 characters are rejected with 400", async () => {
     expect((await answerOnce("x".repeat(100))).status).toBe(200);
     expect((await answerOnce("x".repeat(101))).status).toBe(400);
   });
 
-  it("100 KARAKTER sayılır, 100 UTF-16 birimi değil: 100 emoji geçer", async () => {
+  it("counts 100 code points, not 100 UTF-16 units: 100 emoji pass", async () => {
     expect((await answerOnce("🧿".repeat(100))).status).toBe(200);
   });
 
-  it("metin olmayan cevap 400 döner (recordAnswer'a sayı sızmaz)", async () => {
+  it("non-string answer returns 400 (numbers never reach recordAnswer)", async () => {
     expect((await answerOnce(7)).status).toBe(400);
   });
 });
 
-describe("tam 26 harfli oyun, tek dakika, yüksek hız", () => {
-  it("tek oturum: başlat, 26 harfi cevapla, bitir — hiçbir istek 429 almaz", async () => {
+describe("full 26-letter game, single minute, fast pace", () => {
+  it("single session: start, answer 26 letters, finish — no request gets 429", async () => {
     const userId = await createUser();
     asPlayer(userId);
 
     for (const letter of TURKISH_ALPHABET) await dealQuestion(letter);
     const ownIds = new Set(owned.questions.map((q) => q.id));
 
-    // 1) Başlatma.
+    // 1) Start.
     const startResponse = await startGame(requestWith("http://localhost/api/game", undefined));
     expect(startResponse.status).toBe(200);
     const started = await startResponse.json();
@@ -677,13 +677,13 @@ describe("tam 26 harfli oyun, tek dakika, yüksek hız", () => {
 
     const dealt = started.questions as { questionId: number; letter: string }[];
     expect(dealt).toHaveLength(26);
-    // Kurulan sorular testin kendi soruları — hepsi.
+    // All dealt questions are our own fixture rows.
     for (const question of dealt) {
-      expect(ownIds.has(question.questionId), `harf ${question.letter}`).toBe(true);
+      expect(ownIds.has(question.questionId), `letter ${question.letter}`).toBe(true);
     }
     expect(dealt.map((q) => q.letter).sort()).toEqual([...TURKISH_ALPHABET].sort());
 
-    // 2) AYNI oturuma 26 cevap.
+    // 2) Answer all 26 letters in the SAME session.
     for (const question of dealt) {
       const response = await answerRoute(
         requestWith(
@@ -695,11 +695,11 @@ describe("tam 26 harfli oyun, tek dakika, yüksek hız", () => {
           }),
         ),
       );
-      expect(response.status, `harf ${question.letter}`).toBe(200);
+      expect(response.status, `letter ${question.letter}`).toBe(200);
       expect(await response.json()).toEqual({ outcome: "correct" });
     }
 
-    // 3) AYNI oturumu bitir.
+    // 3) Finish the SAME session.
     const finishResponse = await finishRoute(
       requestWith(
         "http://localhost/api/game/finish",
@@ -714,8 +714,8 @@ describe("tam 26 harfli oyun, tek dakika, yüksek hız", () => {
   });
 });
 
-describe("kaplama", () => {
-  /** app/api altında route.ts'i olan her klasör; auth hariç. */
+describe("coverage", () => {
+  /** Every folder under app/api that contains a route.ts, excluding auth. */
   function routeFoldersUnder(root: string): string[] {
     const out: string[] = [];
     const walk = (dir: string, prefix: string) => {
@@ -732,7 +732,7 @@ describe("kaplama", () => {
     return out;
   }
 
-  it("auth dışındaki her route bu dosyanın matrisindedir", () => {
+  it("every non-auth route is in this file's matrix", () => {
     expect(routeFoldersUnder("app/api").sort()).toEqual(ENDPOINTS.map((e) => e.folder).sort());
   });
 });

@@ -56,7 +56,7 @@ beforeEach(async () => {
   mode.current = "open";
   fuse.blown = false;
   vi.mocked(tripFuse).mockClear();
-  owned.questions = [{ id: await createQuestion("z"), letter: "z", clue: "test ipucu" }];
+  owned.questions = [{ id: await createQuestion("z"), letter: "z", clue: "test clue" }];
 });
 afterEach(async () => {
   await cleanupFixtures();
@@ -199,7 +199,7 @@ describe("closed mode", () => {
     authMock.mockResolvedValue({ user: { id: await createUser() } });
     const { response, body } = await guestStarts();
     expect(response.status).toBe(503);
-    expect(body).toEqual({ error: "Site bakımda" });
+    expect(body).toEqual({ error: "Site under maintenance" });
   });
 
   it("lets an admin play", async () => {

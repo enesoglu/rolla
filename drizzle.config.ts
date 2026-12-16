@@ -2,15 +2,15 @@ import "dotenv/config";
 import { defineConfig } from "drizzle-kit";
 
 /**
- * drizzle-kit yapılandırması.
+ * drizzle-kit configuration.
  *
- * Proje KÖKÜNDEN çalıştırılır (db/ içinden değil):
- *   npx drizzle-kit generate   -> db/migrations/ altına SQL üretir (DB gerekmez)
- *   npx drizzle-kit migrate    -> migration'ları uygular (DB gerekir)
- *   npx drizzle-kit studio     -> tarayıcıda tablo gezgini
+ * Run from the project root (not inside db/):
+ *   npx drizzle-kit generate   -> generates SQL under db/migrations/ (no DB required)
+ *   npx drizzle-kit migrate    -> applies migrations (requires live DB)
+ *   npx drizzle-kit studio     -> browser table explorer
  *
- * generate için DATABASE_URL gerekmez; şemadan SQL üretir. Yalnızca
- * migrate/push/studio canlı bağlantı ister.
+ * `generate` does not need DATABASE_URL; it generates SQL from the schema.
+ * Only `migrate`, `push`, and `studio` require a live connection.
  */
 export default defineConfig({
   dialect: "postgresql",

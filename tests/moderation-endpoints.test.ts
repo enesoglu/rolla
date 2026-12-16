@@ -9,9 +9,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 vi.mock("../auth", () => ({ auth: vi.fn() }));
 
-import { POST as addAnswer } from "../app/api/moderasyon/reports/[id]/add-answer/route";
-import { POST as pull } from "../app/api/moderasyon/reports/[id]/pull/route";
-import { POST as reject } from "../app/api/moderasyon/reports/[id]/reject/route";
+import { POST as addAnswer } from "../app/api/moderation/reports/[id]/add-answer/route";
+import { POST as pull } from "../app/api/moderation/reports/[id]/pull/route";
+import { POST as reject } from "../app/api/moderation/reports/[id]/reject/route";
 import { auth } from "../auth";
 import { acceptedAnswers, questionReports, questionRevisions, questions, users } from "../db/schema";
 import { db } from "../lib/db";
@@ -98,7 +98,7 @@ async function createFixture(): Promise<Fixture> {
 }
 
 function call(endpoint: Endpoint, reportId: number | string, body: unknown) {
-  const request = new Request(`http://localhost/api/moderasyon/reports/${reportId}/${endpoint.name}`, {
+  const request = new Request(`http://localhost/api/moderation/reports/${reportId}/${endpoint.name}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -125,7 +125,7 @@ async function stateOf(fixture: Fixture) {
   return { report, question, reporter, revisionCount: revisions.length, answerCount: answers.length };
 }
 
-describe.each(ENDPOINTS)("POST /api/moderasyon/reports/[id]/$name", (endpoint) => {
+describe.each(ENDPOINTS)("POST /api/moderation/reports/[id]/$name", (endpoint) => {
   it.each([
     ["nobody is signed in", null, 401],
     ["the user role", { id: "someone", role: "user" }, 403],
@@ -179,7 +179,7 @@ describe.each(ENDPOINTS)("POST /api/moderasyon/reports/[id]/$name", (endpoint) =
   });
 });
 
-describe("POST /api/moderasyon/reports/[id]/pull — body", () => {
+describe("POST /api/moderation/reports/[id]/pull — body", () => {
   const pullEndpoint = ENDPOINTS.find((endpoint) => endpoint.name === "pull")!;
 
   it("answers 400 to a moderator whose body has no valid target status, and changes nothing", async () => {
@@ -197,7 +197,7 @@ describe("POST /api/moderasyon/reports/[id]/pull — body", () => {
   it("answers 400 to a body that is not JSON", async () => {
     const fixture = await createFixture();
     authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
-    const request = new Request("http://localhost/api/moderasyon/reports/1/pull", {
+    const request = new Request("http://localhost/api/moderation/reports/1/pull", {
       method: "POST",
       body: "not json",
     });
@@ -236,7 +236,7 @@ describe("POST /api/moderasyon/reports/[id]/pull — body", () => {
   });
 });
 
-describe("POST /api/moderasyon/reports/[id]/add-answer — source", () => {
+describe("POST /api/moderation/reports/[id]/add-answer — source", () => {
   const addEndpoint = ENDPOINTS.find((endpoint) => endpoint.name === "add-answer")!;
 
   it("answers 400 to a moderator whose body names no valid source, and changes nothing", async () => {
@@ -262,7 +262,7 @@ describe("POST /api/moderasyon/reports/[id]/add-answer — source", () => {
   it("answers 400 to a body that is not JSON", async () => {
     const fixture = await createFixture();
     authMock.mockResolvedValue({ user: { id: await createUser(), role: "moderator" } });
-    const request = new Request("http://localhost/api/moderasyon/reports/1/add-answer", {
+    const request = new Request("http://localhost/api/moderation/reports/1/add-answer", {
       method: "POST",
       body: "not json",
     });
@@ -326,9 +326,9 @@ describe("POST /api/moderasyon/reports/[id]/add-answer — source", () => {
 });
 
 describe("the matrix covers every endpoint that exists", () => {
-  it("has one entry for each route folder under app/api/moderasyon/reports/[id]", () => {
-    const folders = readdirSync("app/api/moderasyon/reports/[id]").filter((entry) =>
-      statSync(join("app/api/moderasyon/reports/[id]", entry)).isDirectory(),
+  it("has one entry for each route folder under app/api/moderation/reports/[id]", () => {
+    const folders = readdirSync("app/api/moderation/reports/[id]").filter((entry) =>
+      statSync(join("app/api/moderation/reports/[id]", entry)).isDirectory(),
     );
 
     expect(ENDPOINTS.map((endpoint) => endpoint.name).sort()).toEqual(folders.sort());
@@ -437,7 +437,7 @@ describe("rejecting through the endpoint", () => {
   });
 });
 
-describe("POST /api/moderasyon/reports/[id]/pull — the confirmed count", () => {
+describe("POST /api/moderation/reports/[id]/pull — the confirmed count", () => {
   const pullEndpoint = ENDPOINTS.find((endpoint) => endpoint.name === "pull")!;
 
   it("answers 400 to an expectedCloseCount that is not a positive integer, and changes nothing", async () => {

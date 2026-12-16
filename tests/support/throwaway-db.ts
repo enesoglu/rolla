@@ -1,19 +1,17 @@
 /**
- * Pilot sıfırlama testlerinin tek kullanımlık veritabanı.
+ * Throwaway databases for pilot-reset tests.
  *
- * Testler artık paylaşılan rolla_test'i KİLİTLEMİYOR: o veritabanında başka
- * test dosyaları yazıyor ve geniş silmelerin/dışı kilitlerin orada yarış
- * doğurduğu görüldü. Bunun yerine her test dosyası kendi veritabanını açar
- * (adı rastgele: yalnız KENDİ yarattığını düşürür), drizzle-kit'in db/migrations altındaki
- * migration'larını orada uygular, işini yapar ve sonunda — hata alsa bile —
- * veritabanını düşürür. Böylece sayılar "en az" değil KESİN olur ve gerçek
- * `--apply --confirm <ad>` koşusu denenebilir: silinen satırlar başka
- * dosyanın satırı değildir.
+ * Tests no longer LOCK the shared database: other test files write there,
+ * and broad deletes or external locks caused contention. Instead, each test
+ * file creates its own database (randomly named: it only drops what IT
+ * created), applies drizzle-kit's migrations from db/migrations, runs its
+ * checks, and drops the database at the end — even on failure. Counts become
+ * exact rather than "at least", and a real `--apply --confirm <name>` run
+ * can be exercised safely without touching another file's rows.
  *
- * Bağlantı dizisi ASLA basılmaz: içinde kimlik bilgisi vardır. Yardımcı da
- * hiçbir şey basmaz; yalnız veritabanının ADI ve pg'nin gerçekten
- * bağlandığı host:port etiketi döner — ikisi de komutun çıktısında
- * görünmesi gereken şeylerdir.
+ * Connection strings are NEVER printed: they contain credentials. This helper
+ * prints nothing; it returns only the database NAME and the host:port label
+ * pg actually connected to — both expected in command output.
  */
 import "dotenv/config";
 import { randomBytes } from "node:crypto";
@@ -25,39 +23,38 @@ import { Client } from "pg";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 
-/** drizzle-kit'in migration SQL'leri (drizzle.config.ts'in out dizini). */
+/** drizzle-kit migration SQL files (the `out` directory in drizzle.config.ts). */
 const MIGRATIONS_DIR = "db/migrations";
 
 export type ThrowawayDb = {
-  /** Veritabanının adı: --confirm bunu ister, çıktıda da görünür. */
+  /** Database name: `--confirm` expects this, and it appears in output. */
   name: string;
-  /** Bu veritabanına bağlı drizzle örneği. */
+  /** Drizzle instance connected to this database. */
   db: NodePgDatabase;
-  /** pg'nin gerçekten bağlandığı host(:port) — çıktı denetimi için. */
+  /** Actual host(:port) pg connected to — for output verification. */
   hostLabel: string;
-  /** Bağlantı dizisi — ASLA basılmaz, yalnız alt sürecin DATABASE_URL'i olur. */
+  /** Connection string — NEVER printed, only passed as subprocess DATABASE_URL. */
   url: string;
-  /** Veritabanını düşürür; kendi bağlantısını da kapatır. */
+  /** Drops the database and closes its own connection. */
   drop: () => Promise<void>;
 };
 
-/** Yeni veritabanının adı: yalnızca küçük harf, rakam, alt çizgi. */
+/** New database name: lowercase letters, digits, underscores only. */
 function databaseName(label: string): string {
   const name = `rolla_pilot_${label}_${process.pid}_${randomBytes(4).toString("hex")}`.toLowerCase();
   if (!/^[a-z0-9_]+$/.test(name)) {
-    throw new Error(`Geçersiz tek kullanımlık veritabanı adı etiketi: ${label}`);
+    throw new Error(`Invalid throwaway database label: ${label}`);
   }
   return name;
 }
 
 /**
- * Tek kullanımlık veritabanı yaratır. Yaratma başarısız olursa (test
- * kullanıcısının izni yoksa) hata fırlar; adım yarısında kalınmışsa
- * yarattığını düşürmeyi dener, iz bırakmaz.
+ * Creates a throwaway database. Throws if creation fails (e.g. missing test
+ * user privileges); attempts to drop partially created databases on failure.
  */
 export async function createThrowawayDatabase(label: string): Promise<ThrowawayDb> {
   const base = process.env.DATABASE_URL;
-  if (!base) throw new Error("DATABASE_URL tanımlı değil — .env dosyasını kontrol edin.");
+  if (!base) throw new Error("DATABASE_URL is not set — check your .env file.");
 
   const name = databaseName(label);
   const url = new URL(base);
@@ -66,10 +63,10 @@ export async function createThrowawayDatabase(label: string): Promise<ThrowawayD
   const admin = new Client({ connectionString: base });
   await admin.connect();
   try {
-    // URL'i değil pg'nin gerçekten bağlandığı yeri denetle: PGHOST gibi
-    // ayarlar URL'in söylediğinden başka bir sunucuya götürebilir.
+    // Check where pg actually connected, not the URL: PGHOST etc. can route
+    // to a different host than the URL says.
     if (!LOCAL_HOSTS.has(admin.host) && !admin.host.startsWith("/")) {
-      throw new Error("Tek kullanımlık veritabanı yalnız yerel sunucuda yaratılır.");
+      throw new Error("Throwaway databases may only be created on a local server.");
     }
     await admin.query(`create database ${name}`);
   } finally {
@@ -80,14 +77,14 @@ export async function createThrowawayDatabase(label: string): Promise<ThrowawayD
   try {
     await client.connect();
     const { rows } = await client.query("select current_database() as database");
-    if (rows[0].database !== name) throw new Error("Beklenen veritabanına bağlanılmadı.");
-    // Migration'lar dosya adı sırasıyla (drizzle-kit sıralı üretir).
-    // pg çok deyimli metni tek sorguda çalıştırır; --> statement-breakpoint
-    // satırları SQL yorumudur, engel değildir.
+    if (rows[0].database !== name) throw new Error("Did not connect to the expected database.");
+    // Migrations run in filename order (drizzle-kit generates them sequentially).
+    // pg runs multi-statement strings in one query; `--> statement-breakpoint`
+    // lines are SQL comments and do not interfere.
     const migrations = readdirSync(MIGRATIONS_DIR)
       .filter((file) => file.endsWith(".sql"))
       .sort();
-    if (!migrations.length) throw new Error(`${MIGRATIONS_DIR} içinde migration yok.`);
+    if (!migrations.length) throw new Error(`No migrations found in ${MIGRATIONS_DIR}.`);
     for (const file of migrations) {
       await client.query(readFileSync(join(MIGRATIONS_DIR, file), "utf-8"));
     }

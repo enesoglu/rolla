@@ -1,12 +1,11 @@
 /**
- * Tailwind v4'te w-/h-/max-w-/min-w-/size- utility'leri --spacing-* skalasını
- * da kullanır. globals.css'te --spacing-xs/sm/md/lg/xl tanımlı olduğu için
- * "max-w-md" gibi bir sınıf görünüşte geçerli ama gerçekte --spacing-md'ye
- * (1rem) çöker — beklenen container/boyut değerine değil. Bu tarayıcıda
- * ölçülüp doğrulandı (bkz. app/globals.css --container-field/--container-text
- * ve bu token'ları kullanan commit'ler). Bu test aynı hatanın koda geri
- * sızmasını yakalar; birim testler bunu göremez çünkü className string'i
- * derleme zamanında hatasız, sadece Tailwind'in ürettiği CSS yanlış.
+ * In Tailwind v4, w-/h-/max-w-/min-w-/size- utilities also read from the
+ * --spacing-* scale. Because globals.css defines --spacing-xs/sm/md/lg/xl,
+ * a class like "max-w-md" looks valid but collapses to --spacing-md (1rem)
+ * instead of the expected container/size value. Measured and verified in the
+ * browser (see app/globals.css --container-field/--container-text). This test
+ * prevents that bug from sneaking back in; unit tests cannot see it because
+ * className strings compile cleanly while Tailwind generates the wrong CSS.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -38,13 +37,13 @@ function collectSourceFiles(dir: string): string[] {
 }
 
 describe("FORBIDDEN_PATTERN", () => {
-  it("bilinen çakışan sınıfları yakalar", () => {
+  it("catches known colliding classes", () => {
     for (const bad of ["max-w-md", "min-w-sm", "w-lg", "h-xs", "size-xl"]) {
       expect(FORBIDDEN_PATTERN.test(bad)).toBe(true);
     }
   });
 
-  it("çakışmayan token'ları ve alakasız sınıfları yakalamaz", () => {
+  it("ignores non-colliding tokens and unrelated classes", () => {
     for (const ok of [
       "max-w-field",
       "max-w-text",
@@ -60,8 +59,8 @@ describe("FORBIDDEN_PATTERN", () => {
   });
 });
 
-describe("Tailwind boyut/spacing token çakışması", () => {
-  it("app/ ve components/ altında w-/h-/max-w-/min-w-/size- ile xs/sm/md/lg/xl birlikte kullanılmaz", () => {
+describe("Tailwind size/spacing token collision", () => {
+  it("app/ and components/ do not combine w-/h-/max-w-/min-w-/size- with xs/sm/md/lg/xl", () => {
     const offenders: string[] = [];
 
     for (const dir of SCAN_DIRS) {
@@ -73,9 +72,9 @@ describe("Tailwind boyut/spacing token çakışması", () => {
 
     expect(
       offenders,
-      "Bu sınıflar --spacing-* ölçeğine çöker (ör. max-w-md -> --spacing-md -> 1rem), " +
-        "beklenen container/boyut değerine değil. globals.css'teki çakışmayan " +
-        `--container-* token'larını (max-w-field, max-w-text) kullan.\n${offenders.join("\n")}`,
+      "These classes collapse to the --spacing-* scale (e.g. max-w-md -> --spacing-md -> 1rem), " +
+        "not the expected container/size width. Use the non-colliding --container-* tokens " +
+        `from globals.css (max-w-field, max-w-text).\n${offenders.join("\n")}`,
     ).toEqual([]);
   });
 });

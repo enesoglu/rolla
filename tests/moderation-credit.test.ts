@@ -6,9 +6,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 vi.mock("../auth", () => ({ auth: vi.fn() }));
 
-import { POST as addAnswerRoute } from "../app/api/moderasyon/reports/[id]/add-answer/route";
-import { POST as pullRoute } from "../app/api/moderasyon/reports/[id]/pull/route";
-import { POST as rejectRoute } from "../app/api/moderasyon/reports/[id]/reject/route";
+import { POST as addAnswerRoute } from "../app/api/moderation/reports/[id]/add-answer/route";
+import { POST as pullRoute } from "../app/api/moderation/reports/[id]/pull/route";
+import { POST as rejectRoute } from "../app/api/moderation/reports/[id]/reject/route";
 import { auth } from "../auth";
 import { questionReports, users } from "../db/schema";
 import { db } from "../lib/db";
@@ -50,7 +50,7 @@ async function counters(userId: string) {
 }
 
 async function pullVia(reportId: number, status: "quarantined" | "retired" = "quarantined") {
-  const request = new Request(`http://localhost/api/moderasyon/reports/${reportId}/pull`, {
+  const request = new Request(`http://localhost/api/moderation/reports/${reportId}/pull`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ status }),
@@ -188,7 +188,7 @@ describe("the other actions are credited as they were", () => {
   it("Reject: resolved, never accurate", async () => {
     const q = await createQuestion("z");
     const r = await createReport({ questionId: q, type: "bad_clue" });
-    const request = new Request(`http://localhost/api/moderasyon/reports/${r.reportId}/reject`, {
+    const request = new Request(`http://localhost/api/moderation/reports/${r.reportId}/reject`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{}",
@@ -202,7 +202,7 @@ describe("the other actions are credited as they were", () => {
   it("Add answer: resolved and accurate, as before", async () => {
     const q = await createQuestion("z");
     const r = await createReport({ questionId: q, type: "alt_answer_valid", userTypedAnswer: "bahar" });
-    const request = new Request(`http://localhost/api/moderasyon/reports/${r.reportId}/add-answer`, {
+    const request = new Request(`http://localhost/api/moderation/reports/${r.reportId}/add-answer`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ source: "typed" }),

@@ -1,82 +1,102 @@
 # rolla
 
-rolla is a 26-letter word game in the style of the classic Turkish quiz "Pasaparola". Each letter of the alphabet has one clue. A round lasts five minutes. For each letter the player types the answer or passes, and passed letters come around again until the time runs out or every letter is resolved.
+[English](README.en.md)
 
-## Features
+**rolla**, klasik *Pasaparola* formatından esinlenen çok dilli bir kelime oyunudur. Her tur beş dakika sürer; oyuncu alfabedeki her harf için bir ipucu görür, cevabı yazar ya da pas geçer. Pas geçilen harfler süre dolana veya tüm harfler yanıtlanana kadar yeniden sıraya gelir.
 
-- Game with a Turkish pool (26 letters) and an English pool (25 letters, no X).
-- Players can report a clue they think is wrong, with an optional note.
-- Moderation panel: a triage list of suspicious clues (built from reports, rejected-answer telemetry and member verdicts), a report queue, and a clue editor with a revision history.
-- Clue review ("Sözlük kontrolü", at `/kontrol`, moderators and admins only): reviewers judge clues from games they finished as sound or broken. Enough broken verdicts quarantine a clue.
-- Admin members panel: member list with report accuracy, a preview of one member's contributions, and revocation of all of them in a single transaction. Revoked members can no longer report or review.
-- Per-user, per-action rate limits on every API endpoint; guests are limited per IP.
-- Three site modes, switched by an admin at `/moderasyon/site`: `open` (guests play without signing in), `login` (Google sign-in required) and `closed` (maintenance screen; moderators and admins still get in). A fuse flips `open` to `login` when more than 60 guest games start in one minute. `ROLLA_SITE_MODE` overrides the stored mode. A fresh database starts in `login`.
-- Sound effects generated with the Web Audio API; no audio files.
+## Özellikler
 
-## How answers are matched
+- **İki dil havuzu**: 26 harfli Türkçe ve 25 harfli İngilizce (`X` hariç) soru havuzları ve ayrı oturumlar.
+- **Misafir oyunu ve Google ile giriş**: `open` modunda misafirler giriş yapmadan oynayabilir; Auth.js v5 üzerinden Google hesabıyla giriş desteklenir.
+- **Üç site modu (`/moderation/site`)**: Yönetici tarafından `open` (misafirler oynar), `login` (giriş zorunlu) ve `closed` (bakım ekranı; moderatör ve yöneticiler erişebilir) arasında değiştirilir. Yeni bir veritabanı `login` modunda başlar. Dakikada 60'tan fazla misafir oyunu başladığında sigorta (`guest fuse`) siteyi otomatik olarak `login` moduna geçirir. `ROLLA_SITE_MODE` ortam değişkeni panel seçimini geçersiz kılar.
+- **Oyuncu bildirimleri**: Giriş yapmış oyuncular hatalı veya eksik gördükleri soruları isteğe bağlı bir notla bildirebilir.
+- **Moderasyon paneli (`/moderation`, `/moderation/members`)**: Bildirimlerden, sık reddedilen cevap telemetrisinden ve inceleme hükümlerinden oluşan şüpheli soru listesi, bildirim kuyruğu, revizyon geçmişli soru düzenleyici ve katkı doğruluğu / tek işlemde geri alma destekli yönetici üye paneli.
+- **İpucu inceleme (`/review`)**: Yalnızca moderatör ve yöneticilere açık inceleme kuyruğu. İnceleyiciler bitirdikleri oyunlardaki soruları sağlam veya hatalı olarak değerlendirir; yeterli sayıda hatalı oyu soruyu karantinaya alır.
+- **Erken bitirme komutları**: Oyun sırasında Türkçe turlarda `bitir`, İngilizce turlarda `finish` yazarak turu erken sonlandırma desteği.
+- **Web Audio ses efektleri**: Harici ses dosyası olmadan Web Audio API ile üretilen geri bildirim sesleri.
+- **Hız limitleri ve güvenlik**: Her API uç noktasında kullanıcı ve eylem bazlı (misafirlerde IP bazlı) hız limitleri, gövde boyutu sınırları ve HTTP güvenlik başlıkları.
 
-Both the stored answers and the player's input go through one function, `normalizeAnswer` in `db/normalize.ts`:
+## Cevap eşleştirme
 
-- Turkish dotted and dotless i are folded to `i`, then the text is lower-cased with the `tr-TR` locale.
-- Diacritics are removed (`ç ğ ö ş ü â î û` become `c g o s u a i u`).
-- Everything that is not `a-z` or `0-9` is dropped, so spaces, hyphens and apostrophes do not matter: "baş üstüne" and "BASUSTUNE" are the same answer.
+Hem kayıtlı cevaplar hem de oyuncunun girdisi `db/normalize.ts` içindeki `normalizeAnswer` fonksiyonundan geçer:
 
-Each question has one canonical answer plus a list of accepted answers (table `accepted_answers`). The server compares the normalised input with the normalised set. Typing `bitir` ends the game early.
+- Türkçe noktalı ve noktasız `i/İ/ı/I` harfleri normalize edilip `tr-TR` yereliyle küçük harfe çevrilir.
+- Aksan ve işaretler sadeleştirilir (`ç ğ ö ş ü â î û` → `c g o s u a i u`).
+- `a-z` ve `0-9` dışındaki tüm karakterler atılır; boşluk, tire ve kesme işaretleri sonucu etkilemez (`"baş üstüne"` ve `"BASUSTUNE"` aynı kabul edilir).
 
-## Tech stack
+Her sorunun bir kanonik cevabı ve `accepted_answers` tablosunda ek kabul edilen cevapları bulunur. Sunucu, normalize edilmiş girdiyi bu kümeyle karşılaştırır.
+
+## Teknoloji yığını
 
 - Next.js 16 (App Router), React 19, TypeScript
-- PostgreSQL 16 with Drizzle ORM and drizzle-kit migrations
-- Auth.js v5 (next-auth) with database sessions and Google sign-in (any Google account)
+- PostgreSQL 16, Drizzle ORM ve `drizzle-kit` migration'ları
+- Auth.js v5 (`next-auth`) — veritabanı oturumları ve Google OAuth girişi
 - Tailwind CSS v4
 - Vitest
-- Web Audio for sounds
+- Web Audio API
 
-## Project structure
+## Proje yapısı
 
-- `app/` - pages and API routes (game in `play/`, sign-in in `giris/`, member review in `kontrol/`, moderation and admin panels in `moderasyon/`, route handlers in `api/`)
-- `lib/` - game logic, answer matching, rate limiting, moderation rules, session and auth helpers
-- `db/` - Drizzle schema, migrations, answer normalisation, seeding and clue-sync commands
-- `tests/` - cross-cutting tests and test support (the database guard); unit tests sit next to their code
-- `tools/` - Python scripts that build the clue pool from dictionary sources
-- `data/` - a small sample clue file
-- `types/` - type augmentations for Auth.js
-- `auth.ts` - Auth.js configuration
-- `Dockerfile`, `docker-compose.yml`, `compose.production.yml` - local database and production image/stack
+- `app/` — sayfalar ve API rotaları (`play/`, giriş sayfası `login/`, üye incelemesi `review/`, moderasyon ve yönetici panelleri `moderation/`, API uç noktaları `api/`)
+- `lib/` — oyun akışı, cevap eşleştirme, hız limitleri, moderasyon kuralları, oturum ve yetki yardımcıları
+- `db/` — Drizzle şeması, migration'lar, cevap normalizasyonu, seed ve ipucu eşitleme komutları
+- `tests/` — uçtan uca/entegrasyon testleri ve test destek yardımcıları (veritabanı koruması dahil); birim testler ilgili modüllerin yanındadır
+- `tools/` — sözlük kaynaklarından ipucu havuzu üreten Python betikleri
+- `data/` — minimal örnek ipucu dosyası (`data/sample_clues.jsonl`)
+- `types/` — Auth.js tip genişletmeleri
+- `auth.ts` — Auth.js yapılandırması
+- `Dockerfile`, `docker-compose.yml`, `compose.production.yml` — yerel veritabanı ve üretim yığını
 
-## Running locally
+## Yerel kurulum
 
-Requirements: Node.js 24, Docker.
+Gereksinimler: Node.js 24, Docker.
 
-1. Copy `.env.example` to `.env` and fill it in. `DATABASE_URL` must match the `POSTGRES_*` values and `POSTGRES_HOST_PORT` (default 55432). Generate `AUTH_SECRET` with `npx auth secret`.
-2. Start PostgreSQL: `docker compose up -d`
-3. Install dependencies: `npm ci`
-4. Create the tables: `npm run db:migrate`
-5. Load the sample clues: `npm run db:seed` (reads `data/c_pilot_clues.jsonl`; see the header of `db/seed.ts` for other files, `draft` status and `--locale en`)
-6. Start the app: `npm run dev` and open http://localhost:3000
+1. `.env.example` dosyasını `.env` olarak kopyalayıp doldurun (`cp .env.example .env`). `DATABASE_URL` içindeki kullanıcı, parola, veritabanı adı ve `POSTGRES_HOST_PORT` (varsayılan `55432`) değerleri `POSTGRES_*` değişkenleriyle aynı olmalıdır. `AUTH_SECRET` için `npx auth secret` çalıştırabilirsiniz.
+2. PostgreSQL'i başlatın:
+   ```bash
+   docker compose up -d
+   ```
+3. Bağımlılıkları yükleyin:
+   ```bash
+   npm ci
+   ```
+4. Tabloları oluşturun:
+   ```bash
+   npm run db:migrate
+   ```
+5. Örnek ipuçlarını yükleyin (`data/sample_clues.jsonl` dosyasını okur):
+   ```bash
+   npm run db:seed
+   ```
+6. Geliştirme sunucusunu başlatın ve http://localhost:3000 adresini açın:
+   ```bash
+   npm run dev
+   ```
 
-Sign-in uses Google and admits any Google account. Who may play is the site mode (see below). To skip Google locally, set `ALLOW_DEV_LOGIN=1` in `.env`. The sign-in page then offers a passwordless developer login. It is disabled when `NODE_ENV=production`. Moderator and admin rights are the `role` column of the `users` table (`user`, `moderator`, `admin`); set it with SQL.
+Giriş için Google OAuth kullanılır. Yerelde Google yapılandırması olmadan giriş yapmak için `.env` dosyasına `ALLOW_DEV_LOGIN=1` ekleyebilirsiniz; `/login` sayfasında parolasız geliştirici girişi görünür (`NODE_ENV=production` ortamında kapalıdır). Moderatör ve yönetici yetkileri `users.role` sütunundan (`user`, `moderator`, `admin`) SQL ile atanır.
 
-Other scripts: `npm run build`, `npm start`, `npm run db:generate` (new migration from the schema), `npm run db:studio`, `npm run db:sync-clues` (dry run by default) and `npm run db:reset-pilot` (dry run by default). On PowerShell, pass options after `--` as `npm run db:seed '--' file.jsonl`.
+Diğer komutlar: `npm run build`, `npm start`, `npm run db:generate`, `npm run db:studio`, `npm run db:sync-clues` (varsayılan olarak dry-run) ve `npm run db:reset-pilot` (varsayılan olarak dry-run). PowerShell'de `--` sonrası bayrakları `npm run db:seed '--' dosya.jsonl` şeklinde tırnak içine alın.
 
-## Tests
+## Testler
 
-`npm test` runs Vitest. Many tests write to the database, so they need the local PostgreSQL from step 2 and the migrations applied. A guard (`tests/support/database-guard.ts`) refuses to run when `NODE_ENV=production` or when `DATABASE_URL` points anywhere other than localhost, a loopback address or a Unix socket.
+```bash
+npm test
+```
 
-## Data tools
+Vitest test paketini çalıştırır. Veritabanı testleri yerel PostgreSQL örneğine ve uygulanmış migration'lara ihtiyaç duyar. `tests/support/database-guard.ts` koruması, `NODE_ENV=production` ise veya `DATABASE_URL` `localhost`/loopback/Unix soketi dışında bir hedefi gösteriyorsa testlerin çalışmasını reddeder.
 
-The Python scripts in `tools/` prepare the clue pool; they are not needed to run the game.
+## Veri araçları (`tools/`)
 
-- `tdk_extractor.py` - dumps the TDK Turkish dictionary (live API or offline database) into per-letter JSONL.
-- `tdk_refine.py` - filters that dump into a playable candidate pool: drops circular or derived entries and flags answer leaks.
-- `wn_extractor.py` - dumps Open English WordNet into per-letter JSONL with frequency data.
-- `wn_refine.py` - filters the WordNet dump into playable English candidates and assigns difficulty.
-- `validate_clues.py` - checks generated clue files against the source dictionary before they are imported.
+`tools/` altındaki Python betikleri sözlük kaynaklarından ipucu havuzu hazırlamak içindir; oyunu çalıştırmak için gerekli değildir. Çalışma zamanında ipuçları PostgreSQL veritabanında tutulur.
 
-The full clue pool is not part of this repository. `data/` contains only a small sample, so a fresh install has a few playable questions, not a complete game.
+- `tdk_extractor.py` — TDK Türkçe sözlük verisini harf bazlı JSONL dosyalarına aktarır.
+- `tdk_refine.py` — Çıktıyı oynanabilir aday havuzuna süzer; döngüsel/türemiş tanımları eler ve cevap sızıntılarını işaretler.
+- `wn_extractor.py` — Open English WordNet verisini sıklık bilgisiyle JSONL olarak çıkarır.
+- `wn_refine.py` — WordNet çıktısını oynanabilir İngilizce adaylara süzer ve zorluk atar.
+- `validate_clues.py` — Üretilen ipucu dosyalarını içe aktarmadan önce kaynak sözlüğe karşı doğrular.
 
-## Türkçe özet
+Tam ipucu havuzu bu depoya dahil değildir; `data/sample_clues.jsonl` yalnızca minimal bir örnek içerir.
 
-rolla, klasik Pasaparola tarzında bir kelime oyunudur: her harf için bir ipucu vardır, oyun beş dakika sürer, oyuncu cevabı yazar ya da pas geçer. Türkçe (26 harf) ve İngilizce (25 harf) havuz, hatalı ipucu bildirme, şüpheli soruları listeleyen bir moderasyon paneli, moderatörlere özel "Sözlük kontrolü" modu, giriş yapmadan misafir oyunu ve yöneticinin açık/girişli/kapalı arasında değiştirdiği site modu, katkıları geri alabilen yönetici üye paneli ve hız limitleri vardır. Cevaplar Türkçe harfler, büyük/küçük harf, boşluk ve noktalama yok sayılarak eşleştirilir. Yığın: Next.js 16, React 19, TypeScript, PostgreSQL 16 + Drizzle, Auth.js v5 (herkese açık Google girişi), Tailwind CSS v4, Vitest.
+## Lisans
 
-Yerelde çalıştırmak için `.env.example` dosyasını `.env` olarak kopyalayın, `docker compose up -d`, `npm ci`, `npm run db:migrate`, `npm run db:seed` ve `npm run dev` komutlarını çalıştırın. Google'sız giriş için `.env` içine `ALLOW_DEV_LOGIN=1` ekleyin. Testler (`npm test`) yerel veritabanı ister ve yerel olmayan bir veritabanına karşı çalışmayı reddeder. Tam ipucu havuzu bu depoda yoktur; `data/` yalnızca küçük bir örnek içerir.
+[MIT](LICENSE)

@@ -1,16 +1,16 @@
 /**
- * DB testleri için tek kullanımlık fikstürler. Testler GERÇEK geliştirme
- * veritabanına yazar ve o veritabanı gerçek oynanış telemetrisi taşıyor — bu
- * yüzden her test kendi kullanıcı/soru/oturumunu üretir ve SADECE onları siler.
+ * Disposable fixtures for DB tests. Tests write to the REAL development
+ * database, which may also hold real play telemetry — so each test creates its
+ * own user/question/session and deletes ONLY those rows.
  *
- * Sorular `draft`: oyun yalnızca `active` soruları seçtiği için gerçek bir oyun
- * bunları asla çekemez. question_stats / rejected_answers / accepted_answers
- * satırları soruya cascade bağlı; soru silinince onlar da gider.
+ * Questions are `draft`: games only pick `active` questions, so a real game
+ * can never draw them. `question_stats` / `rejected_answers` / `accepted_answers`
+ * cascade when the question is deleted.
  *
- * Kayıt defteri (`created`) modül seviyesinde: vitest her test dosyasını kendi
- * modül bağlamında çalıştırır, dosyalar birbirinin fikstürünü silemez.
- * Kullanan test dosyası `require-local-database`i KENDİ İLK import'u olarak
- * eklemek zorunda (tests/db-test-guard.test.ts denetler).
+ * The registry (`created`) is module-scoped: Vitest runs each test file in its
+ * own module context, so files cannot delete each other's fixtures.
+ * Any test file using this must import `require-local-database` as its FIRST
+ * import (enforced by tests/db-test-guard.test.ts).
  */
 import "./require-local-database";
 
@@ -44,17 +44,17 @@ const created = {
 };
 
 /**
- * Bağlantı havuzunu ısıt. Soğuk havuzda bağlantılar tek tek açılır ve "aynı
- * anda" gönderilen istekler fiilen sıraya girer — yarış testleri eski kodda
- * bile sahte yeşil verir. Isınmış havuzda gerçekten eşzamanlılar.
+ * Warm the connection pool. On a cold pool, connections open one by one and
+ * "concurrent" requests serialize — race tests can pass falsely even on broken
+ * code. On a warm pool, they run truly concurrently.
  */
 export async function warmPool(): Promise<void> {
   await Promise.all(Array.from({ length: 10 }, () => db.execute(sql`select 1`)));
 }
 
 /**
- * afterEach'te çağrılır. Sıra önemli: game_answers.question_id cascade değil,
- * önce oturum (ve cascade ile cevap satırları) gitmeli.
+ * Called in afterEach. Order matters: `game_answers.question_id` does not
+ * cascade, so sessions (and their cascaded answer rows) must go first.
  */
 export async function cleanupFixtures(): Promise<void> {
   // Reports point at both the session and the question, and the session link
@@ -83,14 +83,14 @@ export async function createUser(): Promise<string> {
   return id;
 }
 
-/** `letter` aynı oturumda tekrar edemez (game_answers (session, letter) unique). */
+/** `letter` cannot repeat in the same session (`game_answers` (session, letter) unique). */
 export type QuestionOverrides = {
-  /** Soru havuzunun dili; verilmezse DB varsayılanı ('tr') geçerli olur. */
+  /** Pool language; defaults to the DB default ('tr') when omitted. */
   locale?: (typeof localeEnum.enumValues)[number];
   /**
-   * Varsayılan draft: gerçek oyun bunları asla çekemez. Oyun kurulumunu
-   * gerçek route üzerinden deneyen test active vermek zorunda — o an
-   * açılmış gerçek bir oyun bu satırları görebilir, o yüzden ölçülü kullan.
+   * Defaults to `draft`: real games never draw these. Tests that exercise
+   * game setup through the real route must pass `active` — an active real game
+   * started at the same moment could see those rows, so use sparingly.
    */
   status?: QuestionStatus;
 };
@@ -206,7 +206,7 @@ export async function createWrongAnswer(
     .where(eq(gameAnswers.sessionId, sessionId));
 }
 
-/** Oyun başında olduğu gibi: her soru için önceden yazılmış `unanswered` satırı. */
+/** Same as game start: pre-populated `unanswered` row for each question. */
 export async function createSession(userId: string, entries: SessionEntry[]): Promise<number> {
   const [s] = await db.insert(gameSessions).values({ userId }).returning({ id: gameSessions.id });
   created.sessionIds.push(s.id);
@@ -216,7 +216,7 @@ export async function createSession(userId: string, entries: SessionEntry[]): Pr
   return s.id;
 }
 
-/** Bir oturum dışarıdan (ör. createGameSession ile) oluşturulduysa temizlik listesine ekler. */
+/** Adds an externally created session (e.g. via createGameSession) to the cleanup list. */
 export function trackSession(sessionId: number): void {
   created.sessionIds.push(sessionId);
 }
@@ -237,7 +237,7 @@ export async function statsFor(questionId: number) {
     wrong: stats?.wrong ?? 0,
     passed: stats?.passed ?? 0,
     rejectedTotal: rejected.reduce((sum, r) => sum + r.count, 0),
-    /** Satır hiç oluşmadıysa false: "sayaç 0" ile "hiç dokunulmadı" ayrımı. */
+    /** False if no row was ever created: distinguishes "count 0" from "never touched". */
     hasRow: stats !== undefined,
   };
 }
@@ -245,10 +245,10 @@ export async function statsFor(questionId: number) {
 export const HOUR_MS = 3_600_000;
 
 /**
- * Uygulamanın `Date`ini kaydırır: uygulama ile veritabanı saati arasındaki
- * sapmayı taklit eder. Yalnızca Date sahte (zamanlayıcılar gerçek kalır), yani
- * DB sürücüsü etkilenmez. Testin sonunda `vi.useRealTimers()` çağrılmalı.
- * Süre tek saatten (veritabanı) hesaplanıyorsa sonuç bundan HİÇ etkilenmez.
+ * Shifts the app's `Date`: simulates clock skew between app and database.
+ * Only `Date` is faked (timers stay real), so the DB driver is unaffected.
+ * Call `vi.useRealTimers()` at the end of the test.
+ * Elapsed time computed solely from the DB clock is unaffected by this.
  */
 export function skewAppClock(offsetMs: number): void {
   const realNow = Date.now();
@@ -256,7 +256,7 @@ export function skewAppClock(offsetMs: number): void {
   vi.setSystemTime(realNow + offsetMs);
 }
 
-/** Veritabanının şu anki saati (uygulama saatinden bağımsız referans). */
+/** Current database clock (independent reference from the app clock). */
 export async function dbNow(): Promise<Date> {
   const result = await db.execute(sql`select now() as now`);
   return new Date((result.rows[0] as { now: string | Date }).now);

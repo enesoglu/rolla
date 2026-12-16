@@ -1,16 +1,15 @@
 /**
- * "DB'ye yazan her test dosyası koruma yardımcısını kullansın" kuralının
- * bekçisi. Kural insan disiplinine bırakılırsa bir sonraki DB testi onu
- * unutur ve tam da korumanın gerekli olduğu yerde (sunucuda `npm run test`)
- * canlı veritabanına yazar. tailwind-size-collision.test.ts ile aynı desen:
- * kaynak koddan tarar, birim testler bunu göremez.
+ * Watchdog for the rule "every test file that touches the DB imports the
+ * local-DB guard first." Leaving this to human discipline means the next DB
+ * test will forget it and write to the live database when `npm test` runs on
+ * a server. Same pattern as tailwind-size-collision.test.ts: scans source code.
  *
- * Bir test dosyası DB'ye dokunur sayılır eğer, doğrudan ya da GEÇİŞLİ olarak,
- * bir DB istemci paketini (`pg`, `drizzle-orm/node-postgres`) içe aktaran bir
- * modülü içe aktarıyorsa — yalnızca `lib/db`i doğrudan import etmek değil,
- * `lib/record-answer` gibi onu kullanan bir modülü çağırmak da yazma demektir.
- * Koruma import'u, DB'ye dokunan İLK import'tan önce gelmeli: ES modülleri
- * import sırasıyla değerlendirilir.
+ * A test file counts as touching the DB if it imports, directly or
+ * TRANSITIVELY, a module that imports a DB client package (`pg`,
+ * `drizzle-orm/node-postgres`) — not only importing `lib/db` directly, but
+ * also calling something like `lib/record-answer`.
+ * The guard import must appear BEFORE the first DB-touching import because
+ * ES modules evaluate in import order.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -19,14 +18,14 @@ import { describe, expect, it } from "vitest";
 const GUARD = "tests/support/require-local-database.ts";
 const DB_PACKAGES = new Set(["pg", "drizzle-orm/node-postgres"]);
 
-/** repo köküne göre posix yol → kaynak metin */
+/** Repo-root relative posix path -> source text */
 type Sources = Record<string, string>;
 
 const isTestFile = (path: string) => /\.test\.tsx?$/.test(path);
 
 type ImportRef = { specifier: string; index: number };
 
-/** Çalışma zamanında modül yükleyen import'lar; `import type` yüklemez, sayılmaz. */
+/** Runtime module imports; `import type` does not load at runtime and is ignored. */
 function importRefs(source: string): ImportRef[] {
   const patterns = [
     /^[ \t]*import\s+(?!type\b)(?:[^'"]*?\s+from\s+)?["']([^"']+)["']/gm,
@@ -46,7 +45,7 @@ function resolveRelative(from: string, specifier: string, sources: Sources): str
   return candidates.find((candidate) => candidate in sources) ?? null;
 }
 
-/** Test olmayan kaynaklardan, DB'ye (geçişli olarak) dokunanlar. */
+/** Non-test source modules that touch the DB (directly or transitively). */
 function dbTouchingModules(sources: Sources): Set<string> {
   const touching = new Set<string>();
   const nonTest = Object.entries(sources).filter(([path]) => !isTestFile(path));
@@ -70,7 +69,7 @@ function dbTouchingModules(sources: Sources): Set<string> {
   return touching;
 }
 
-/** Bir test dosyasının DB'ye dokunan ilk import'unun sırası; yoksa -1. */
+/** Index of the first DB-touching import in a test file, or -1 if none. */
 function firstDbImportIndex(path: string, refs: ImportRef[], touching: Set<string>, sources: Sources) {
   return refs.findIndex(({ specifier }) => {
     if (DB_PACKAGES.has(specifier)) return true;
@@ -92,10 +91,10 @@ function findViolations(sources: Sources): string[] {
 
     const guard = refs.findIndex(({ specifier }) => resolveRelative(path, specifier, sources) === GUARD);
     if (guard === -1) {
-      violations.push(`${path}: DB'ye dokunuyor ama ${GUARD} import'u yok`);
+      violations.push(`${path}: touches the DB without importing ${GUARD}`);
     } else if (guard > firstDb) {
       violations.push(
-        `${path}: ${GUARD} import'u, DB'ye dokunan ilk import'tan SONRA geliyor; ilk import olmalı`,
+        `${path}: ${GUARD} is imported AFTER the first DB-touching import; it must be first`,
       );
     }
   }
@@ -103,7 +102,7 @@ function findViolations(sources: Sources): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// Gerçek repo
+// Real repo
 // ---------------------------------------------------------------------------
 
 const SCAN_DIRS = ["lib", "app", "db", "tests", "components"];
@@ -131,35 +130,35 @@ function readRepoSources(): Sources {
     try {
       sources[file] = readFileSync(file, "utf-8");
     } catch {
-      // dosya yoksa atla
+      // skip if file does not exist
     }
   }
   return sources;
 }
 
-describe("DB'ye dokunan her test dosyası koruma yardımcısını ilk import olarak kullanır", () => {
+describe("every test file that touches the DB imports the guard first", () => {
   const sources = readRepoSources();
 
-  it("ihlal yok", () => {
+  it("has no violations", () => {
     const violations = findViolations(sources);
 
     expect(
       violations,
-      "DB'ye dokunan test dosyasının EN ÜSTÜNE şunu ekle (yolu dosyanın konumuna göre ayarla):\n" +
+      "Add this at the VERY TOP of any test file that touches the DB (adjust relative path):\n" +
         '  import "../tests/support/require-local-database";\n' +
-        "Bu olmadan `npm run test` sunucuda canlı veritabanına yazabilir.\n" +
+        "Without it, `npm test` could write to a live database on a server.\n" +
         violations.join("\n"),
     ).toEqual([]);
   });
 
-  it("tarama boş geçmiyor: bilinen DB modüllerini ve DB testlerini gerçekten buluyor", () => {
+  it("scan is non-empty: actually finds known DB modules and DB tests", () => {
     const touching = dbTouchingModules(sources);
 
-    // Doğrudan (pg import eden) ve geçişli (onu kullanan) modüller.
+    // Direct (`pg`) and transitive callers.
     for (const module of ["lib/db.ts", "lib/record-answer.ts", "lib/dev-login.ts"]) {
       expect(touching, module).toContain(module);
     }
-    // Saf modüller DB'ye dokunmaz.
+    // Pure modules do not touch the DB.
     for (const module of ["lib/ring.ts", "lib/answer.ts", "lib/single-flight.ts"]) {
       expect(touching, module).not.toContain(module);
     }
@@ -178,10 +177,10 @@ describe("DB'ye dokunan her test dosyası koruma yardımcısını ilk import ola
 });
 
 // ---------------------------------------------------------------------------
-// Denetimin kendisi
+// Self-test
 // ---------------------------------------------------------------------------
 
-describe("denetimin kendisi çalışıyor", () => {
+describe("guard check works as intended", () => {
   const guardModule = { [GUARD]: 'import "dotenv/config";' };
   const dbModule = {
     "lib/db.ts": 'import { Pool } from "pg";\nexport const db = new Pool();',
@@ -195,43 +194,43 @@ describe("denetimin kendisi çalışıyor", () => {
     [path]: testSource,
   });
 
-  it("koruma import'u olmayan, db'yi doğrudan import eden testi yakalar", () => {
+  it("catches a test importing db directly without the guard", () => {
     const violations = findViolations(make('import { db } from "./db";'));
 
     expect(violations).toHaveLength(1);
     expect(violations[0]).toContain("lib/thing.test.ts");
   });
 
-  it("db'ye dokunan bir modülü çağıran (geçişli) testi de yakalar", () => {
+  it("catches a test importing a module that uses db transitively", () => {
     expect(findViolations(make('import { q } from "./uses-db";'))).toHaveLength(1);
   });
 
-  it("dinamik import ve doğrudan `pg` import'unu da yakalar", () => {
+  it("catches dynamic imports and direct `pg` imports", () => {
     expect(findViolations(make('it("x", async () => { await import("./db"); });'))).toHaveLength(1);
     expect(findViolations(make('import { Pool } from "pg";'))).toHaveLength(1);
   });
 
-  it("koruma İLK import ise temiz", () => {
+  it("passes when the guard is the FIRST import", () => {
     const source = 'import "../tests/support/require-local-database";\nimport { db } from "./db";';
 
     expect(findViolations(make(source))).toEqual([]);
   });
 
-  it("koruma DB import'undan SONRA gelirse yakalar (sıra önemli)", () => {
+  it("catches when the guard comes AFTER a DB import (order matters)", () => {
     const source = 'import { db } from "./db";\nimport "../tests/support/require-local-database";';
 
     const violations = findViolations(make(source));
     expect(violations).toHaveLength(1);
-    expect(violations[0]).toContain("SONRA");
+    expect(violations[0]).toContain("AFTER");
   });
 
-  it("DB'ye dokunmayan testi, `import type`ı ve yorum satırındaki import'u yakalamaz", () => {
+  it("ignores non-DB tests, `import type`, and commented imports", () => {
     expect(findViolations(make('import { x } from "./pure";'))).toEqual([]);
     expect(findViolations(make('import type { db } from "./db";'))).toEqual([]);
     expect(findViolations(make('// import { db } from "./db";\n * import "pg";'))).toEqual([]);
   });
 
-  it(".test.tsx dosyalarını da denetler", () => {
+  it("also checks .test.tsx files", () => {
     const violations = findViolations(make('import { db } from "../../lib/db";', "app/play/x.test.tsx"));
 
     expect(violations).toHaveLength(1);

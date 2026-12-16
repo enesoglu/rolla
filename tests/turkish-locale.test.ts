@@ -1,9 +1,9 @@
 /**
- * `'i'.toUpperCase()` varsayılan yerelde noktasız 'I' üretir; Türkçede 'İ'
- * olmalı. Yerel belirtilmeden toUpperCase/toLowerCase çağrısı bu hatayı
- * üretim koduna geri sokabilir — bu test onu yakalar. db/normalize.ts
- * kasıtlı olarak taranmaz: oradaki ASCII eşleştirmesi Türkçe harf ayrımını
- * bilerek siler ve bu davranış doğrudur.
+ * `'i'.toUpperCase()` produces dotless 'I' in the default locale; in Turkish it
+ * must be 'İ'. Calling toUpperCase/toLowerCase without an explicit locale can
+ * reintroduce this bug into production code — this test catches it.
+ * db/normalize.ts is intentionally excluded: its ASCII folding deliberately
+ * strips Turkish letter distinctions.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -35,19 +35,19 @@ function collectSourceFiles(dir: string): string[] {
 }
 
 describe("FORBIDDEN_PATTERN", () => {
-  it("yerelsiz çağrıları yakalar", () => {
+  it("catches locale-free calls", () => {
     expect(FORBIDDEN_PATTERN.test("letter.toUpperCase()")).toBe(true);
     expect(FORBIDDEN_PATTERN.test("letter.toLowerCase()")).toBe(true);
   });
 
-  it("yerel belirtilmiş çağrıları yakalamaz", () => {
+  it("allows calls with an explicit locale", () => {
     expect(FORBIDDEN_PATTERN.test('letter.toLocaleUpperCase("tr-TR")')).toBe(false);
     expect(FORBIDDEN_PATTERN.test('letter.toLocaleLowerCase("tr-TR")')).toBe(false);
   });
 });
 
-describe("Türkçe yerel olmadan toUpperCase/toLowerCase kullanılmaz", () => {
-  it("app/ components/ lib/ altında yerelsiz çağrı bulunmaz", () => {
+describe("no bare toUpperCase/toLowerCase without explicit locale", () => {
+  it("app/, components/, and lib/ contain no locale-free calls", () => {
     const offenders: string[] = [];
 
     for (const dir of SCAN_DIRS) {
@@ -60,8 +60,8 @@ describe("Türkçe yerel olmadan toUpperCase/toLowerCase kullanılmaz", () => {
 
     expect(
       offenders,
-      "Türkçe 'i' harfi varsayılan yerelde noktasız 'I' üretir. " +
-        "toLocaleUpperCase('tr-TR') / toLocaleLowerCase('tr-TR') kullan.\n" +
+      "Turkish 'i' turns into dotless 'I' under the default locale. " +
+        "Use toLocaleUpperCase('tr-TR') / toLocaleLowerCase('tr-TR').\n" +
         offenders.join("\n"),
     ).toEqual([]);
   });

@@ -1,15 +1,15 @@
 /**
- * DB'ye yazan testlerin ÜRETİM veritabanına karşı çalışmasını engelleyen tek
- * yer. Testler `.env`'deki DATABASE_URL'i kullanıyor ve gerçek veri ekleyip
- * siliyor; sunucuda `npm run test` çalıştırmak canlı veriyi kirletebilir.
+ * The single place that stops DB-writing tests from running against a
+ * PRODUCTION database. Tests use DATABASE_URL from `.env` and insert/delete
+ * real rows; running `npm test` on a server could pollute live data.
  *
- * İzin listesi, engel listesi DEĞİL: yalnızca açıkça yerel olduğu bilinen
- * hedeflere izin verilir, geri kalan her şey (bilinmeyen host, çözümlenemeyen
- * URL, eksik değişken) reddedilir. Üretimin DATABASE_URL'i bir docker servis
- * adı (`db`) — uzak bir IP gibi görünmüyor, bu yüzden "uzaktaysa reddet"
- * kuralı tam da bu vakayı kaçırırdı.
+ * Allowlist, NOT a blocklist: only targets explicitly known to be local are
+ * permitted; everything else (unknown host, unparseable URL, missing variable)
+ * is rejected. Production's DATABASE_URL uses a docker service name (`db`) —
+ * it does not look like a remote IP, so a "reject if remote" rule would miss
+ * that exact case.
  *
- * Mesajlar kullanıcı adı ve parolayı ASLA içermez, yalnızca host'u.
+ * Messages NEVER include the username or password, only the host.
  */
 
 export type GuardVerdict = { safe: true } | { safe: false; reason: string };
@@ -19,10 +19,10 @@ type Env = Readonly<Record<string, string | undefined>>;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
 const WHY =
-  "Bu testler gerçek veri ekler ve siler; yalnızca yerel (localhost) bir geliştirme " +
-  "veritabanına karşı çalışır.";
+  "These tests insert and delete real rows; they only run against a local " +
+  "(localhost) development database.";
 
-/** Unix soket yolu (`?host=/var/run/postgresql`) yereldir. */
+/** A Unix socket path (`?host=/var/run/postgresql`) is local. */
 function isLocalHost(host: string): boolean {
   const normalized = host.trim().toLowerCase();
   return LOCAL_HOSTS.has(normalized) || normalized.startsWith("/");
@@ -34,7 +34,7 @@ export function checkTestDatabase(env: Env = process.env): GuardVerdict {
       safe: false,
       reason:
         `NODE_ENV=production. ${WHY} ` +
-        "Sunucuda ya da üretim ortamında `npm run test` çalıştırma.",
+        "Do not run `npm test` on a server or in a production environment.",
     };
   }
 
@@ -42,7 +42,7 @@ export function checkTestDatabase(env: Env = process.env): GuardVerdict {
   if (!raw) {
     return {
       safe: false,
-      reason: `DATABASE_URL tanımlı değil; hedef doğrulanamadığı için güvenli sayılmaz. ${WHY}`,
+      reason: `DATABASE_URL is not set; target cannot be verified so it is unsafe. ${WHY}`,
     };
   }
 
@@ -50,17 +50,17 @@ export function checkTestDatabase(env: Env = process.env): GuardVerdict {
   try {
     url = new URL(raw);
   } catch {
-    // URL'nin kendisini yazdırmıyoruz: içinde parola olabilir.
+    // Never print the URL itself: it may contain a password.
     return {
       safe: false,
       reason:
-        "DATABASE_URL çözümlenemedi (geçersiz biçim ya da birden çok host); " +
-        `hedef doğrulanamadığı için güvenli sayılmaz. ${WHY}`,
+        "DATABASE_URL could not be parsed (invalid format or multiple hosts); " +
+        `target cannot be verified so it is unsafe. ${WHY}`,
     };
   }
 
-  // Bağlantıyı gerçekten belirleyen her host: URL'deki ve sorgu parametresiyle
-  // verilenler (`?host=` URL'deki host'un üstüne yazabilir).
+  // Every host that actually determines the connection: the URL host and any
+  // query parameters (`?host=` overrides the URL hostname).
   const hosts = [
     url.hostname,
     ...url.searchParams.getAll("host"),
@@ -70,7 +70,7 @@ export function checkTestDatabase(env: Env = process.env): GuardVerdict {
   if (hosts.length === 0) {
     return {
       safe: false,
-      reason: `DATABASE_URL bir host belirtmiyor; hedef doğrulanamadığı için güvenli sayılmaz. ${WHY}`,
+      reason: `DATABASE_URL does not specify a host; target cannot be verified so it is unsafe. ${WHY}`,
     };
   }
 
@@ -79,18 +79,18 @@ export function checkTestDatabase(env: Env = process.env): GuardVerdict {
     return {
       safe: false,
       reason:
-        `DATABASE_URL yerel olmayan bir hedefe işaret ediyor (host: "${remote}"). ${WHY} ` +
-        "Yerel bir veritabanı kullan (ör. docker compose'taki db, localhost:55432).",
+        `DATABASE_URL points to a non-local target (host: "${remote}"). ${WHY} ` +
+        "Use a local database (e.g. db from docker compose at localhost:55432).",
     };
   }
 
   return { safe: true };
 }
 
-/** Güvenli değilse sebebini açıkça söyleyerek fırlatır. */
+/** Throws with a clear reason if the target database is not safe. */
 export function assertSafeTestDatabase(env: Env = process.env): void {
   const verdict = checkTestDatabase(env);
   if (!verdict.safe) {
-    throw new Error(`DB testi çalışmayı reddetti: ${verdict.reason}`);
+    throw new Error(`DB test refused to run: ${verdict.reason}`);
   }
 }

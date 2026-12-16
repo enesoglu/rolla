@@ -16,9 +16,9 @@ import { describe, expect, it } from "vitest";
 const TRIAGE_FILES = [
   "lib/moderation-triage.ts",
   "lib/triage-rules.ts",
-  "app/moderasyon/triage-section.tsx",
-  "app/moderasyon/page.tsx",
-  "app/moderasyon/labels.ts",
+  "app/moderation/triage-section.tsx",
+  "app/moderation/page.tsx",
+  "app/moderation/labels.ts",
 ];
 
 const ALLOWED = new Set(["0", "1", "100"]);

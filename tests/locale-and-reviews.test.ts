@@ -1,5 +1,6 @@
-// DB'ye dokunuyor: hedef yerel değilse ya da NODE_ENV=production ise çalışmayı
-// reddeder. DB'ye dokunan ilk import'tan ÖNCE gelmek zorunda (bkz. tests/db-test-guard.test.ts).
+// Touches the DB: refuses to run against a non-local target or with
+// NODE_ENV=production. Must come BEFORE the first import that reaches the DB
+// (see tests/db-test-guard.test.ts).
 import "./support/require-local-database";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -12,15 +13,14 @@ beforeAll(warmPool);
 afterEach(cleanupFixtures);
 
 /**
- * Harf kapsamı, index'ler ve question_reviews gerçek veritabanında
- * denenir: CHECK'in davranışı SQL tarafında, şema nesnesinin metadata'sında
- * değil. (Migrasyon rolla_test'e uygulanmış olmalı; uygulanmamışsa bu dosya
- * kırmızıdır.)
+ * Letter scopes, indexes, and question_reviews are tested against the real
+ * database: CHECK constraints live in SQL, not in schema object metadata.
+ * (Migrations must be applied to the local test database.)
  */
 
 /**
- * Drizzle sürücü hatasını sarmalayabilir; CHECK/unique adı zincirin bir
- * halkasındadır. Hata hiç gelmezse "başarı" sanılmasın: istisna atarız.
+ * Drizzle may wrap the driver error; the CHECK/unique name sits somewhere in
+ * the cause chain. If no error is thrown, fail loudly so it is not mistaken for success.
  */
 async function failureMessages(promise: Promise<unknown>): Promise<string> {
   try {
@@ -32,29 +32,29 @@ async function failureMessages(promise: Promise<unknown>): Promise<string> {
     }
     return messages.join("\n");
   }
-  throw new Error("beklenen reddediş gelmedi");
+  throw new Error("expected rejection did not occur");
 }
 
 const insertQuestion = (letter: string, locale: "tr" | "en") =>
-  db.insert(questions).values({ letter, locale, clue: "kapsam denemesi" });
+  db.insert(questions).values({ letter, locale, clue: "scope test" });
 
-describe("questions harf kapsamı — dil bazlı CHECK", () => {
-  it("'w' Türkçe havuza giremez", async () => {
+describe("questions letter scope — locale CHECK", () => {
+  it("'w' cannot enter the Turkish pool", async () => {
     const messages = await failureMessages(insertQuestion("w", "tr"));
     expect(messages).toMatch(/letter_in_scope/);
   });
 
-  it("'ç' İngilizce havuza giremez", async () => {
+  it("'ç' cannot enter the English pool", async () => {
     const messages = await failureMessages(insertQuestion("ç", "en"));
     expect(messages).toMatch(/letter_in_scope/);
   });
 
-  it("'x' İngilizce havuza giremez", async () => {
+  it("'x' cannot enter the English pool", async () => {
     const messages = await failureMessages(insertQuestion("x", "en"));
     expect(messages).toMatch(/letter_in_scope/);
   });
 
-  it("'w' İngilizce havuza girer", async () => {
+  it("'w' enters the English pool", async () => {
     const id = await createQuestion("w", { locale: "en" });
 
     const [row] = await db.select().from(questions).where(eq(questions.id, id));
@@ -62,7 +62,7 @@ describe("questions harf kapsamı — dil bazlı CHECK", () => {
     expect(row.locale).toBe("en");
   });
 
-  it("Türkçe davranış değişmedi: locale verilmezse satır 'tr' olur", async () => {
+  it("Turkish default unchanged: omitting locale defaults to 'tr'", async () => {
     const id = await createQuestion("z");
 
     const [row] = await db.select().from(questions).where(eq(questions.id, id));
@@ -71,7 +71,7 @@ describe("questions harf kapsamı — dil bazlı CHECK", () => {
 });
 
 describe("questions_letter_status_idx", () => {
-  it("locale ile başlar: oyun kurulumu tek dilin havuzunu tarar", async () => {
+  it("leads with locale: game setup scans only one language pool", async () => {
     const result = await db.execute(
       sql`select indexdef from pg_indexes
           where tablename = 'questions' and indexname = 'questions_letter_status_idx'`,
@@ -82,7 +82,7 @@ describe("questions_letter_status_idx", () => {
 });
 
 describe("question_reviews", () => {
-  it("bir üye bir soruyu bir kez yargılar — ikinci satır unique ile döner", async () => {
+  it("a member judges a question once — a second row hits the unique index", async () => {
     const questionId = await createQuestion();
     const userId = await createUser();
     await db.insert(questionReviews).values({ questionId, userId, verdict: "sound" });
@@ -94,7 +94,7 @@ describe("question_reviews", () => {
     expect(messages).toMatch(/question_reviews_uniq/);
   });
 
-  it("soru silinince incelemeleri de gider (cascade)", async () => {
+  it("deleting a question cascades to its reviews", async () => {
     const questionId = await createQuestion();
     const userId = await createUser();
     await db.insert(questionReviews).values({ questionId, userId, verdict: "broken" });
@@ -108,7 +108,7 @@ describe("question_reviews", () => {
     expect(rows).toHaveLength(0);
   });
 
-  it("üye ve canlı soru indeksleri migrasyonla oluşur", async () => {
+  it("member and live question indexes are created by migrations", async () => {
     const result = await db.execute(
       sql`select indexname, indexdef from pg_indexes where tablename = 'question_reviews'`,
     );
@@ -116,9 +116,9 @@ describe("question_reviews", () => {
       (result.rows as { indexname: string; indexdef: string }[]).map((r) => [r.indexname, r.indexdef]),
     );
 
-    // "Bu üyenin bütün incelemeleri" — geri alınanlar dâhil, en yeniden eskiye.
+    // "All reviews by this member" — including reverted ones, newest first.
     expect(defs["question_reviews_by_user_idx"]).toMatch(/btree \(user_id, created_at\)/);
-    // "Bu sorunun canlı incelemeleri" — kısmi index, geri alınmış satır yok.
+    // "Live reviews for this question" — partial index, excludes reverted rows.
     expect(defs["question_reviews_live_idx"]).toMatch(/btree \(question_id\)/);
     expect(defs["question_reviews_live_idx"]).toMatch(/reverted_at IS NULL/);
     expect(defs["question_reviews_uniq"]).toMatch(/UNIQUE INDEX question_reviews_uniq/);

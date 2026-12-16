@@ -1,12 +1,12 @@
 /**
- * `tsc --noEmit` yalnızca tsconfig.json'ın `include` listesindeki dosyalara
- * bakar. `tests/` bir süre bu listede yoktu: "tip kontrolü temiz" raporları
- * o dizindeki test dosyalarını hiç görmeden veriliyordu. Bu test aynı boşluğun
- * geri gelmesini yakalar — yeni bir test dizini açılıp include'a eklenmezse
- * kırılır.
+ * `tsc --noEmit` only checks files matched by tsconfig.json's `include` list.
+ * `tests/` was missing from that list for a while: "type-check clean" reports
+ * passed without ever inspecting those test files. This test prevents that gap
+ * from returning — if a new test directory is added without updating `include`,
+ * this fails.
  *
- * Doğrudan include eşleşmesi aranır (geçişli import ile "yanlışlıkla" kapsanmak
- * sayılmaz): hiçbir şey import etmeyen bir test dosyası kapsam dışı kalırdı.
+ * Checks direct `include` matches (being pulled in transitively via an import
+ * does not count): a test file that imports nothing would otherwise be skipped.
  */
 import { readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -19,7 +19,7 @@ const SKIP_DIRS = new Set(["node_modules", ".next", ".git"]);
 
 const norm = (path: string) => resolve(path).split("\\").join("/").toLowerCase();
 
-/** tsc'nin `include`/`exclude` kurallarıyla doğrudan eşleştirdiği dosyalar. */
+/** Files directly matched by tsc's `include`/`exclude` rules. */
 function filesMatchedBy(config: object): Set<string> {
   const parsed = ts.parseJsonConfigFileContent(config, ts.sys, ROOT);
   return new Set(parsed.fileNames.map(norm));
@@ -27,7 +27,7 @@ function filesMatchedBy(config: object): Set<string> {
 
 function readProjectConfig(): object {
   const path = ts.findConfigFile(ROOT, ts.sys.fileExists, "tsconfig.json");
-  if (!path) throw new Error("tsconfig.json bulunamadı");
+  if (!path) throw new Error("tsconfig.json not found");
   const { config, error } = ts.readConfigFile(path, ts.sys.readFile);
   if (error) throw new Error(ts.flattenDiagnosticMessageText(error.messageText, "\n"));
   return config;
@@ -47,7 +47,7 @@ const isTsSource = (file: string) => /\.tsx?$/.test(file) && !/\.d\.ts$/.test(fi
 const isTestFile = (file: string) => /\.(test|spec)\.tsx?$/.test(file);
 const inTestsDir = (file: string) => norm(file).startsWith(norm(join(ROOT, "tests")) + "/");
 
-/** Test sayılan her TS dosyası: *.test/spec.ts(x) ve `tests/` altındaki her şey. */
+/** Every TS file considered a test: *.test/spec.ts(x) and everything under `tests/`. */
 function testFiles(): string[] {
   return walk(ROOT).filter((f) => isTsSource(f) && (isTestFile(f) || inTestsDir(f)));
 }
@@ -60,16 +60,16 @@ function uncovered(config: object): string[] {
     .sort();
 }
 
-describe("tsconfig.json her test dosyasını type-check kapsamına alır", () => {
-  it("hiçbir test dosyası include dışında değil", () => {
+describe("tsconfig.json covers every test file in type-checking", () => {
+  it("no test file is left outside include", () => {
     expect(
       uncovered(readProjectConfig()),
-      "Bu dosyalar `tsc --noEmit` tarafından görülmüyor. Bulundukları dizini " +
-        "tsconfig.json `include` listesine ekle.",
+      "These files are invisible to `tsc --noEmit`. Add their directory to " +
+        "tsconfig.json's `include` list.",
     ).toEqual([]);
   });
 
-  it("tarama boş geçmiyor: bilinen test dosyalarını gerçekten buluyor", () => {
+  it("scan is non-empty: actually finds known test files", () => {
     const found = testFiles().map((f) => f.slice(ROOT.length + 1).split("\\").join("/"));
 
     expect(found).toEqual(
@@ -83,7 +83,7 @@ describe("tsconfig.json her test dosyasını type-check kapsamına alır", () =>
     );
   });
 
-  it("denetimin kendisi çalışıyor: tests/ include'da yoksa yakalar", () => {
+  it("self-test works: catches tests/ missing from include", () => {
     const withoutTests = { include: ["lib/**/*.ts", "app/**/*.tsx", "db/**/*.ts"] };
 
     const missing = uncovered(withoutTests);
@@ -95,11 +95,11 @@ describe("tsconfig.json her test dosyasını type-check kapsamına alır", () =>
         "tests/tsconfig-coverage.test.ts",
       ]),
     );
-    // Include'daki dizinlerdeki testler yine kapsanmış görünür.
+    // Tests in included directories still count as covered.
     expect(missing).not.toContain("lib/record-answer.test.ts");
   });
 
-  it("include tamamen boşsa her test dosyası kapsam dışı sayılır", () => {
+  it("when include is completely empty, every test file is uncovered", () => {
     expect(uncovered({ include: [] }).length).toBe(testFiles().length);
   });
 });
