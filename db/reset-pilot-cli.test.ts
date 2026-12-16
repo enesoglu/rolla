@@ -1,5 +1,5 @@
-// DB'ye dokunuyor: hedef yerel değilse çalışmayı reddeder. DB'ye dokunan ilk
-// import'tan ÖNCE gelmek zorunda (bkz. tests/db-test-guard.test.ts).
+// Touches the database: refuses to run unless DATABASE_URL targets localhost.
+// Must be imported before any DB-touching module (see tests/db-test-guard.test.ts).
 import "../tests/support/require-local-database";
 import { spawnSync } from "node:child_process";
 import { createServer, type AddressInfo } from "node:net";
@@ -23,25 +23,11 @@ import {
 import { normalizeAnswer } from "./normalize";
 import { createThrowawayDatabase, type ThrowawayDb } from "../tests/support/throwaway-db";
 
-/**
- * db/reset-pilot-cli.ts bir komut satırı script'idir: import edilince çalışır.
- * Bu yüzden test GERÇEK çağrıyla denedikten sonra sonucu veritabanından
- * okur — db/seed.test.ts ile aynı desen.
- *
- * Komut kendi tek kullanımlık veritabanımıza bağlanır (çocuk sürece
- * DATABASE_URL olarak verilir): paylaşılan rolla_test'e ne kilit konur ne
- * satır silinir. Bu yüzden GERÇEK `--apply --confirm <ad>` koşusu ve
- * "ikinci koşu hiçbir şey bulmaz" da denenebilir — silinen satırlar başka
- * dosyanın satırı değildir, sayılar kesindir.
- */
 let tw: ThrowawayDb;
 let f: CliScenario;
 
 beforeAll(async () => {
   tw = await createThrowawayDatabase("cli");
-  // Fikstür BİR kez ekilir: kuru çalışma ve reddedilen --apply'lar satırları
-  // yerinde bırakır, gerçek --apply (en son koşu) hepsini tüketir. Her test
-  // kendi başına ekilseydi sayılar birikirdi ve kesin denetim imkânsızlaşırdı.
   f = await plantCliScenario();
 });
 
@@ -49,7 +35,6 @@ afterAll(async () => {
   await tw.drop();
 });
 
-/** Gerçek CLI çağrısı. url verilmezse tek kullanımlık veritabanı hedef alınır. */
 function runCli(args: string[], databaseUrl: string = tw.url) {
   const started = Date.now();
   const result = spawnSync(process.execPath, ["--import", "tsx", "db/reset-pilot-cli.ts", ...args], {
@@ -68,7 +53,6 @@ type CliScenario = {
   reportId: number;
 };
 
-/** Kalıcı fikstür (autocommit): alt süreçler bunların üstünde çalışır. */
 async function plantCliScenario(): Promise<CliScenario> {
   const [player] = await tw.db
     .insert(users)
@@ -100,18 +84,17 @@ async function plantCliScenario(): Promise<CliScenario> {
 
   const [draftQ] = await tw.db
     .insert(questions)
-    .values({ letter: "z", clue: "test ipucu", status: "draft" })
+    .values({ letter: "z", clue: "test clue", status: "draft" })
     .returning({ id: questions.id });
   const [quarantinedQ] = await tw.db
     .insert(questions)
-    .values({ letter: "y", clue: "test ipucu", status: "quarantined" })
+    .values({ letter: "y", clue: "test clue", status: "quarantined" })
     .returning({ id: questions.id });
   const [retiredQ] = await tw.db
     .insert(questions)
-    .values({ letter: "v", clue: "test ipucu", status: "retired" })
+    .values({ letter: "v", clue: "test clue", status: "retired" })
     .returning({ id: questions.id });
 
-  // Tohum cevabı kalır; moderatör cevabı gider.
   await tw.db.insert(acceptedAnswers).values({
     questionId: draftQ.id,
     answerText: "zeytin",
@@ -120,18 +103,17 @@ async function plantCliScenario(): Promise<CliScenario> {
   });
   await tw.db.insert(acceptedAnswers).values({
     questionId: draftQ.id,
-    answerText: "mod cevabı",
-    normalizedAnswer: normalizeAnswer("mod cevabı"),
+    answerText: "mod answer",
+    normalizedAnswer: normalizeAnswer("mod answer"),
     origin: "moderator",
   });
 
   await tw.db.insert(questionRevisions).values([
-    { questionId: draftQ.id, type: "clue_edited", before: { clue: "eski ipucu" }, after: { clue: "test ipucu" }, appliedByUserId: playerId },
+    { questionId: draftQ.id, type: "clue_edited", before: { clue: "old clue" }, after: { clue: "test clue" }, appliedByUserId: playerId },
     { questionId: quarantinedQ.id, type: "status_changed", before: { status: "active" }, after: { status: "quarantined" }, appliedByUserId: playerId },
-    { questionId: retiredQ.id, type: "clue_edited", before: { clue: "eski" }, after: { clue: "yeni" }, revertedAt: new Date("2030-06-02T00:00:00Z"), revertedByUserId: playerId },
+    { questionId: retiredQ.id, type: "clue_edited", before: { clue: "old" }, after: { clue: "new" }, revertedAt: new Date("2030-06-02T00:00:00Z"), revertedByUserId: playerId },
   ]);
 
-  // Şikâyet bir oturum ister; oturum da silinir.
   const [session] = await tw.db
     .insert(gameSessions)
     .values({ userId: playerId })
@@ -166,7 +148,6 @@ async function reportStillThere(reportId: number): Promise<boolean> {
   return rows.length === 1;
 }
 
-/** Başka bir bağlantı `users` tablosunu kilitler; CLI'nin kilit almasını engeller. */
 async function holdUsersLock(): Promise<Client> {
   const holder = new Client({ connectionString: tw.url });
   await holder.connect();
@@ -181,33 +162,25 @@ async function releaseUsersLock(holder: Client): Promise<void> {
 }
 
 describe("db/reset-pilot-cli", () => {
-  // Fikstür beforeAll'da BİR kez ekilir ve kalıcıdır; koşuların sırası
-  // önemli: kuru çalışma ve reddedilen --apply'lar VERİ DURURKEN çalışır,
-  // gerçek --apply (en son) hepsini tüketir.
-
-  it("bayraksız çağrı kuru çalışmadır: hedefi ve kesin sayıları basar, hiçbir şey silmez", async () => {
+  it("runs as a dry run when invoked without flags and deletes nothing", async () => {
     const { status, output } = runCli([]);
 
     expect(status).toBe(0);
-    expect(output).toContain("KURU ÇALIŞMA");
-    // Hedef GERÇEK bağlantıdan: pg'nin bağlandığı host:port ve veritabanı adı.
-    expect(output).toContain(`Hedef : ${tw.hostLabel} / ${tw.name}`);
-    // Tek kullanımlık veritabanı: basılan sayılar bizim satırlarımız.
+    expect(output).toContain("DRY RUN");
+    expect(output).toContain(`Target : ${tw.hostLabel} / ${tw.name}`);
     expect(output).toMatch(/question_reviews\s*: 1\b/);
     expect(output).toMatch(/question_reports\s*: 1\b/);
     expect(output).toMatch(/question_revisions\s*: 3\b/);
     expect(output).toMatch(/game_sessions\s*: 1\b/);
     expect(output).toMatch(/users\s*: 1\b/);
     expect(output).toMatch(/questions\s*: 1\b/);
-    // Uygulama tarifi gerçek adı, durdurma uyarısı da aynı yerde.
     expect(output).toContain(`--apply --confirm ${tw.name}`);
-    expect(output).toContain("önce uygulamayı durdurun");
+    expect(output).toContain("stop the app first");
 
     expect(await reportStillThere(f.reportId)).toBe(true);
   });
 
-  it("--apply --confirm olmadan reddedilir: exit 1, hiçbir şey değişmez", async () => {
-
+  it("refuses --apply without --confirm", async () => {
     const { status, output } = runCli(["--apply"]);
 
     expect(status).toBe(1);
@@ -215,30 +188,27 @@ describe("db/reset-pilot-cli", () => {
     expect(await reportStillThere(f.reportId)).toBe(true);
   });
 
-  it("--apply yanlış adla reddedilir: doğru ad söylenir, verilen değer YANKILANMAZ", async () => {
-    const wrong = "kesinlikle-baska-bir-veritabani";
+  it("refuses --apply with wrong database name without echoing the given value", async () => {
+    const wrong = "definitely-another-database";
 
     const { status, output } = runCli(["--apply", "--confirm", wrong]);
 
     expect(status).toBe(1);
-    expect(output).toContain("eşleşmiyor");
+    expect(output).toContain("does not match");
     expect(output).toContain(`--confirm ${tw.name}`);
     expect(output).not.toContain(wrong);
     expect(await reportStillThere(f.reportId)).toBe(true);
   });
 
-  it("ad denetimi kilitlerden ÖNCE yapılır: kilit tutulurken yanlış ad anında reddedilir", async () => {
+  it("checks database name before acquiring table locks", async () => {
     const holder = await holdUsersLock();
 
     try {
-      // Kilit elimizde. Ad denetimi LOCK TABLE'dan önce olsaydı bu çağrı
-      // kilit beklemeden (5 saniye lock_timeout'u harcamadan) reddedilirdi;
-      // sonra olsaydı önce kilit süresi dolardı. Red mesajı kanıttır.
-      const { status, output } = runCli(["--apply", "--confirm", "yanlis-ad"]);
+      const { status, output } = runCli(["--apply", "--confirm", "wrong-name"]);
 
       expect(status).toBe(1);
-      expect(output).toContain("eşleşmiyor");
-      expect(output).not.toContain("Uygulamayı durdurup tekrar deneyin");
+      expect(output).toContain("does not match");
+      expect(output).not.toContain("Stop the app and try again");
     } finally {
       await releaseUsersLock(holder);
     }
@@ -246,7 +216,7 @@ describe("db/reset-pilot-cli", () => {
   });
 
   it(
-    "başka bağlantı kilidi tutuyorsa --apply hiçbir şey değiştirmeden durur",
+    "aborts cleanly when another connection holds a table lock",
     { timeout: 20_000 },
     async () => {
       const holder = await holdUsersLock();
@@ -254,11 +224,9 @@ describe("db/reset-pilot-cli", () => {
       try {
         const { status, output, elapsedMs } = runCli(["--apply", "--confirm", tw.name]);
 
-        // Kısa lock_timeout yüzünden saniyeler içinde temiz duruş (5 sn kilit
-        // zaman aşımı + süreç başlatma).
         expect(elapsedMs).toBeLessThan(15_000);
         expect(status).toBe(1);
-        expect(output).toContain("Uygulamayı durdurup tekrar deneyin");
+        expect(output).toContain("Stop the app and try again");
         expect(output).toContain("55P03");
         expect(await reportStillThere(f.reportId)).toBe(true);
       } finally {
@@ -268,15 +236,14 @@ describe("db/reset-pilot-cli", () => {
   );
 
   it(
-    "gerçek --apply --confirm işler; ikinci koşu hiçbir şey bulmaz",
+    "applies reset with --apply --confirm and reports zeroes on the second run",
     { timeout: 20_000 },
     async () => {
       const first = runCli(["--apply", "--confirm", tw.name]);
       expect(first.status).toBe(0);
-      expect(first.output).toContain("UYGULANDI");
+      expect(first.output).toContain("APPLIED");
       expect(first.output).toMatch(/question_reports\s*: 1\b/);
 
-      // --- veritabanı gerçekten sıfırlandı ---
       expect(
         await tw.db.select({ id: questionReports.id }).from(questionReports).where(eq(questionReports.id, f.reportId)),
       ).toEqual([]);
@@ -289,14 +256,12 @@ describe("db/reset-pilot-cli", () => {
       expect(await tw.db.select().from(questionStats).where(eq(questionStats.questionId, f.draftQ))).toEqual([]);
       expect(await tw.db.select().from(rejectedAnswers).where(eq(rejectedAnswers.questionId, f.draftQ))).toEqual([]);
 
-      // tohum cevabı kalır, moderatör cevabı gitti
       const answers = await tw.db
         .select({ origin: acceptedAnswers.origin })
         .from(acceptedAnswers)
         .where(eq(acceptedAnswers.questionId, f.draftQ));
       expect(answers).toEqual([{ origin: "seed" }]);
 
-      // kullanıcı sıfırlandı ama kimliği, rolü, hesabı ve oturumu yerinde
       const [player] = await tw.db.select().from(users).where(eq(users.id, f.playerId));
       expect(player).toMatchObject({
         role: "moderator",
@@ -310,75 +275,71 @@ describe("db/reset-pilot-cli", () => {
       expect(await tw.db.select({ userId: accounts.userId }).from(accounts).where(eq(accounts.userId, f.playerId))).toHaveLength(1);
       expect(await tw.db.select({ userId: authSessions.userId }).from(authSessions).where(eq(authSessions.userId, f.playerId))).toHaveLength(1);
 
-      // karantina active'e; retired/draft dokunulmaz
       expect((await tw.db.select({ status: questions.status }).from(questions).where(eq(questions.id, f.quarantinedQ)))[0].status).toBe("active");
       expect((await tw.db.select({ status: questions.status }).from(questions).where(eq(questions.id, f.retiredQ)))[0].status).toBe("retired");
       expect((await tw.db.select({ status: questions.status }).from(questions).where(eq(questions.id, f.draftQ)))[0].status).toBe("draft");
 
-      // --- ikinci koşu: hiçbir şey bulmaz ---
       const second = runCli(["--apply", "--confirm", tw.name]);
       expect(second.status).toBe(0);
-      expect(second.output).toContain("UYGULANDI");
+      expect(second.output).toContain("APPLIED");
       expect(second.output).toMatch(/question_reports\s*: 0\b/);
       expect(second.output).toMatch(/game_sessions\s*: 0\b/);
       expect(second.output).toMatch(/users\s*: 0\b/);
       expect(second.output).toMatch(/questions\s*: 0\b/);
-      // elle karar listeleri kalır: onlar bu komutun işi değil
       expect(second.output).toMatch(/retired \(1\)/);
       expect(second.output).toMatch(/draft \(1\)/);
     },
   );
 
-  it("erişilemeyen sunucu saniyeler içinde exit 1 ile biter ve adresi basmaz", async () => {
+  it("exits 1 within seconds on unreachable server without printing address or credentials", async () => {
     const unreachable = "postgres://rolla:rolla@127.0.0.1:1/rolla_probe";
 
     const { status, output, elapsedMs } = runCli([], unreachable);
 
     expect(status).toBe(1);
     expect(elapsedMs).toBeLessThan(10_000);
-    expect(output).toContain("Sunucuya bağlanılamadı");
-    // Hata iletisi basılmaz: içinde adres ve kimlik bilgisi olabilir.
+    expect(output).toContain("Could not connect to server");
     expect(output).not.toContain("rolla:rolla");
     expect(output).not.toContain("127.0.0.1:1");
   });
 
-  it("bağlantıyı kabul edip susan sunucuda asılı kalmaz", { timeout: 30_000 }, async () => {
+  it("does not hang on a server that accepts TCP and stays silent", { timeout: 30_000 }, async () => {
     const silent = createServer(() => {});
     await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
     const { port } = silent.address() as AddressInfo;
 
     try {
-      const { status, output } = runCli([], `postgres://rolla:gizli-parola@127.0.0.1:${port}/x`);
+      const { status, output } = runCli([], `postgres://rolla:secret-pw@127.0.0.1:${port}/x`);
 
       expect(status).toBe(1);
-      expect(output).toContain("Pilot sıfırlama durdu");
-      expect(output).not.toContain("gizli-parola");
+      expect(output).toContain("Pilot reset stopped");
+      expect(output).not.toContain("secret-pw");
     } finally {
       silent.close();
     }
   });
 
-  it("bozuk DATABASE_URL ham hata bastırmaz", () => {
-    const { status, output } = runCli([], "postgres://rolla:gizli-parola@[bozuk/x");
+  it("does not print raw errors on malformed DATABASE_URL", () => {
+    const { status, output } = runCli([], "postgres://rolla:secret-pw@[broken/x");
 
     expect(status).toBe(1);
-    expect(output).toContain("Pilot sıfırlama durdu");
-    expect(output).not.toContain("gizli-parola");
+    expect(output).toContain("Pilot reset stopped");
+    expect(output).not.toContain("secret-pw");
   });
 
-  it("--help önce uygulamanın durdurulmasını söyler ve veritabanına bağlanmaz", () => {
+  it("prints help without connecting to the database", () => {
     const { status, output } = runCli(["--help"], "postgres://127.0.0.1:1/x");
 
     expect(status).toBe(0);
-    expect(output).toContain("ÖNCE uygulamayı durdurun");
+    expect(output).toContain("Stop the app FIRST");
   });
 
-  it("bilinmeyen bayrağın ve fazladan argümanın değeri YANKILANMAZ", async () => {
-    const secret = "gizli-baglanti-dizisi-degeri";
+  it("never echoes unknown flag values or extra positional arguments", async () => {
+    const secret = "secret-connection-string-value";
 
     const flag = runCli([`--aply=${secret}`]);
     expect(flag.status).toBe(1);
-    expect(flag.output).toContain("Bilinmeyen seçenek");
+    expect(flag.output).toContain("Unknown option");
     expect(flag.output).not.toContain(secret);
 
     const positional = runCli([`postgres://u:${secret}@127.0.0.1/db`]);
@@ -386,17 +347,17 @@ describe("db/reset-pilot-cli", () => {
     expect(positional.output).not.toContain(secret);
   });
 
-  it("--confirm --apply olmadan reddedilir: kuru çalışma zaten güvenli", async () => {
+  it("rejects --confirm without --apply", async () => {
     const { status, output } = runCli(["--confirm", tw.name]);
 
     expect(status).toBe(1);
-    expect(output).toContain("yalnızca --apply ile");
+    expect(output).toContain("only meaningful with --apply");
   });
 
-  it("--confirm bir değer ister", async () => {
+  it("requires a value for --confirm", async () => {
     const { status, output } = runCli(["--apply", "--confirm"]);
 
     expect(status).toBe(1);
-    expect(output).toContain("--confirm bir değer ister");
+    expect(output).toContain("--confirm requires a value");
   });
 });

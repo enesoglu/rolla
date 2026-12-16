@@ -1,5 +1,5 @@
-// DB'ye dokunuyor: hedef yerel değilse çalışmayı reddeder. DB'ye dokunan ilk
-// import'tan ÖNCE gelmek zorunda (bkz. tests/db-test-guard.test.ts).
+// Touches the database: refuses to run unless DATABASE_URL targets localhost.
+// Must be imported before any DB-touching module (see tests/db-test-guard.test.ts).
 import "../tests/support/require-local-database";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -23,30 +23,16 @@ import { commitWasRejected } from "./apply-command";
 import { normalizeAnswer } from "./normalize";
 import { createThrowawayDatabase, type ThrowawayDb } from "../tests/support/throwaway-db";
 
-/**
- * db/sync-clues-cli.ts bir komut satırı script'idir: import edilince çalışır.
- * Bu yüzden test GERÇEK çağrıyla denedikten sonra sonucu veritabanından
- * okur — db/reset-pilot-cli.test.ts ile aynı desen.
- *
- * Komut kendi tek kullanımlık veritabanımıza bağlanır (çocuk sürece
- * DATABASE_URL olarak verilir): paylaşılan rolla_test'e ne kilit konur ne
- * satır silinir. Bu yüzden GERÇEK `--apply --confirm <ad>` koşusu ve "ikinci
- * koşu hiçbir değişiklik bulmaz" da denenebilir.
- */
 let tw: ThrowawayDb;
 let f: CliScenario;
 let tempDir: string;
 let clueFile: string;
 let enFile: string;
 
-/** Sahte sunucuya giden, gerçeğe asla bağlanmayan URL'ler için hedef. */
 const UNREACHABLE_URL = "postgres://rolla:rolla@127.0.0.1:1/rolla_probe";
 
 beforeAll(async () => {
   tw = await createThrowawayDatabase("cluescli");
-  // Fikstür BİR kez ekilir: kuru çalışma ve reddedilen --apply'lar satırları
-  // yerinde bırakır, gerçek --apply (en son koşu) değişiklikleri uygular.
-  // Koşuların sırası bu yüzden önemli.
   f = await plantCliScenario();
   tempDir = mkdtempSync(join(tmpdir(), "rolla-sync-clues-cli-"));
   clueFile = join(tempDir, "clues.jsonl");
@@ -60,7 +46,6 @@ afterAll(async () => {
   await tw.drop();
 });
 
-/** Gerçek CLI çağrısı. url verilmezse tek kullanımlık veritabanı hedef alınır. */
 function runCli(args: string[], databaseUrl: string = tw.url) {
   const started = Date.now();
   const result = spawnSync(process.execPath, ["--import", "tsx", "db/sync-clues-cli.ts", ...args], {
@@ -71,11 +56,6 @@ function runCli(args: string[], databaseUrl: string = tw.url) {
   return { status: result.status, output: `${result.stdout}\n${result.stderr}`, elapsedMs: Date.now() - started };
 }
 
-/**
- * Aynı çağrının eşzamansız hâli. Sahte PostgreSQL sunucusunun aynı süreçte
- * çalışabildiği tek koşu biçimi budur: spawnSync ana sürecin olay
- * döngüsünü durdurur, sahte sunucu o sürede hiçbir bağlantıyı karşılayamaz.
- */
 function runCliAsync(script: string, args: string[], databaseUrl: string): Promise<{ status: number | null; output: string }> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ["--import", "tsx", script, ...args], {
@@ -100,7 +80,6 @@ type CliScenario = {
   sessionRow: { sessionId: number; answerId: number; reportId: number };
 };
 
-/** Kalıcı fikstür (autocommit): alt süreçler bunların üstünde çalışır. */
 async function plantCliScenario(): Promise<CliScenario> {
   const [player] = await tw.db
     .insert(users)
@@ -117,12 +96,12 @@ async function plantCliScenario(): Promise<CliScenario> {
     .values({
       locale: "tr",
       letter: "a",
-      clue: "eski ipucu",
+      clue: "old clue",
       difficulty: 2,
-      style: "duz",
+      style: "plain",
       status: "active",
       difficultySource: "estimate",
-      sourceMaddeId: 2001,
+      sourceEntryId: 2001,
     })
     .returning({ id: questions.id });
   const [qProt] = await tw.db
@@ -130,55 +109,55 @@ async function plantCliScenario(): Promise<CliScenario> {
     .values({
       locale: "tr",
       letter: "b",
-      clue: "korunan ipucu",
+      clue: "protected clue",
       difficulty: 2,
       status: "active",
       difficultySource: "play",
-      sourceMaddeId: 2002,
+      sourceEntryId: 2002,
     })
     .returning({ id: questions.id });
   const [qSkip] = await tw.db
     .insert(questions)
-    .values({ locale: "tr", letter: "c", clue: "skip ipucu", status: "active", sourceMaddeId: 2003 })
+    .values({ locale: "tr", letter: "c", clue: "skip clue", status: "active", sourceEntryId: 2003 })
     .returning({ id: questions.id });
   await tw.db.insert(questions).values([
-    { locale: "tr", letter: "d", clue: "çok bir", status: "active", sourceMaddeId: 2004 },
-    { locale: "tr", letter: "d", clue: "çok iki", status: "active", sourceMaddeId: 2004 },
+    { locale: "tr", letter: "d", clue: "dup one", status: "active", sourceEntryId: 2004 },
+    { locale: "tr", letter: "d", clue: "dup two", status: "active", sourceEntryId: 2004 },
   ]);
   const [qEn] = await tw.db
     .insert(questions)
-    .values({ locale: "en", letter: "a", clue: "english clue", status: "active", sourceMaddeId: 2101 })
+    .values({ locale: "en", letter: "a", clue: "english clue", status: "active", sourceEntryId: 2101 })
     .returning({ id: questions.id });
 
   const [mainAnswer] = await tw.db
     .insert(acceptedAnswers)
     .values({
       questionId: qMain.id,
-      answerText: "eski cevap",
-      normalizedAnswer: normalizeAnswer("eski cevap"),
+      answerText: "old answer",
+      normalizedAnswer: normalizeAnswer("old answer"),
       isCanonical: true,
       origin: "seed",
     })
     .returning({ id: acceptedAnswers.id });
   await tw.db.insert(acceptedAnswers).values({
     questionId: qMain.id,
-    answerText: "fazlalık",
-    normalizedAnswer: normalizeAnswer("fazlalık"),
+    answerText: "extra",
+    normalizedAnswer: normalizeAnswer("extra"),
     origin: "seed",
   });
   const [modAnswer] = await tw.db
     .insert(acceptedAnswers)
     .values({
       questionId: qMain.id,
-      answerText: "mod cevabı",
-      normalizedAnswer: normalizeAnswer("mod cevabı"),
+      answerText: "mod answer",
+      normalizedAnswer: normalizeAnswer("mod answer"),
       origin: "moderator",
     })
     .returning({ id: acceptedAnswers.id });
   await tw.db.insert(acceptedAnswers).values({
     questionId: qProt.id,
-    answerText: "eski korunan",
-    normalizedAnswer: normalizeAnswer("eski korunan"),
+    answerText: "old protected",
+    normalizedAnswer: normalizeAnswer("old protected"),
     isCanonical: true,
     origin: "seed",
   });
@@ -190,23 +169,21 @@ async function plantCliScenario(): Promise<CliScenario> {
     origin: "seed",
   });
 
-  // qProt'un canlı revizyonu: ipucu bu koşuda yazılmaz.
   await tw.db.insert(questionRevisions).values({
     questionId: qProt.id,
     type: "clue_edited",
-    before: { clue: "daha eski" },
-    after: { clue: "korunan ipucu" },
+    before: { clue: "older" },
+    after: { clue: "protected clue" },
     appliedByUserId: playerId,
   });
 
-  // qMain'e bağlı oyun verisi: eşitleme id'leri yerinde tutmalı.
   const [session] = await tw.db
     .insert(gameSessions)
     .values({ userId: playerId })
     .returning({ id: gameSessions.id });
   const [answer] = await tw.db
     .insert(gameAnswers)
-    .values({ sessionId: session.id, questionId: qMain.id, letter: "a", outcome: "correct", submittedAnswer: "eski cevap" })
+    .values({ sessionId: session.id, questionId: qMain.id, letter: "a", outcome: "correct", submittedAnswer: "old answer" })
     .returning({ id: gameAnswers.id });
   const [report] = await tw.db
     .insert(questionReports)
@@ -231,29 +208,27 @@ async function plantCliScenario(): Promise<CliScenario> {
   };
 }
 
-/** Eşitlenecek dosya: her satır bir kuralı örnekler. */
 const MAIN_FILE_ROWS = [
   {
     letter: "a",
-    clue: "yeni ipucu",
-    accepted: ["yeni cevap", "eski cevap"],
+    clue: "new clue",
+    accepted: ["new answer", "old answer"],
     difficulty: 3,
-    style: "zipir",
-    source_madde_id: 2001,
+    style: "playful",
+    source_entry_id: 2001,
   },
   {
     letter: "b",
-    clue: "dosyanın istediği ipucu",
-    accepted: ["korunan cevap"],
+    clue: "file requested clue",
+    accepted: ["protected answer"],
     difficulty: 1,
-    source_madde_id: 2002,
+    source_entry_id: 2002,
   },
-  { letter: "c", skip: true, source_madde_id: 2003 },
-  { letter: "d", clue: "çok", accepted: ["çok cevap"], source_madde_id: 2004 },
-  { letter: "e", clue: "veritabanında yok", accepted: ["yeni soru cevabı"], source_madde_id: 2099 },
+  { letter: "c", skip: true, source_entry_id: 2003 },
+  { letter: "d", clue: "dup", accepted: ["dup answer"], source_entry_id: 2004 },
+  { letter: "e", clue: "missing in db", accepted: ["new question answer"], source_entry_id: 2099 },
 ];
 
-/** en havuzu: kaynak id satırdaki source_entry_id alanından okunur. */
 const EN_FILE_ROW = {
   letter: "a",
   clue: "english clue v2",
@@ -261,7 +236,6 @@ const EN_FILE_ROW = {
   source_entry_id: 2101,
 };
 
-/** Başka bir bağlantı `questions` tablosunu kilitler; CLI'nin kilit almasını engeller. */
 async function holdQuestionsLock(): Promise<Client> {
   const holder = new Client({ connectionString: tw.url });
   await holder.connect();
@@ -275,26 +249,11 @@ async function releaseQuestionsLock(holder: Client): Promise<void> {
   await holder.end();
 }
 
-// ---------------------------------------------------------------------------
-// Sahte PostgreSQL sunucusu — ad denetiminin BEGIN'den SONRA, yazan
-// bağlantının kendisinde yapıldığını kanıtlar (db:reset-pilot incelemesinden
-// kalan açık nokta; db:apply-command.ts iki komutun da motoru olduğu için
-// burada İKİ komut da denenir).
-//
-// Sunucu wire protokolünün (v3) kullanılan bölümünü konuşur: kimlik
-// doğrulamasız bağlantı, basit sorgu ('Q') ve drizzle'ın parametreli
-// sorguları için genişletilmiş protokol ('P','B','D','E','S'). Her deyimi
-// bağlantı başına kaydeder. İki kanıt bir arada:
-//   1. İlk deyim 'begin' olmalı; current_database() sorgusu ondan SONRA
-//      gelmeli ve bağlantı TEK olmalı (denetim, yazan bağlantının kendisinde).
-//   2. Sunucu BEGIN görülmeden sorulan current_database()'e BAŞKA bir ad
-//      döner. Denetim BEGIN'den önce taşınırsa komut o adı basar ve test
-//      düşer — kanıt, denetimin yerini gerçekten denetler.
-// ---------------------------------------------------------------------------
-
+// Fake PostgreSQL wire-protocol v3 server used to prove that `current_database()`
+// runs after BEGIN on the exact writing connection.
 class FakePgServer {
-  static readonly EARLY_NAME = "beginden-once-sahte-ad";
-  static readonly LATE_NAME = "beginden-sonra-gercek-ad";
+  static readonly EARLY_NAME = "fake-name-before-begin";
+  static readonly LATE_NAME = "real-name-after-begin";
 
   readonly connections: { statements: string[]; sawBegin: boolean }[] = [];
   private readonly server: Server;
@@ -306,19 +265,13 @@ class FakePgServer {
 
   get url(): string {
     const { port } = this.server.address() as AddressInfo;
-    // sslmode=disable: pg SSL isteği göndermeden düz protokole geçer.
     return `postgres://probe:probe@127.0.0.1:${port}/probe?sslmode=disable`;
   }
 
-  /**
-   * Dosyanın kaynak id'leriyle yapılan soru araması bu tek satırı bulur:
-   * id, harf, ipucu, zorluk, üslup, durum, zorluk kaynağı. İpucu dosyadakinden
-   * farklı, böylece komut gerçekten yazar.
-   */
-  static readonly QUESTION_ROW = ["1", "a", "sahte sunucudaki eski ipucu", "1", "plain", "active", "frequency"];
+  static readonly QUESTION_ROW = ["1", "a", "old clue on fake server", "1", "plain", "active", "frequency"];
 
   private static isQuestionLookup(query: string): boolean {
-    return /^select\b/i.test(query.trim()) && /from "questions"/.test(query) && /"source_madde_id"/.test(query);
+    return /^select\b/i.test(query.trim()) && /from "questions"/.test(query) && /"source_entry_id"/.test(query);
   }
 
   static async start(): Promise<FakePgServer> {
@@ -332,14 +285,11 @@ class FakePgServer {
     await new Promise<void>((resolve) => this.server.close(() => resolve()));
   }
 
-  /** CLI süreci bitince: bağlantıların hepsi kapandı mı? (deyimler kaydedilmiştir) */
   async settled(): Promise<void> {
     for (let i = 0; i < 200 && this.openSockets.size > 0; i++) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
-
-  // --- wire protokolü v3: pg'nin beklediği çerçeveleme ---
 
   private static int32(value: number): Buffer {
     const buffer = Buffer.alloc(4);
@@ -353,7 +303,6 @@ class FakePgServer {
     return buffer;
   }
 
-  /** Sunucu iletisi: [tür:1][uzunluk:4, kendisi dâhil][gövde]. */
   private static message(type: string, body: Buffer): Buffer {
     const head = Buffer.alloc(5);
     head.writeUInt8(type.charCodeAt(0), 0);
@@ -369,7 +318,6 @@ class FakePgServer {
     return FakePgServer.message("Z", Buffer.from("I"));
   }
 
-  /** Boş sonuçlu deyimler için CommandComplete etiketi. */
   private static tagFor(text: string): string {
     const first = text.trim().split(/\s+/)[0].toLowerCase();
     if (first === "begin") return "BEGIN";
@@ -398,7 +346,6 @@ class FakePgServer {
       pending = Buffer.concat([pending, chunk]);
       for (;;) {
         if (!startupDone) {
-          // Başlangıç paketi: [uzunluk:4][protokol kodu + parametreler].
           if (pending.length < 4) break;
           const length = pending.readUInt32BE(0);
           if (pending.length < length) break;
@@ -406,12 +353,11 @@ class FakePgServer {
           pending = pending.subarray(length);
           const code = body.length >= 4 ? body.readInt32BE(0) : 0;
           if (code === 80877103) {
-            // SSL isteği: düz protokolde devam.
             socket.write("N");
             continue;
           }
           startupDone = true;
-          socket.write(FakePgServer.message("R", FakePgServer.int32(0))); // AuthenticationOk
+          socket.write(FakePgServer.message("R", FakePgServer.int32(0)));
           socket.write(FakePgServer.message("S", Buffer.from("server_version\0" + "16.0\0")));
           socket.write(FakePgServer.message("S", Buffer.from("client_encoding\0" + "UTF8\0")));
           socket.write(FakePgServer.message("S", Buffer.from("DateStyle\0" + "ISO, MDY\0")));
@@ -430,13 +376,11 @@ class FakePgServer {
         pending = pending.subarray(1 + length);
 
         if (type === "X") {
-          // Terminate: istemci kapanıyor.
           socket.destroy();
           this.openSockets.delete(socket);
           break;
         }
         if (type === "Q") {
-          // Basit sorgu (parametresiz deyimler: begin, ad denetimi, kilitler).
           const text = body.subarray(0, body.indexOf(0)).toString("utf8");
           connection.statements.push(text);
           if (/^begin\b/i.test(text.trim())) connection.sawBegin = true;
@@ -452,7 +396,7 @@ class FakePgServer {
                   field,
                   FakePgServer.int32(0),
                   FakePgServer.int16(0),
-                  FakePgServer.int32(25), // text
+                  FakePgServer.int32(25),
                   FakePgServer.int16(-1),
                   FakePgServer.int32(-1),
                   FakePgServer.int16(0),
@@ -468,17 +412,15 @@ class FakePgServer {
           continue;
         }
         if (type === "P") {
-          // Genişletilmiş protokol (parametreli drizzle sorguları):
-          // Parse → Bind → Describe → Execute → Sync.
-          const offset = body.indexOf(0) + 1; // deyim adını atla
+          const offset = body.indexOf(0) + 1;
           const query = body.subarray(offset, body.indexOf(0, offset)).toString("utf8");
           connection.statements.push(query);
           lastParsed = query;
-          socket.write(FakePgServer.message("1", Buffer.alloc(0))); // ParseComplete
+          socket.write(FakePgServer.message("1", Buffer.alloc(0)));
           continue;
         }
         if (type === "B") {
-          socket.write(FakePgServer.message("2", Buffer.alloc(0))); // BindComplete
+          socket.write(FakePgServer.message("2", Buffer.alloc(0)));
           continue;
         }
         if (type === "D") {
@@ -488,7 +430,7 @@ class FakePgServer {
                 Buffer.from(`c${i}\0`),
                 FakePgServer.int32(0),
                 FakePgServer.int16(0),
-                FakePgServer.int32(25), // text
+                FakePgServer.int32(25),
                 FakePgServer.int16(-1),
                 FakePgServer.int32(-1),
                 FakePgServer.int16(0),
@@ -496,7 +438,6 @@ class FakePgServer {
             );
             socket.write(FakePgServer.message("T", Buffer.concat([FakePgServer.int16(columns.length), ...columns])));
           } else {
-            // NoData: sorgu satır döndürmez; istemci boş sonuç okur.
             socket.write(FakePgServer.message("n", Buffer.alloc(0)));
           }
           continue;
@@ -526,129 +467,119 @@ class FakePgServer {
 }
 
 describe("db/sync-clues-cli", () => {
-  it("bayraksız çağrı kuru çalışmadır: hedefi ve kesin sayıları basar, hiçbir şeyi değiştirmez", async () => {
+  it("runs as a dry run without flags and changes nothing", async () => {
     const { status, output } = runCli([clueFile]);
 
     expect(status).toBe(0);
-    expect(output).toContain("KURU ÇALIŞMA");
-    // Hedef GERÇEK bağlantıdan: pg'nin bağlandığı host:port ve veritabanı adı.
-    expect(output).toContain(`Hedef : ${tw.hostLabel} / ${tw.name}`);
+    expect(output).toContain("DRY RUN");
+    expect(output).toContain(`Target : ${tw.hostLabel} / ${tw.name}`);
     expect(output).toContain("locale: tr");
-    // Tek kullanımlık veritabanı: basılan sayılar bizim satırlarımız.
-    expect(output).toMatch(/ipucu\s+: 1\b/);
-    expect(output).toMatch(/zorluk\s+: 1\b/);
-    expect(output).toMatch(/üslup\s+: 1\b/);
-    expect(output).toMatch(/kabul cevabı \(eklendi\)\s*: 2\b/);
-    expect(output).toMatch(/kabul cevabı \(değişti\)\s*: 1\b/);
-    expect(output).toMatch(/kabul cevabı \(silindi\)\s*: 2\b/);
-    // Her değişen ipucu eski ve yeni metniyle basılır.
-    expect(output).toContain('"eski ipucu" → "yeni ipucu"');
-    // Koruma ve listeler.
-    expect(output).toContain("canlı moderatör revizyonu");
-    expect(output).toContain("zorluk kaynağı 'play'");
-    expect(output).toContain("db:seed gerekir");
-    expect(output).toContain("sorular");
-    expect(output).toContain("skip ipucu");
-    // Uygulama tarifi gerçek adı, durdurma uyarısı da aynı yerde.
+    expect(output).toMatch(/clue\s+: 1\b/);
+    expect(output).toMatch(/difficulty\s+: 1\b/);
+    expect(output).toMatch(/style\s+: 1\b/);
+    expect(output).toMatch(/accepted answers \(added\)\s*: 2\b/);
+    expect(output).toMatch(/accepted answers \(changed\)\s*: 1\b/);
+    expect(output).toMatch(/accepted answers \(removed\)\s*: 2\b/);
+    expect(output).toContain('"old clue" -> "new clue"');
+    expect(output).toContain("live moderator revision");
+    expect(output).toContain("difficulty source is 'play'");
+    expect(output).toContain("requires db:seed");
+    expect(output).toContain("questions");
+    expect(output).toContain("skip clue");
     expect(output).toContain(`--apply --confirm ${tw.name}`);
-    expect(output).toContain("önce uygulamayı durdurun");
+    expect(output).toContain("stop the app first");
 
-    // --- kuru çalışma: hiçbir şey değişmedi ---
     const [qMain] = await tw.db.select().from(questions).where(eq(questions.id, f.qMain));
-    expect(qMain.clue).toBe("eski ipucu");
+    expect(qMain.clue).toBe("old clue");
     expect(qMain.difficulty).toBe(2);
     expect(
       (await tw.db.select({ id: acceptedAnswers.id }).from(acceptedAnswers).where(eq(acceptedAnswers.questionId, f.qMain))).length,
     ).toBe(3);
   });
 
-  it("--apply --confirm olmadan reddedilir: exit 1, hiçbir şey değişmez", async () => {
+  it("refuses --apply without --confirm", async () => {
     const { status, output } = runCli([clueFile, "--apply"]);
 
     expect(status).toBe(1);
     expect(output).toContain("--confirm");
-    expect((await tw.db.select({ clue: questions.clue }).from(questions).where(eq(questions.id, f.qMain)))[0].clue).toBe("eski ipucu");
+    expect((await tw.db.select({ clue: questions.clue }).from(questions).where(eq(questions.id, f.qMain)))[0].clue).toBe("old clue");
   });
 
-  it("--confirm --apply olmadan reddedilir: kuru çalışma zaten güvenli", async () => {
+  it("rejects --confirm without --apply", async () => {
     const { status, output } = runCli([clueFile, "--confirm", tw.name]);
 
     expect(status).toBe(1);
-    expect(output).toContain("yalnızca --apply ile");
+    expect(output).toContain("only meaningful with --apply");
   });
 
-  it("--confirm bir değer ister", async () => {
+  it("requires a value for --confirm", async () => {
     const { status, output } = runCli([clueFile, "--apply", "--confirm"]);
 
     expect(status).toBe(1);
-    expect(output).toContain("--confirm bir değer ister");
+    expect(output).toContain("--confirm requires a value");
   });
 
-  it("--apply yanlış adla reddedilir: doğru ad söylenir, verilen değer YANKILANMAZ", async () => {
-    const wrong = "kesinlikle-baska-bir-veritabani";
+  it("refuses --apply with wrong database name without echoing the given value", async () => {
+    const wrong = "definitely-another-database";
 
     const { status, output } = runCli([clueFile, "--apply", "--confirm", wrong]);
 
     expect(status).toBe(1);
-    expect(output).toContain("eşleşmiyor");
+    expect(output).toContain("does not match");
     expect(output).toContain(`--confirm ${tw.name}`);
     expect(output).not.toContain(wrong);
-    expect((await tw.db.select({ clue: questions.clue }).from(questions).where(eq(questions.id, f.qMain)))[0].clue).toBe("eski ipucu");
+    expect((await tw.db.select({ clue: questions.clue }).from(questions).where(eq(questions.id, f.qMain)))[0].clue).toBe("old clue");
   });
 
-  it("bilinmeyen bayrağın ve bağlantı dizisi görünümlü argümanın değeri YANKILANMAZ", async () => {
-    const secret = "gizli-baglanti-dizisi-degeri";
+  it("never echoes unknown flag values or invalid paths/locales", async () => {
+    const secret = "secret-connection-string-value";
 
-    // Bilinmeyen bayrak.
     const flag = runCli([clueFile, `--aply=${secret}`]);
     expect(flag.status).toBe(1);
-    expect(flag.output).toContain("Bilinmeyen seçenek");
+    expect(flag.output).toContain("Unknown option");
     expect(flag.output).not.toContain(secret);
 
-    // Konumsal argüman olarak yapıştırılmış bağlantı dizisi: dosya yolu
-    // olamaz, değer basılmadan reddedilir.
     const positional = runCli([`postgres://u:${secret}@127.0.0.1:5/db`]);
     expect(positional.status).toBe(1);
-    expect(positional.output).toContain("Dosya okunamadı");
+    expect(positional.output).toContain("Could not read path");
     expect(positional.output).not.toContain(secret);
 
-    // Geçersiz --locale değeri de yankılanmaz.
     const locale = runCli([clueFile, `--locale=${secret}`]);
     expect(locale.status).toBe(1);
-    expect(locale.output).toContain("Geçersiz --locale");
+    expect(locale.output).toContain("Invalid --locale");
     expect(locale.output).not.toContain(secret);
   });
 
-  it("--help belgelenen biçimi basar ve veritabanına bağlanmaz", async () => {
+  it("prints help without connecting to the database", async () => {
     const { status, output } = runCli(["--help"], UNREACHABLE_URL);
 
     expect(status).toBe(0);
     expect(output).toContain("npm run -s db:sync-clues");
-    expect(output).toContain("ÖNCE uygulamayı durdurun");
-    expect(output).not.toContain("İpucu eşitleme durdu");
+    expect(output).toContain("Stop the app first");
+    expect(output).not.toContain("Clue sync stopped");
   });
 
-  it("dosya okunamadıysa bağlanmadan exit 1", async () => {
-    const missing = join(tempDir, "yok.jsonl");
+  it("exits 1 before connecting when file cannot be read", async () => {
+    const missing = join(tempDir, "missing.jsonl");
     const { status, output } = runCli([missing], UNREACHABLE_URL);
 
     expect(status).toBe(1);
-    expect(output).toContain("Dosya okunamadı: 1. yol");
-    expect(output).not.toContain("İpucu eşitleme durdu");
+    expect(output).toContain("Could not read path #1");
+    expect(output).not.toContain("Clue sync stopped");
   });
 
-  it("klasör verilince içindeki .jsonl dosyaları okunur, öbürleri okunmaz", async () => {
-    const dir = join(tempDir, "klasor");
+  it("reads only .jsonl files when given a directory", async () => {
+    const dir = join(tempDir, "dir");
     mkdirSync(dir);
     copyFileSync(clueFile, join(dir, "a.jsonl"));
-    writeFileSync(join(dir, "notlar.txt"), "json değil");
-    mkdirSync(join(dir, "alt.jsonl"));
+    writeFileSync(join(dir, "notes.txt"), "not json");
+    mkdirSync(join(dir, "subdir.jsonl"));
 
     const { status, output } = runCli([dir], tw.url);
 
     expect(status).toBe(0);
-    expect(output).toContain("Dosyalar (1):");
-    expect(output).toContain("KURU ÇALIŞMA");
+    expect(output).toContain("Files (1):");
+    expect(output).toContain("DRY RUN");
   });
 
   it.each([
@@ -659,30 +590,27 @@ describe("db/sync-clues-cli", () => {
     ["08006", false],
     ["ECONNRESET", false],
     [undefined, false],
-  ])("COMMIT hatası %s: kesin reddedildi mi → %s", (code, rejected) => {
+  ])("commitWasRejected(%s) -> %s", (code, rejected) => {
     expect(commitWasRejected(code)).toBe(rejected);
   });
 
-  it("ad denetimi kilitlerden ÖNCE yapılır: kilit tutulurken yanlış ad anında reddedilir", async () => {
+  it("checks database name before acquiring table locks", async () => {
     const holder = await holdQuestionsLock();
 
     try {
-      // Kilit elimizde. Ad denetimi LOCK TABLE'dan önce olsaydı bu çağrı
-      // kilit beklemeden (5 saniye lock_timeout'u harcamadan) reddedilirdi;
-      // sonra olsaydı önce kilit süresi dolardı. Red mesajı kanıttır.
-      const { status, output } = runCli([clueFile, "--apply", "--confirm", "yanlis-ad"]);
+      const { status, output } = runCli([clueFile, "--apply", "--confirm", "wrong-name"]);
 
       expect(status).toBe(1);
-      expect(output).toContain("eşleşmiyor");
-      expect(output).not.toContain("Uygulamayı durdurup tekrar deneyin");
+      expect(output).toContain("does not match");
+      expect(output).not.toContain("Stop the app and try again");
     } finally {
       await releaseQuestionsLock(holder);
     }
-    expect((await tw.db.select({ clue: questions.clue }).from(questions).where(eq(questions.id, f.qMain)))[0].clue).toBe("eski ipucu");
+    expect((await tw.db.select({ clue: questions.clue }).from(questions).where(eq(questions.id, f.qMain)))[0].clue).toBe("old clue");
   });
 
   it(
-    "başka bağlantı kilidi tutuyorsa --apply hiçbir şeyi değiştirmeden durur",
+    "aborts cleanly when another connection holds a table lock",
     { timeout: 20_000 },
     async () => {
       const holder = await holdQuestionsLock();
@@ -690,99 +618,89 @@ describe("db/sync-clues-cli", () => {
       try {
         const { status, output, elapsedMs } = runCli([clueFile, "--apply", "--confirm", tw.name]);
 
-        // Kısa lock_timeout yüzünden saniyeler içinde temiz duruş (5 sn kilit
-        // zaman aşımı + süreç başlatma).
         expect(elapsedMs).toBeLessThan(15_000);
         expect(status).toBe(1);
-        expect(output).toContain("Uygulamayı durdurup tekrar deneyin");
+        expect(output).toContain("Stop the app and try again");
         expect(output).toContain("55P03");
       } finally {
         await releaseQuestionsLock(holder);
       }
-      expect((await tw.db.select({ clue: questions.clue }).from(questions).where(eq(questions.id, f.qMain)))[0].clue).toBe("eski ipucu");
+      expect((await tw.db.select({ clue: questions.clue }).from(questions).where(eq(questions.id, f.qMain)))[0].clue).toBe("old clue");
     },
   );
 
   it(
-    "gerçek --apply --confirm işler; id'ler ve ona bağlı oyun verisi yerinde kalır; ikinci koşu hiçbir şey bulmaz",
+    "applies changes in place preserving question IDs and reports zeroes on the second run",
     { timeout: 20_000 },
     async () => {
       const first = runCli([clueFile, "--apply", "--confirm", tw.name]);
       expect(first.status).toBe(0);
-      expect(first.output).toContain("UYGULANDI");
+      expect(first.output).toContain("APPLIED");
 
-      // --- değişen soru: YERİNDE güncellendi ---
       const [qMain] = await tw.db.select().from(questions).where(eq(questions.id, f.qMain));
       expect(qMain).toMatchObject({
         id: f.qMain,
         locale: "tr",
         letter: "a",
-        clue: "yeni ipucu",
+        clue: "new clue",
         difficulty: 3,
-        style: "zipir",
+        style: "playful",
         status: "active",
-        sourceMaddeId: 2001,
+        sourceEntryId: 2001,
       });
 
-      // Cevaplar: eklenen kanonik, kalan aynı satırda (id durur) ama artık
-      // kanonik değil, silinen gitti, moderatörünki hiç dokunulmadı.
       const answers = await tw.db
         .select({ answerText: acceptedAnswers.answerText, origin: acceptedAnswers.origin, isCanonical: acceptedAnswers.isCanonical })
         .from(acceptedAnswers)
         .where(eq(acceptedAnswers.questionId, f.qMain))
         .orderBy(acceptedAnswers.id);
       expect(answers).toEqual([
-        { answerText: "eski cevap", origin: "seed", isCanonical: false },
-        { answerText: "mod cevabı", origin: "moderator", isCanonical: false },
-        { answerText: "yeni cevap", origin: "seed", isCanonical: true },
+        { answerText: "old answer", origin: "seed", isCanonical: false },
+        { answerText: "mod answer", origin: "moderator", isCanonical: false },
+        { answerText: "new answer", origin: "seed", isCanonical: true },
       ]);
       const [keptRow] = await tw.db.select().from(acceptedAnswers).where(eq(acceptedAnswers.id, f.mainAnswerId));
-      expect(keptRow.answerText).toBe("eski cevap");
+      expect(keptRow.answerText).toBe("old answer");
       expect(keptRow.isCanonical).toBe(false);
 
-      // --- korunan soru: ipucu da zorluk da yazılmadı ---
       const [qProt] = await tw.db.select().from(questions).where(eq(questions.id, f.qProt));
-      expect(qProt).toMatchObject({ clue: "korunan ipucu", difficulty: 2, difficultySource: "play" });
+      expect(qProt).toMatchObject({ clue: "protected clue", difficulty: 2, difficultySource: "play" });
       const protAnswers = await tw.db
         .select({ answerText: acceptedAnswers.answerText, isCanonical: acceptedAnswers.isCanonical })
         .from(acceptedAnswers)
         .where(eq(acceptedAnswers.questionId, f.qProt));
-      expect(protAnswers).toEqual([{ answerText: "korunan cevap", isCanonical: true }]);
+      expect(protAnswers).toEqual([{ answerText: "protected answer", isCanonical: true }]);
 
-      // --- id'ye bağlı oyun verisi geçerli kaldı ---
       const [gameAnswer] = await tw.db.select().from(gameAnswers).where(eq(gameAnswers.id, f.sessionRow.answerId));
       expect(gameAnswer.questionId).toBe(f.qMain);
       const [report] = await tw.db.select().from(questionReports).where(eq(questionReports.id, f.sessionRow.reportId));
       expect(report.questionId).toBe(f.qMain);
 
-      // --- veritabanında olmayan satır SORU OLARAK EKLENMEDİ ---
       expect(
-        (await tw.db.select({ id: questions.id }).from(questions).where(eq(questions.sourceMaddeId, 2099))).length,
+        (await tw.db.select({ id: questions.id }).from(questions).where(eq(questions.sourceEntryId, 2099))).length,
       ).toBe(0);
 
-      // --- ikinci koşu: hiçbir değişiklik bulmaz ---
       const second = runCli([clueFile, "--apply", "--confirm", tw.name]);
       expect(second.status).toBe(0);
-      expect(second.output).toMatch(/ipucu\s+: 0\b/);
-      expect(second.output).toMatch(/zorluk\s+: 0\b/);
-      expect(second.output).toMatch(/üslup\s+: 0\b/);
-      expect(second.output).toMatch(/kabul cevabı \(eklendi\)\s*: 0\b/);
-      expect(second.output).toMatch(/kabul cevabı \(değişti\)\s*: 0\b/);
-      expect(second.output).toMatch(/kabul cevabı \(silindi\)\s*: 0\b/);
-      // insan kararlık listeler kalır: onlar bu komutun işi değil.
-      expect(second.output).toContain("db:seed gerekir");
-      expect(second.output).toContain("skip ipucu");
-      expect(second.output).toContain("canlı moderatör revizyonu");
+      expect(second.output).toMatch(/clue\s+: 0\b/);
+      expect(second.output).toMatch(/difficulty\s+: 0\b/);
+      expect(second.output).toMatch(/style\s+: 0\b/);
+      expect(second.output).toMatch(/accepted answers \(added\)\s*: 0\b/);
+      expect(second.output).toMatch(/accepted answers \(changed\)\s*: 0\b/);
+      expect(second.output).toMatch(/accepted answers \(removed\)\s*: 0\b/);
+      expect(second.output).toContain("requires db:seed");
+      expect(second.output).toContain("skip clue");
+      expect(second.output).toContain("live moderator revision");
     },
   );
 
-  it("--locale en havuzu source_entry_id ile eşitler, tr havuzuna dokunmaz", { timeout: 20_000 }, async () => {
+  it("syncs --locale en by source_entry_id without touching Turkish pool", { timeout: 20_000 }, async () => {
     const { status, output } = runCli([enFile, "--locale", "en", "--apply", "--confirm", tw.name]);
 
     expect(status).toBe(0);
     expect(output).toContain("locale: en");
-    expect(output).toMatch(/ipucu\s+: 1\b/);
-    expect(output).toMatch(/kabul cevabı \(eklendi\)\s*: 1\b/);
+    expect(output).toMatch(/clue\s+: 1\b/);
+    expect(output).toMatch(/accepted answers \(added\)\s*: 1\b/);
 
     const [qEn] = await tw.db.select().from(questions).where(eq(questions.id, f.qEn));
     expect(qEn.clue).toBe("english clue v2");
@@ -796,57 +714,47 @@ describe("db/sync-clues-cli", () => {
       { answerText: "new answer", isCanonical: true },
     ]);
 
-    // tr havuzu aynı koşudan çıkmadı.
     const [qMain] = await tw.db.select({ clue: questions.clue }).from(questions).where(eq(questions.id, f.qMain));
-    expect(qMain.clue).toBe("yeni ipucu");
+    expect(qMain.clue).toBe("new clue");
   });
 
-  it("erişilemeyen sunucu saniyeler içinde exit 1 ile biter ve adresi basmaz", async () => {
+  it("exits 1 within seconds on unreachable server without printing address or credentials", async () => {
     const { status, output, elapsedMs } = runCli([clueFile], UNREACHABLE_URL);
 
     expect(status).toBe(1);
     expect(elapsedMs).toBeLessThan(10_000);
-    expect(output).toContain("Sunucuya bağlanılamadı");
-    // Hata iletisi basılmaz: içinde adres ve kimlik bilgisi olabilir.
+    expect(output).toContain("Could not connect to server");
     expect(output).not.toContain("rolla:rolla");
     expect(output).not.toContain("127.0.0.1:1");
   });
 
-  it("bağlantıyı kabul edip susan sunucuda asılı kalmaz", { timeout: 30_000 }, async () => {
+  it("does not hang on a server that accepts TCP and stays silent", { timeout: 30_000 }, async () => {
     const silent = createTcpServer(() => {});
     await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
     const { port } = silent.address() as AddressInfo;
 
     try {
-      const { status, output } = runCli([clueFile], `postgres://rolla:gizli-parola@127.0.0.1:${port}/x`);
+      const { status, output } = runCli([clueFile], `postgres://rolla:secret-pw@127.0.0.1:${port}/x`);
 
       expect(status).toBe(1);
-      expect(output).toContain("İpucu eşitleme durdu");
-      expect(output).not.toContain("gizli-parola");
+      expect(output).toContain("Clue sync stopped");
+      expect(output).not.toContain("secret-pw");
     } finally {
       silent.close();
     }
   });
 
-  it("bozuk DATABASE_URL ham hata bastırmaz", async () => {
-    const { status, output } = runCli([clueFile], "postgres://rolla:gizli-parola@[bozuk/x");
+  it("does not print raw errors on malformed DATABASE_URL", async () => {
+    const { status, output } = runCli([clueFile], "postgres://rolla:secret-pw@[broken/x");
 
     expect(status).toBe(1);
-    expect(output).toContain("İpucu eşitleme durdu");
-    expect(output).not.toContain("gizli-parola");
+    expect(output).toContain("Clue sync stopped");
+    expect(output).not.toContain("secret-pw");
   });
 });
 
-// ---------------------------------------------------------------------------
-// Ad denetiminin yeri (db:reset-pilot incelemesinden kalan açık nokta):
-// BEGIN'den SONRA, yazan bağlantının kendisinde. db:apply-command.ts iki
-// komutun da motoru olduğu için iki komut da burada denenir. Sahte sunucu
-// BEGIN görülmedikçe doğru adı söylemez; denetim BEGIN'den önce taşınırsa
-// ya da başka bir bağlantıya kayarsa bu test düşer.
-// ---------------------------------------------------------------------------
-
-describe("ad denetimi BEGIN'den sonra, yazan bağlantıda", () => {
-  it("db:reset-pilot: ilk deyim begin, ad sorgusu ondan sonra, bağlantı tek", { timeout: 30_000 }, async () => {
+describe("database name check runs after BEGIN on the writing connection", () => {
+  it("db:reset-pilot runs begin, then current_database(), on a single connection", { timeout: 30_000 }, async () => {
     const fake = await FakePgServer.start();
 
     try {
@@ -854,9 +762,7 @@ describe("ad denetimi BEGIN'den sonra, yazan bağlantıda", () => {
       await fake.settled();
 
       expect(result.status).toBe(0);
-      expect(result.output).toContain("KURU ÇALIŞMA");
-      // Yazan bağlantı denetlenen bağlantının kendisi: ikinci bir TCP
-      // bağlantısı açılmadı.
+      expect(result.output).toContain("DRY RUN");
       expect(fake.connections).toHaveLength(1);
 
       const statements = fake.connections[0].statements;
@@ -864,8 +770,6 @@ describe("ad denetimi BEGIN'den sonra, yazan bağlantıda", () => {
       const checkIndex = statements.findIndex((statement) => statement.includes("current_database"));
       expect(checkIndex).toBeGreaterThan(0);
 
-      // Sunucu adı ancak BEGIN'den sonra doğru söylenir: komutun bastığı
-      // hedef, denetimin BEGIN'den sonra yapıldığının ta kendisidir.
       expect(result.output).toContain(FakePgServer.LATE_NAME);
       expect(result.output).not.toContain(FakePgServer.EARLY_NAME);
     } finally {
@@ -873,7 +777,7 @@ describe("ad denetimi BEGIN'den sonra, yazan bağlantıda", () => {
     }
   });
 
-  it("db:sync-clues: ilk deyim begin, ad sorgusu ondan sonra, bağlantı tek", { timeout: 30_000 }, async () => {
+  it("db:sync-clues runs begin, then current_database(), on a single connection", { timeout: 30_000 }, async () => {
     const fake = await FakePgServer.start();
 
     try {
@@ -881,7 +785,7 @@ describe("ad denetimi BEGIN'den sonra, yazan bağlantıda", () => {
       await fake.settled();
 
       expect(result.status).toBe(0);
-      expect(result.output).toContain("KURU ÇALIŞMA");
+      expect(result.output).toContain("DRY RUN");
       expect(fake.connections).toHaveLength(1);
 
       const statements = fake.connections[0].statements;
@@ -896,13 +800,10 @@ describe("ad denetimi BEGIN'den sonra, yazan bağlantıda", () => {
     }
   });
 
-  // Uygulama yolu ayrıca: yalnız --apply'daki denetim BEGIN'den önce taşınsaydı
-  // yukarıdaki kuru çalışmalar bunu görmezdi. --confirm, sunucunun BEGIN'den
-  // ÖNCE söylediği ad: erken soran komut onu doğru sanıp yazmaya başlardı.
   it.each([
     ["db:reset-pilot", "db/reset-pilot-cli.ts", []],
-    ["db:sync-clues", "db/sync-clues-cli.ts", ["dosya"]],
-  ])("%s --apply: ad BEGIN'den sonra sorulur, tutmazsa tek deyim daha çalışmaz", { timeout: 30_000 }, async (_name, cli, files) => {
+    ["db:sync-clues", "db/sync-clues-cli.ts", ["file"]],
+  ])("%s --apply checks database name after BEGIN and aborts immediately on mismatch", { timeout: 30_000 }, async (_name, cli, files) => {
     const fake = await FakePgServer.start();
 
     try {
@@ -911,7 +812,7 @@ describe("ad denetimi BEGIN'den sonra, yazan bağlantıda", () => {
       await fake.settled();
 
       expect(result.status).toBe(1);
-      expect(result.output).toContain(`Beklenen: --confirm ${FakePgServer.LATE_NAME}`);
+      expect(result.output).toContain(`Expected: --confirm ${FakePgServer.LATE_NAME}`);
       expect(fake.connections).toHaveLength(1);
       const statements = fake.connections[0].statements.map((statement) => statement.trim().toLowerCase());
       expect(statements).toEqual(["begin", expect.stringContaining("current_database"), "rollback"]);
@@ -922,8 +823,8 @@ describe("ad denetimi BEGIN'den sonra, yazan bağlantıda", () => {
 
   it.each([
     ["db:reset-pilot", "db/reset-pilot-cli.ts", [], "delete from"],
-    ["db:sync-clues", "db/sync-clues-cli.ts", ["dosya"], 'update "questions" set "clue"'],
-  ])("%s --apply: denetim, iş ve COMMIT aynı bağlantıda, bu sırayla", { timeout: 30_000 }, async (_name, cli, files, work) => {
+    ["db:sync-clues", "db/sync-clues-cli.ts", ["file"], 'update "questions" set "clue"'],
+  ])("%s --apply executes check, work, and COMMIT in order on one connection", { timeout: 30_000 }, async (_name, cli, files, work) => {
     const fake = await FakePgServer.start();
 
     try {
@@ -944,59 +845,47 @@ describe("ad denetimi BEGIN'den sonra, yazan bağlantıda", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Belgelenen biçim `npm run -s ...`: npm -s olmadan komutu argümanlarıyla
-// birlikte ekrana basar — argümanlara yapıştırılmış parola ekrana gelir.
-// İki komut da belgelenen biçimle, parola görünümlü yanlış argümanla
-// çağrılır ve parolanın çıktının HİÇBİR yerinde olmadığı kanıtlanır.
-// ---------------------------------------------------------------------------
-
-describe("belgelenen biçim: npm run -s", () => {
-  /** npm'i platformuna uygun çağırır; çıkış kodu ve birleşik çıktıyı döner. */
+describe("documented invocation: npm run -s", () => {
   function runNpm(script: string, arg: string, silent: boolean) {
     const started = Date.now();
     const result = spawnSync("npm", ["run", ...(silent ? ["-s"] : []), script, "--", arg], {
       encoding: "utf8",
       timeout: 120_000,
-      // CLI bilinmeyen bayrakta bağlanmadan çıkıyor; yine de gerçek olmayan
-      // hedef verelim, yanlışlıkla bir yere bağlanmasın.
       shell: process.platform === "win32",
       env: { ...process.env, DATABASE_URL: UNREACHABLE_URL },
     });
     return { status: result.status, output: `${result.stdout}\n${result.stderr}`, elapsedMs: Date.now() - started };
   }
 
-  it("db:reset-pilot: parola görünümlü yanlış argüman çıktının hiçbir yerinde değil", () => {
-    const secret = "gizli-parola-npm-reset-pilot";
+  it("db:reset-pilot never echoes secret-looking unknown flag", () => {
+    const secret = "secret-pw-npm-reset-pilot";
     const { status, output } = runNpm("db:reset-pilot", `--aply=${secret}`, true);
 
     expect(status).toBe(1);
-    expect(output).toContain("Bilinmeyen seçenek");
+    expect(output).toContain("Unknown option");
     expect(output).not.toContain(secret);
   });
 
-  it("db:sync-clues: parola görünümlü yanlış argüman çıktının hiçbir yerinde değil", () => {
-    const secret = "gizli-parola-npm-sync-clues";
+  it("db:sync-clues never echoes secret-looking unknown flag", () => {
+    const secret = "secret-pw-npm-sync-clues";
     const { status, output } = runNpm("db:sync-clues", `--aply=${secret}`, true);
 
     expect(status).toBe(1);
-    expect(output).toContain("Bilinmeyen seçenek");
+    expect(output).toContain("Unknown option");
     expect(output).not.toContain(secret);
   });
 
-  it("db:sync-clues: dosya yolu yerine yapıştırılmış parola çıktının hiçbir yerinde değil", () => {
-    const secret = "gizli-parola-npm-yol";
+  it("db:sync-clues never echoes secret-looking positional path", () => {
+    const secret = "secret-pw-npm-path";
     const { status, output } = runNpm("db:sync-clues", secret, true);
 
     expect(status).toBe(1);
-    expect(output).toContain("Dosya okunamadı");
+    expect(output).toContain("Could not read path");
     expect(output).not.toContain(secret);
   });
 
-  it("-s olmasaydı npm argümanı basardı: kuralın nedeni kanıtlanır", () => {
-    // Karşıt deney: aynı çağrı -s olmadan npm'in komut yankısında parolayı
-    // GÖSTERİR. Belgelenen biçimin -s'si tam bunu engeller.
-    const secret = "gizli-parola-npm-yanki";
+  it("without -s npm would echo the flag argument", () => {
+    const secret = "secret-pw-npm-echo";
     const { output } = runNpm("db:sync-clues", `--aply=${secret}`, false);
 
     expect(output).toContain(secret);

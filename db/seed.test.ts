@@ -1,5 +1,5 @@
-// DB'ye dokunuyor: hedef yerel değilse çalışmayı reddeder. DB'ye dokunan ilk
-// import'tan ÖNCE gelmek zorunda (bkz. tests/db-test-guard.test.ts).
+// Touches the database: refuses to run unless DATABASE_URL targets localhost.
+// Must be imported before any DB-touching module (see tests/db-test-guard.test.ts).
 import "../tests/support/require-local-database";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -11,26 +11,13 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { db } from "../lib/db";
 import { acceptedAnswers, questions } from "./schema";
 
-/**
- * db/seed.ts bir komut satırı script'idir: import edilince çalışır. Bu
- * yüzden test GERÇEK çağrıyla (node --import tsx db/seed.ts ...) denedikten
- * sonra sonucu veritabanından okur — .env zaten rolla_test'i gösterir.
- *
- * İki dil aynı kaynak id'yi (OVERLAP_ID) ve aynı ipucu metnini taşır: TDK
- * madde id'leri ile WordNet entry id'leri çakıştığı için yinelenme denetimi
- * locale'i de içermezse ikinci satır sessizce atlanırdı. OVERLAP_ID iki
- * sözlüğün de id aralığının çok üzerindedir; temizlik yalnız bu satırlara
- * dokunur.
- */
-
 const OVERLAP_ID = 9_000_101;
-const CLUE = "seed denemesi: iki dil aynı id ve ipucu taşır";
+const CLUE = "seed test: same source_entry_id and clue across locales";
 
 const tempDir = mkdtempSync(join(tmpdir(), "rolla-seed-test-"));
 const enFile = join(tempDir, "en.jsonl");
 const trFile = join(tempDir, "tr.jsonl");
 
-/** Her deneme taze dosyayla başlar; satırlar afterEach'te DB'den silinir. */
 beforeEach(() => {
   writeFileSync(enFile, `${JSON.stringify({
     letter: "a",
@@ -42,22 +29,20 @@ beforeEach(() => {
     letter: "a",
     clue: CLUE,
     accepted: ["alfa"],
-    source_madde_id: OVERLAP_ID,
+    source_entry_id: OVERLAP_ID,
   })}\n`);
 });
 
-/** status !== 0 olduğunda çıktıyla birlikte patlar; aksi hâlde çıktıyı döner. */
 function runSeed(args: string[]): string {
   const result = spawnSync(process.execPath, ["--import", "tsx", "db/seed.ts", ...args], {
     encoding: "utf8",
   });
   if (result.status !== 0) {
-    throw new Error(`db/seed.ts ${args.join(" ")} başarısız:\n${result.stdout}\n${result.stderr}`);
+    throw new Error(`db/seed.ts ${args.join(" ")} failed:\n${result.stdout}\n${result.stderr}`);
   }
   return `${result.stdout}\n${result.stderr}`;
 }
 
-/** Ham sonuç: hatanın beklendiği denemeler için. */
 function tryRunSeed(args: string[]) {
   const result = spawnSync(process.execPath, ["--import", "tsx", "db/seed.ts", ...args], {
     encoding: "utf8",
@@ -68,17 +53,16 @@ function tryRunSeed(args: string[]) {
   };
 }
 
-/** Yalnız bu testin satırları: OVERLAP_ID + o ipucu metni. */
 const seededRows = () =>
   db
     .select()
     .from(questions)
-    .where(and(eq(questions.sourceMaddeId, OVERLAP_ID), eq(questions.clue, CLUE)));
+    .where(and(eq(questions.sourceEntryId, OVERLAP_ID), eq(questions.clue, CLUE)));
 
 afterEach(async () => {
   await db
     .delete(questions)
-    .where(and(eq(questions.sourceMaddeId, OVERLAP_ID), eq(questions.clue, CLUE)));
+    .where(and(eq(questions.sourceEntryId, OVERLAP_ID), eq(questions.clue, CLUE)));
 });
 
 afterAll(() => {
@@ -86,7 +70,7 @@ afterAll(() => {
 });
 
 describe("db/seed --locale en", () => {
-  it("İngilizce satırı yazar: source_entry_id, locale='en', difficulty_source='frequency'", async () => {
+  it("writes an English row with source_entry_id, locale='en', difficulty_source='frequency'", async () => {
     const output = runSeed([enFile, "draft", "--locale", "en"]);
     expect(output).toContain("locale: en");
 
@@ -94,12 +78,11 @@ describe("db/seed --locale en", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       locale: "en",
-      sourceMaddeId: OVERLAP_ID,
+      sourceEntryId: OVERLAP_ID,
       difficultySource: "frequency",
       status: "draft",
     });
 
-    // Kabul cevabı da yazıldı; cascade temizlikte onunla gider.
     const answers = await db
       .select()
       .from(acceptedAnswers)
@@ -107,7 +90,7 @@ describe("db/seed --locale en", () => {
     expect(answers.map((a) => a.answerText)).toEqual(["alpha"]);
   });
 
-  it("aynı dosyayı ikinci kez çalıştırmak hiçbir şey eklemez", async () => {
+  it("is idempotent on repeated runs", async () => {
     runSeed([enFile, "draft", "--locale", "en"]);
     const before = await seededRows();
 
@@ -118,11 +101,9 @@ describe("db/seed --locale en", () => {
     expect(after[0].id).toBe(before[0].id);
   });
 
-  it("bayraksız çağrı Türkçedir ve çakışan id+ipucu ayrı dilde ayrı satır olur", async () => {
+  it("defaults to Turkish and keeps overlapping source_entry_id + clue separate by locale", async () => {
     runSeed([enFile, "draft", "--locale", "en"]);
 
-    // Türkçe satır aynı id ve ipucu taşır; yinelenme denetimi locale'i
-    // içermeseydi bu satır 'zaten kayıtlı' diye atlanırdı.
     const output = runSeed([trFile, "draft"]);
     expect(output).toContain("locale: tr");
 
@@ -131,43 +112,43 @@ describe("db/seed --locale en", () => {
 
     const byLocale = Object.fromEntries(rows.map((row) => [row.locale, row]));
     expect(byLocale.tr.difficultySource).toBe("estimate");
-    expect(byLocale.tr.sourceMaddeId).toBe(OVERLAP_ID);
+    expect(byLocale.tr.sourceEntryId).toBe(OVERLAP_ID);
     expect(byLocale.en.difficultySource).toBe("frequency");
   });
 
-  it("geçersiz locale anında çıkar ve hiçbir şey yazmaz", async () => {
-    const result = tryRunSeed([enFile, "draft", "--locale", "gizli-parola-xx"]);
+  it("exits immediately on invalid locale without echoing its value", async () => {
+    const result = tryRunSeed([enFile, "draft", "--locale", "secret-password-xx"]);
 
     expect(result.status).not.toBe(0);
-    expect(result.output).toContain("Geçersiz locale");
-    expect(result.output).not.toContain("gizli-parola-xx");
+    expect(result.output).toContain("Invalid locale");
+    expect(result.output).not.toContain("secret-password-xx");
     expect(await seededRows()).toHaveLength(0);
   });
 
-  it("--locale en dosyasız çağrılırsa çıkar: Türkçe pilot dosyasına düşmez", async () => {
+  it("requires a file path when --locale en is passed", async () => {
     const result = tryRunSeed(["--locale", "en"]);
 
     expect(result.status).not.toBe(0);
-    expect(result.output).toContain("dosya yolu gerekli");
+    expect(result.output).toContain("File path is required");
   });
 
-  it("bozuk JSON satırı içeriği alıntılanmadan reddedilir, hiçbir şey yazılmaz", async () => {
-    const broken = join(tempDir, "bozuk.jsonl");
-    writeFileSync(broken, "DATABASE_URL=postgres://kullanici:gizli-deger@host/db\n");
+  it("rejects malformed JSON without echoing line contents", async () => {
+    const broken = join(tempDir, "broken.jsonl");
+    writeFileSync(broken, "DATABASE_URL=postgres://user:secret-value@host/db\n");
     const result = tryRunSeed([broken, "draft"]);
 
     expect(result.status).not.toBe(0);
-    expect(result.output).toContain("satır 1: JSON bozuk.");
-    expect(result.output).not.toContain("gizli-deger");
+    expect(result.output).toContain("line 1: invalid JSON.");
+    expect(result.output).not.toContain("secret-value");
     expect(await seededRows()).toHaveLength(0);
   });
 
-  it("bilinmeyen bayrak anında çıkar ve hiçbir şey yazmaz", async () => {
-    const result = tryRunSeed([enFile, "draft", "--gizli-parola"]);
+  it("exits immediately on unknown flag without echoing its value", async () => {
+    const result = tryRunSeed([enFile, "draft", "--secret-flag"]);
 
     expect(result.status).not.toBe(0);
-    expect(result.output).toContain("Bilinmeyen seçenek");
-    expect(result.output).not.toContain("gizli-parola");
+    expect(result.output).toContain("Unknown option");
+    expect(result.output).not.toContain("secret-flag");
     expect(await seededRows()).toHaveLength(0);
   });
 });

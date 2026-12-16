@@ -1,10 +1,9 @@
 /**
- * rolla — soru havuzu + moderasyon şeması (Drizzle / PostgreSQL 16)
+ * rolla — question pool & moderation schema (Drizzle / PostgreSQL 16)
  *
- * Tasarım ilkesi: soru satırı ASLA doğrudan değiştirilmez. Her değişiklik
- * question_revisions'a bir kayıt düşer ve o kaydı hangi şikâyetlerin
- * tetiklediği saklanır. "Şu üyenin yaptığı bütün doğrulamaları geri al"
- * ancak bu iz varsa mümkündür — sonradan eklenmesi çok pahalıdır.
+ * Design principle: a question row is NEVER mutated without an audit trail.
+ * Every edit writes a row to question_revisions linking the triggering reports,
+ * enabling transactional bulk revocation of a member's contributions.
  */
 
 import { relations, sql } from "drizzle-orm";
@@ -17,36 +16,35 @@ import { ENGLISH_ALPHABET, TURKISH_ALPHABET } from "../lib/alphabet";
 import { SITE_MODES } from "../lib/site-mode-values";
 
 // ---------------------------------------------------------------------------
-// Yardımcılar
+// Helpers
 // ---------------------------------------------------------------------------
 
 /**
- * Harf kapsamı CHECK'inin liste parçası: `'a','b','ç',…`. Harfler tek
- * karakterden oluştuğu için tırnak içine almak yeterli; liste lib/alphabet.ts
- * dizisinden gelir, yani alfabenin tek kaynağı orasıdır.
+ * SQL literal list for the letter-scope CHECK constraint (`'a','b',...`).
+ * Sourced from lib/alphabet.ts so the alphabet has a single source of truth.
  */
 function lettersOfScope(alphabet: readonly string[]) {
   return sql.raw(alphabet.map((letter) => `'${letter}'`).join(","));
 }
 
 // ---------------------------------------------------------------------------
-// Enum'lar
+// Enums
 // ---------------------------------------------------------------------------
 
 export const userRole = pgEnum("user_role", ["user", "moderator", "admin"]);
 
 export const questionStatus = pgEnum("question_status", [
-  "draft",        // üretildi, yayına girmedi
-  "active",       // oyunda
-  "quarantined",  // şikâyet eşiğini aştı, oyundan çekildi, moderatör bekliyor
-  "retired",      // kalıcı olarak çıkarıldı
+  "draft",        // generated, not yet live
+  "active",       // playable in rounds
+  "quarantined",  // pulled from play pending moderator review
+  "retired",      // permanently removed
 ]);
 
 export const reportType = pgEnum("report_type", [
-  "wrong_answer",     // kabul edilen cevap tanımla uyuşmuyor
-  "bad_clue",         // tanım anlaşılmıyor / bozuk
-  "alt_answer_valid", // benim yazdığım da geçerli bir cevap
-  "inappropriate",    // uygunsuz içerik
+  "wrong_answer",     // accepted answer does not match the clue
+  "bad_clue",         // clue is unclear or broken
+  "alt_answer_valid", // player's submitted answer should also be accepted
+  "inappropriate",    // inappropriate content
 ]);
 
 export const reportStatus = pgEnum("report_status", [
@@ -58,86 +56,74 @@ export const revisionType = pgEnum("revision_type", [
   "difficulty_changed", "status_changed",
 ]);
 
-/** Altın soru beklentisi: bilerek sağlam mı, bilerek bozuk mu tohumlandı. */
+/** Known-outcome seed expectation for gold audit questions. */
 export const goldExpectation = pgEnum("gold_expectation", ["sound", "broken"]);
 
 /**
- * Soru üslubu. "duz" = net sözlük tanımı (varsayılan gövde),
- * "zipir" = Ali İhsan Varol tarzı şakayla karışık soru (~%15 hedef).
- * Dengeyi sorguyla izleyebilmek ve ileride karışımı ayarlayabilmek için tutulur.
+ * Clue writing style. "plain" = straightforward dictionary definition,
+ * "playful" = witty or conversational clue (~15% target mix).
  */
-export const questionStyle = pgEnum("question_style", ["duz", "zipir"]);
+export const questionStyle = pgEnum("question_style", ["plain", "playful"]);
 
 export const answerOrigin = pgEnum("answer_origin", [
-  "seed",       // ilk üretim
-  "moderator",  // moderatör elle yazdı
-  "consensus",  // yeterli sayıda üye aynı cevabı işaret etti
+  "seed",       // initial import
+  "moderator",  // added manually by a moderator
+  "consensus",  // promoted via member consensus
 ]);
 
-/**
- * Bir oyun oturumunda tek bir harfin vardığı son durum.
- * "unanswered" ve "passed" ayrı tutulur: "unanswered" hiç dokunulmamış
- * (süre bitti, oyuncu o harfe hiç uğramadı), "passed" en az bir kez pas
- * geçilmiş ama süre bitene kadar cevaplanmamış.
- */
 /** Who may play: guests too, signed-in players only, or nobody but staff. */
 export const siteMode = pgEnum("site_mode", SITE_MODES);
 
+/**
+ * Terminal or open outcome of a single letter in a game session.
+ * "unanswered" (never reached) is tracked separately from "passed"
+ * (explicitly skipped at least once before timeout).
+ */
 export const gameAnswerOutcome = pgEnum("game_answer_outcome", [
   "correct", "wrong", "passed", "unanswered",
 ]);
 
-/**
- * Soru havuzunun ve oyun oturumunun dili. Varsayılan 'tr': mevcut davranış
- * ve mevcut veri Türkçedir; 'en' yalnız açıkça istendiğinde girer. Var olan
- * satırlar migrasyonla 'tr' olur.
- */
+/** Language of a question pool and game session ('tr' default, 'en' opt-in). */
 export const locale = pgEnum("locale", ["tr", "en"]);
 
 /**
- * Üyenin oyun sonunda soruya verdiği hüküm (Katman 3 inceleme modu).
- * "unsure" cezasızdır: "bilemedim" ≠ "soru hatalı".
+ * Reviewer verdict on a question after a round.
+ * "unsure" carries no penalty.
  */
 export const reviewVerdict = pgEnum("review_verdict", ["sound", "broken", "unsure"]);
 
 
 // ---------------------------------------------------------------------------
-// Kullanıcı — Auth.js v5'in users tablosunu genişletir
+// Users — extends Auth.js v5 users table
 // ---------------------------------------------------------------------------
 
 export const users = pgTable("users", {
-  // --- Auth.js v5 Drizzle adapter'ının beklediği alanlar (isimleri değişmemeli)
+  // --- Auth.js v5 Drizzle adapter required columns (names must not change)
   id: text("id").primaryKey(),
   name: text("name"),
   email: text("email").unique(),
   emailVerified: timestamp("email_verified", { mode: "date" }),
   image: text("image"),
 
-  // --- rolla'ya özel alanlar
+  // --- rolla-specific columns
   role: userRole("role").notNull().default("user"),
 
-  /**
-   * Güven skoru 0-1. Sonuçlanmış şikâyetlerden ve altın sorulardan hesaplanır.
-   * Pilotta kullanılmasa bile sinyaller İLK GÜNDEN toplanmalı; yoksa skoru
-   * geriye dönük hesaplayacak veri olmaz.
-   */
+  /** Trust score in [0, 1] derived from resolved reports and gold questions. */
   trustScore: real("trust_score").notNull().default(0.5),
   reportsResolved: integer("reports_resolved").notNull().default(0),
   reportsAccurate: integer("reports_accurate").notNull().default(0),
   goldSeen: integer("gold_seen").notNull().default(0),
   goldCorrect: integer("gold_correct").notNull().default(0),
 
-  /** Toplu geri alma sonrası işaretlenir; katkıları artık ağırlık taşımaz. */
+  /** Set after bulk contribution revocation; prevents further reports or reviews. */
   contributionsRevokedAt: timestamp("contributions_revoked_at", { withTimezone: true }),
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /**
- * Auth.js v5 Drizzle adapter tabloları. Sütun adları adapter tarafından
- * sabittir (snake_case OAuth alanları dâhil) — değiştirilirse giriş kırılır.
- * Discord + Google OAuth için accounts/sessions/verification_tokens yeter;
- * WebAuthn kullanılmadığı için authenticators tablosu yok.
+ * Auth.js v5 Drizzle adapter tables. Column names (including snake_case OAuth
+ * fields) are fixed by the adapter.
  */
 export const accounts = pgTable("accounts", {
   userId: text("user_id").notNull()
@@ -172,56 +158,51 @@ export const verificationTokens = pgTable("verification_tokens", {
 }));
 
 // ---------------------------------------------------------------------------
-// Soru havuzu
+// Question pool
 // ---------------------------------------------------------------------------
 
 export const questions = pgTable("questions", {
   id: serial("id").primaryKey(),
 
   /**
-   * Havuzun dili. Harf kapsamı CHECK'i buna bağlıdır: tr 26 harf, en a–z'den
-   * x hariç. İki havuzun id'leri (madde/entry) çakışabildiği için bir oyunu
-   * yalnız kendi dilinin soruları kurar.
+   * Pool language. Letter-scope CHECK depends on this: 'tr' has 26 letters,
+   * 'en' has 25 letters (no 'x'). Source entry IDs can overlap across
+   * dictionaries, so each game draws strictly from one locale.
    */
   locale: locale("locale").notNull().default("tr"),
 
   /**
-   * Halkadaki harf. Türkçe kapsam 26 harf: a b c ç d e f g h i k l m n o ö p r s ş
-   * t u ü v y z. Dışarıda: ğ (kelime başı yok), ı ve j (havuz çok sığ),
-   * x w q (Türkçe alfabesi dışı). İngilizce kapsam için bkz. ENGLISH_ALPHABET.
+   * Ring letter. Turkish uses 26 letters (excludes ğ, ı, j, x, w, q);
+   * English uses 25 letters (excludes x). See lib/alphabet.ts.
    */
   letter: varchar("letter", { length: 1 }).notNull(),
   clue: text("clue").notNull(),
   category: text("category"),
 
-  difficulty: integer("difficulty").notNull().default(2), // 1 kolay … 3 zor
+  difficulty: integer("difficulty").notNull().default(2), // 1 easy .. 3 hard
   /**
-   * "estimate" = tdk_refine'ın vekil puanı, "frequency" = frekans listesi,
-   * "play" = gerçek doğru bilme oranı. Oynanış verisi biriktikçe "play"e döner
-   * ve bu, elimizdeki en iyi zorluk ölçüsüdür.
+   * "estimate" = dictionary heuristic score, "frequency" = corpus frequency list,
+   * "play" = observed accuracy rate from live gameplay.
    */
   difficultySource: text("difficulty_source").notNull().default("estimate"),
 
-  style: questionStyle("style").notNull().default("duz"),
+  style: questionStyle("style").notNull().default("plain"),
   status: questionStatus("status").notNull().default("draft"),
 
-  /** tdk_refine çıktısındaki madde_id — üretim kaynağına geri izlenebilirlik. */
-  sourceMaddeId: integer("source_madde_id"),
-  /** tdk_refine'ın cevap_siziyor işareti: ipucu kökü ele veriyor olabilir. */
+  /** Source dictionary entry ID for traceability during clue syncs. */
+  sourceEntryId: integer("source_entry_id"),
+  /** Flagged by dictionary refinement when the clue may leak the answer root. */
   clueLeaksRoot: boolean("clue_leaks_root").notNull().default(false),
 
-  /** Altın soru: doğruluğu bilinen, denetim akışına gizlice karıştırılan tohum. */
+  /** Gold question with a known expected verdict mixed into review queues. */
   isGold: boolean("is_gold").notNull().default(false),
   goldExpectation: goldExpectation("gold_expectation"),
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
-  // Oyun kurulumu tek bir dilin havuzunu tarar; index o yüzden dille başlar.
+  // Game setup filters by locale, letter, and active status.
   letterStatusIdx: index("questions_letter_status_idx").on(t.locale, t.letter, t.status),
 
-  // Kapsam dışı harf veya geçersiz zorluk DB'ye hiç giremesin — üretim
-  // hattı otomatik olduğu için tek bir hatalı satır sessizce yayına çıkar.
-  // Harf listeleri lib/alphabet.ts'ten gelir: iki taraf ayrı yazılırsa kayar.
   letterInScope: check("questions_letter_in_scope",
     sql`(${t.locale} = 'tr' AND ${t.letter} IN (${lettersOfScope(TURKISH_ALPHABET)}))
         OR (${t.locale} = 'en' AND ${t.letter} IN (${lettersOfScope(ENGLISH_ALPHABET)}))`),
@@ -238,37 +219,33 @@ export const acceptedAnswers = pgTable("accepted_answers", {
     .references(() => questions.id, { onDelete: "cascade" }),
 
   answerText: text("answer_text").notNull(),
-  /** ç→c, ğ→g, ı→i, ö→o, ş→s, ü→u + küçük harf. Eşleşme bunun üzerinden. */
+  /** ASCII-folded lowercase form used for answer matching (db/normalize.ts). */
   normalizedAnswer: text("normalized_answer").notNull(),
   isCanonical: boolean("is_canonical").notNull().default(false),
 
   origin: answerOrigin("origin").notNull().default("seed"),
-  /** Sonradan eklendiyse hangi revizyonla eklendi — geri alma bunu kullanır. */
+  /** Revision that added this answer (used when reverting contributions). */
   revisionId: integer("revision_id"),
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
-  // Tek unique index hem benzersizliği hem cevap aramasını karşılar;
-  // aynı sütunlara ikinci bir düz index eklemek saf yazma maliyetidir.
   uniqPerQuestion: uniqueIndex("accepted_answers_uniq").on(t.questionId, t.normalizedAnswer),
 }));
 
 // ---------------------------------------------------------------------------
-// Oyun oturumları — bir turun kaydı
+// Game sessions
 // ---------------------------------------------------------------------------
 
 export const gameSessions = pgTable("game_sessions", {
   id: serial("id").primaryKey(),
-  /** Anonim oyun mümkün — giriş yapmamış oyuncuda null kalır. */
+  /** Signed-in player; null for guest sessions. */
   userId: text("user_id").references(() => users.id),
 
-  /** Oturum hangi dilin havuzundan kuruldu; oyun hep o dilin sorularını içerir. */
   locale: locale("locale").notNull().default("tr"),
 
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
-  /** Oturum bitince dolar; devam eden oyunda null. */
+  /** Set when the round ends; null while in progress. */
   endedAt: timestamp("ended_at", { withTimezone: true }),
-  /** Fiilen ne kadar sürdü (endedAt - startedAt, saniye) — bitince yazılır. */
   durationSeconds: integer("duration_seconds"),
 
   correctCount: integer("correct_count").notNull().default(0),
@@ -298,9 +275,8 @@ export const siteSettings = pgTable("site_settings", {
 });
 
 /**
- * Oturum açılırken seçilen her soru için bir satır önceden yazılır
- * (outcome='unanswered'). Pas/cevap geldikçe bu satır UPDATE edilir,
- * yeni satır eklenmez — (session_id, letter) unique index'i bunu korur.
+ * One row per selected letter is pre-inserted when a session starts
+ * (outcome='unanswered') and updated in place as answers or passes arrive.
  */
 export const gameAnswers = pgTable("game_answers", {
   id: serial("id").primaryKey(),
@@ -310,19 +286,18 @@ export const gameAnswers = pgTable("game_answers", {
     .references(() => questions.id),
   letter: varchar("letter", { length: 1 }).notNull(),
 
-  /** Oyuncunun yazdığı ham metin — normalize edilmemiş. */
+  /** Raw text typed by the player before normalization. */
   submittedAnswer: text("submitted_answer"),
   outcome: gameAnswerOutcome("outcome").notNull().default("unanswered"),
 
   answeredAt: timestamp("answered_at", { withTimezone: true }),
   elapsedMs: integer("elapsed_ms"),
 }, (t) => ({
-  // Aynı oturumda bir harf bir kez yer alır.
   uniqPerSession: uniqueIndex("game_answers_session_letter_uniq").on(t.sessionId, t.letter),
 }));
 
 // ---------------------------------------------------------------------------
-// Katman 2 — oynanış telemetrisi (bedava triyaj)
+// Gameplay telemetry
 // ---------------------------------------------------------------------------
 
 export const questionStats = pgTable("question_stats", {
@@ -333,7 +308,7 @@ export const questionStats = pgTable("question_stats", {
   correct: integer("correct").notNull().default(0),
   wrong: integer("wrong").notNull().default(0),
   passed: integer("passed").notNull().default(0),
-  /** Anında pas = tanım anlaşılmıyor sinyali. */
+  /** Fast pass on first touch, indicating the clue may be confusing. */
   instantPass: integer("instant_pass").notNull().default(0),
   avgAnswerMs: integer("avg_answer_ms"),
 
@@ -341,10 +316,8 @@ export const questionStats = pgTable("question_stats", {
 });
 
 /**
- * Reddedilen cevaplar — kabul[] boşluklarını bulan asıl tablo.
- * 40 kişi aynı kelimeyi yazıp reddedildiyse ya o da geçerli bir cevaptır
- * ya da tanım yanlış kelimeyi tarif ediyordur. Her denemeyi değil,
- * cevap başına sayacı tutar; tablo sınırlı büyür.
+ * Aggregated counts of rejected answers per question to surface missing
+ * valid synonyms without storing unbounded per-attempt rows.
  */
 export const rejectedAnswers = pgTable("rejected_answers", {
   questionId: integer("question_id").notNull()
@@ -354,13 +327,12 @@ export const rejectedAnswers = pgTable("rejected_answers", {
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
   pk: primaryKey({ columns: [t.questionId, t.normalizedAnswer] }),
-  // Kısmi index: tablo her yanlış cevapla büyür ama denetim kuyruğu sadece
-  // tekrar edenlerle ilgilenir. Index'i küçük tutar.
+  // Partial index: triage only inspects recurring misses.
   hotIdx: index("rejected_answers_hot_idx").on(t.count).where(sql`${t.count} >= 5`),
 }));
 
 // ---------------------------------------------------------------------------
-// Katman 3 — şikâyet ve denetim
+// Moderation & reporting
 // ---------------------------------------------------------------------------
 
 export const questionReports = pgTable("question_reports", {
@@ -371,30 +343,18 @@ export const questionReports = pgTable("question_reports", {
 
   type: reportType("type").notNull(),
 
-  /**
-   * Serbest metin öneri. SADECE moderator/admin doldurabilir ve konsensüs
-   * ne olursa olsun otomatik uygulanmaz — vandalizm ve içerik enjeksiyonu
-   * yüzeyi. Normal üye sadece type işaretler.
-   */
+  /** Moderator-only suggested answer; never populated or auto-applied from player input. */
   suggestedAnswer: text("suggested_answer"),
 
-  /** Şikâyet anında kullanıcının yazdığı cevap — serbest metinden değerli. */
+  /** Answer the player typed during the reported session. */
   userTypedAnswer: text("user_typed_answer"),
   sessionId: integer("session_id").notNull()
     .references(() => gameSessions.id),
 
-  /**
-   * Şikâyetçinin kısa açıklaması. suggestedAnswer'dan farklı: o, uygulanacak
-   * bir öneridir ve moderatöre kısıtlıdır; bu sadece okunacak bir nottur,
-   * hiçbir otomatik işleme girmez.
-   *
-   * "Cevabım kabul edilmeliydi" için gerekmez — userTypedAnswer oyuncunun
-   * yazdığını zaten tutuyor. Asıl işe yaradığı yer bad_clue: bir sorunun
-   * neden bozuk olduğunu tür seçiminden anlamanın yolu yok.
-   */
+  /** Optional short explanation from the reporter (bounded to 500 chars). */
   note: text("note"),
 
-  /** Üyenin şikâyet anındaki güven skoru; sonradan değişse de karar dondurulur. */
+  /** Reporter's trust score snapshot at submission time. */
   weightAtReport: real("weight_at_report").notNull().default(0.5),
 
   status: reportStatus("status").notNull().default("pending"),
@@ -403,7 +363,6 @@ export const questionReports = pgTable("question_reports", {
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
-  // Bir üye aynı soruya aynı türden bir kez şikâyet edebilir
   uniqPerUser: uniqueIndex("question_reports_uniq").on(t.questionId, t.userId, t.type),
   noteLength: check("question_reports_note_length",
     sql`${t.note} IS NULL OR char_length(${t.note}) <= 500`),
@@ -412,8 +371,8 @@ export const questionReports = pgTable("question_reports", {
 }));
 
 /**
- * Değişiklik defteri — yalnızca ekleme yapılır, satır güncellenmez.
- * Toplu geri almayı mümkün kılan tablo budur.
+ * Append-only revision ledger enabling transactional reversion of moderator
+ * or member-driven edits.
  */
 export const questionRevisions = pgTable("question_revisions", {
   id: serial("id").primaryKey(),
@@ -425,10 +384,10 @@ export const questionRevisions = pgTable("question_revisions", {
   after: jsonb("after"),
   reason: text("reason"),
 
-  /** Bu değişikliği tetikleyen şikâyetler. Geri alma bunun üzerinden yürür. */
+  /** Report IDs that triggered this revision. */
   sourceReportIds: integer("source_report_ids").array().notNull().default(sql`'{}'`),
 
-  /** null ise konsensüs otomatik uyguladı; doluysa moderatör elle yaptı. */
+  /** Null when applied by consensus; otherwise the acting moderator's user ID. */
   appliedByUserId: text("applied_by_user_id").references(() => users.id),
 
   revertedAt: timestamp("reverted_at", { withTimezone: true }),
@@ -441,14 +400,11 @@ export const questionRevisions = pgTable("question_revisions", {
 }));
 
 // ---------------------------------------------------------------------------
-// Katman 3 — oyun sonu inceleme ("sözlük kontrolü" modu)
+// Clue review verdicts
 // ---------------------------------------------------------------------------
 
 /**
- * Üyenin oynadığı bir soruya verdiği hüküm: sağlam mı, bilerek bozuk mu,
- * emin mi değil mi. Şikâyetten farkı: her soru için istenir, serbest metin
- * yoktur, "unsure" cezasızdır. Uç noktası (route/endpoint) sonraya aittir —
- * burada yalnız tablo ve ilişkiler durur, ki sonraki görevlere şema değişikliği kalmasın.
+ * Reviewer verdict on a played question ("sound", "broken", or "unsure").
  */
 export const questionReviews = pgTable("question_reviews", {
   id: serial("id").primaryKey(),
@@ -458,24 +414,19 @@ export const questionReviews = pgTable("question_reviews", {
 
   verdict: reviewVerdict("verdict").notNull(),
 
-  /** Üyenin tüm katkılarını geri almak incelemeyi de geçersiz kılar. */
+  /** Marked when a member's contributions are revoked in bulk. */
   revertedAt: timestamp("reverted_at", { withTimezone: true }),
   revertedByUserId: text("reverted_by_user_id").references(() => users.id),
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
-  // Bir üye bir soruyu bir kez yargılar; fikri değişirse satır güncellenir,
-  // yeni satır girmez.
   uniqPerUser: uniqueIndex("question_reviews_uniq").on(t.questionId, t.userId),
-  // "Bu üyenin bütün incelemeleri": geri alınanlar dâhil, en yeniden eskiye.
   byUserIdx: index("question_reviews_by_user_idx").on(t.userId, t.createdAt),
-  // "Bu sorunun canlı incelemeleri": kısmi index — geri alınmış satırlar
-  // index'te yer kaplamaz.
   liveByIdx: index("question_reviews_live_idx").on(t.questionId).where(sql`${t.revertedAt} IS NULL`),
 }));
 
 // ---------------------------------------------------------------------------
-// İlişkiler
+// Relations
 // ---------------------------------------------------------------------------
 
 export const questionsRelations = relations(questions, ({ many, one }) => ({

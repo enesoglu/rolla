@@ -1,26 +1,18 @@
 /**
- * Üretilmiş ipuçlarını veritabanına aktarır.
+ * Seed generated clues into PostgreSQL.
  *
- *   npm run db:seed                         # data/c_pilot_clues.jsonl, active
- *   npm run db:seed '--' data/x.jsonl         # başka dosya
- *   npm run db:seed '--' data/x.jsonl draft   # taslak olarak
- *   npm run db:seed '--' data/x.jsonl draft --locale en   # İngilizce havuz
+ *   npm run db:seed                          # data/sample_clues.jsonl, active
+ *   npm run db:seed '--' data/x.jsonl        # custom JSONL file
+ *   npm run db:seed '--' data/x.jsonl draft  # insert as draft
+ *   npm run db:seed '--' data/x.jsonl draft --locale en   # English pool
  *
- * Çift tire tırnakla: PowerShell'de tırnaksız -- npm'e ulaşmaz, npm
- * --locale'i kendi seçeneği sayar ve komut Türkçe çalışır.
+ * Quote `--` in PowerShell so npm passes flags through instead of parsing them.
+ * Run `python tools/validate_clues.py` BEFORE seeding; this script writes data
+ * without running dictionary validation.
  *
- * --locale en: satırların kaynak id'si source_entry_id alanındadır ve
- * difficulty_source 'frequency' olur (WordNet havuzu frekans listesinden
- * sıralandı). locale verilmezse davranış bugünküyle aynıdır: Türkçe,
- * source_madde_id, 'estimate'.
- *
- * Çalıştırmadan ÖNCE tools/validate_clues.py ile denetleyin; bu script
- * veriyi doğrulamaz, yazar.
- *
- * Tekrar çalıştırmak güvenlidir: (locale, source_madde_id, clue) üçlüsü
- * zaten varsa o satır atlanır. Yarım kalan bir aktarımı baştan
- * çalıştırabilirsiniz. Yinelenme denetimi dili de içerir, çünkü TDK madde
- * id'leri ile WordNet entry id'leri çakışabilir.
+ * Idempotent: rows with an existing (locale, source_entry_id, clue) tuple are
+ * skipped. Checks include locale because source dictionary IDs can collide
+ * across Turkish and English sources.
  */
 
 import "dotenv/config";
@@ -37,40 +29,34 @@ type ClueRow = {
   clue?: string;
   accepted?: string[];
   difficulty?: number;
-  style?: "duz" | "zipir";
-  /** Türkçe kaynağın (TDK) madde id'si. */
-  source_madde_id?: number;
-  /** İngilizce kaynağın (WordNet) entry id'si — source_madde_id kolonuna yazılır. */
+  style?: "plain" | "playful";
+  /** Source dictionary entry ID. */
   source_entry_id?: number;
   skip?: boolean;
   reason?: string;
 };
 
-/** Bir satırın kaynak id'si hangi alandan okunur — dile göre. */
-const SOURCE_ID_FIELD = { tr: "source_madde_id", en: "source_entry_id" } as const;
+type SeedLocale = "tr" | "en";
 
 /**
- * Komut satırı: konumsal argümanlar (dosya, durum) + --locale tr|en bayrağı.
- * Bilinmeyen bayrak veya geçersiz değer hemen çıkar: yanlış dil sessizce
- * Türkçe havuza yazılırsa fark edilmez.
+ * CLI arguments: positional (file, status) + `--locale tr|en`.
+ * Exits immediately on unknown flags or invalid locales without echoing raw values.
  */
-function parseArgs(argv: string[]): { locale: keyof typeof SOURCE_ID_FIELD; positional: string[] } {
+function parseArgs(argv: string[]): { locale: SeedLocale; positional: string[] } {
   const positional: string[] = [];
-  let locale: keyof typeof SOURCE_ID_FIELD = "tr";
+  let locale: SeedLocale = "tr";
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--locale" || arg.startsWith("--locale=")) {
-      locale = (arg === "--locale" ? argv[++i] : arg.slice("--locale=".length)) as
-        | "tr"
-        | "en";
+      locale = (arg === "--locale" ? argv[++i] : arg.slice("--locale=".length)) as SeedLocale;
       if (!["tr", "en"].includes(locale) || !locale) {
-        // Değer yankılanmaz: yanlış yere yapıştırılmış bir parola olabilir.
-        console.error("Geçersiz locale (tr veya en).");
+        // Never echo invalid values: a connection string or secret could be pasted by mistake.
+        console.error("Invalid locale (expected tr or en).");
         process.exit(1);
       }
     } else if (arg.startsWith("--")) {
-      console.error("Bilinmeyen seçenek; güvenlik için değeri gösterilmez.");
+      console.error("Unknown option; value hidden for safety.");
       process.exit(1);
     } else {
       positional.push(arg);
@@ -81,22 +67,21 @@ function parseArgs(argv: string[]): { locale: keyof typeof SOURCE_ID_FIELD; posi
 }
 
 const { locale, positional } = parseArgs(process.argv.slice(2));
-// Varsayılan dosya Türkçe pilottur: İngilizce çağrı onu açıp her satırı atlar
-// ve 0 soruyla "başarılı" biterdi.
+// Default file is the Turkish sample; --locale en must explicitly specify a file.
 if (locale === "en" && !positional[0]) {
-  console.error("--locale en için dosya yolu gerekli: npm run db:seed '--' data/x.jsonl --locale en");
+  console.error("File path is required for --locale en: npm run db:seed '--' data/x.jsonl --locale en");
   process.exit(1);
 }
 
-const filePath = positional[0] ?? "data/c_pilot_clues.jsonl";
+const filePath = positional[0] ?? "data/sample_clues.jsonl";
 const status = (positional[1] ?? "active") as "active" | "draft";
 
 if (!["active", "draft"].includes(status)) {
-  console.error(`Geçersiz durum: ${status} (active veya draft)`);
+  console.error(`Invalid status: ${status} (expected active or draft)`);
   process.exit(1);
 }
 if (!process.env.DATABASE_URL) {
-  console.error("DATABASE_URL tanımlı değil — .env dosyasını kontrol edin.");
+  console.error("DATABASE_URL is not set — check your .env file.");
   process.exit(1);
 }
 
@@ -107,14 +92,12 @@ const rows: ClueRow[] = readFileSync(filePath, "utf-8")
     try {
       return JSON.parse(l) as ClueRow;
     } catch {
-      // JSON.parse'ın iletisi dosyanın içinden alıntı yapar: yanlışlıkla
-      // verilen bir .env dosyasının içeriği ekrana gelmesin.
-      console.error(`${filePath} satır ${i + 1}: JSON bozuk.`);
+      // Avoid JSON.parse error details that may quote sensitive file contents.
+      console.error(`${filePath} line ${i + 1}: invalid JSON.`);
       process.exit(1);
     }
   });
 
-// Ulaşılamayan sunucuda sonsuza dek beklemesin.
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10_000 });
 const db = drizzle(pool);
 
@@ -134,27 +117,22 @@ try {
     }
 
     if (!row.letter || !row.clue || !row.accepted?.length) {
-      problems.push(`satır ${lineNo}: zorunlu alan eksik, atlandı`);
+      problems.push(`line ${lineNo}: missing required field, skipped`);
       continue;
     }
-    // Kaynak id hangi alandan okunacağı dile bağlı; değeri her iki dilde de
-    // mevcut source_madde_id kolonunda saklanır.
-    const sourceId = locale === "en" ? row.source_entry_id : row.source_madde_id;
+    const sourceId = row.source_entry_id;
     if (!sourceId) {
-      problems.push(`satır ${lineNo}: ${SOURCE_ID_FIELD[locale]} eksik, atlandı`);
+      problems.push(`line ${lineNo}: missing source_entry_id, skipped`);
       continue;
     }
 
-    // Aynı kaynak maddeden aynı ipucu zaten varsa tekrar yazma. Denetim
-    // locale'i de içerir: iki sözlüğün id'leri çakışır, aynı id+ipucu iki
-    // dilde ayrı satırdır. (Aynı maddenin FARKLI ipuçları kasıtlıdır ve yazılır.)
     const existing = await db
       .select({ id: questions.id })
       .from(questions)
       .where(
         and(
           eq(questions.locale, locale),
-          eq(questions.sourceMaddeId, sourceId),
+          eq(questions.sourceEntryId, sourceId),
           eq(questions.clue, row.clue),
         ),
       )
@@ -173,17 +151,13 @@ try {
           letter: row.letter!,
           clue: row.clue!,
           difficulty: row.difficulty ?? 2,
-          // Türkçe ipuçları tdk_refine'ın vekil puanıyla ('estimate') girdi;
-          // İngilizce havuz frekans listesinden sıralandı ('frequency').
           difficultySource: locale === "en" ? "frequency" : "estimate",
-          style: row.style ?? "duz",
+          style: row.style ?? "plain",
           status,
-          sourceMaddeId: sourceId,
+          sourceEntryId: sourceId,
         })
         .returning({ id: questions.id });
 
-      // Normalize edilmiş hâli aynı olan varyantlar tek satır olur;
-      // aksi halde unique index patlar.
       const seen = new Set<string>();
       const values = [];
       for (const [idx, raw] of row.accepted!.entries()) {
@@ -200,7 +174,7 @@ try {
       }
 
       if (!values.length) {
-        throw new Error(`satır ${lineNo}: geçerli cevap üretilemedi`);
+        throw new Error(`line ${lineNo}: no valid answers produced`);
       }
 
       await tx.insert(acceptedAnswers).values(values);
@@ -211,19 +185,19 @@ try {
   }
 
   console.log("=".repeat(56));
-  console.log(`AKTARIM — ${filePath} (locale: ${locale})`);
+  console.log(`SEED — ${filePath} (locale: ${locale})`);
   console.log("=".repeat(56));
-  console.log(`  Dosyadaki satır       : ${rows.length}`);
-  console.log(`  Eklenen soru          : ${inserted}  (durum: ${status})`);
-  console.log(`  Eklenen kabul cevabı  : ${answerCount}`);
-  console.log(`  Üretimde atlanmış     : ${skippedByGenerator}`);
-  console.log(`  Zaten kayıtlı         : ${skippedExisting}`);
+  console.log(`  Lines in file         : ${rows.length}`);
+  console.log(`  Inserted questions    : ${inserted}  (status: ${status})`);
+  console.log(`  Inserted answers      : ${answerCount}`);
+  console.log(`  Skipped in file       : ${skippedByGenerator}`);
+  console.log(`  Already in database   : ${skippedExisting}`);
   if (problems.length) {
-    console.log(`\n  [!] Sorunlu satırlar (${problems.length}):`);
+    console.log(`\n  [!] Problem rows (${problems.length}):`);
     for (const p of problems) console.log(`      ${p}`);
   }
 } catch (err) {
-  console.error("\nAktarım hata ile durdu:", err);
+  console.error("\nSeed stopped with error:", err);
   process.exitCode = 1;
 } finally {
   await pool.end();
