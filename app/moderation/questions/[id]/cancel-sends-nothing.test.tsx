@@ -43,7 +43,7 @@ function panel() {
     ReportActionsView({
       state,
       flow,
-      question: { letter: "i", clue: "Soğuk mevsim" },
+      question: { locale: "tr" as const, letter: "i", clue: "Soğuk mevsim" },
       pendingCount: 3,
       typedAnswer: "bahar",
       rejectedAnswers: [{ normalizedAnswer: "cekic", displayText: "Çekiç", count: 8 }],

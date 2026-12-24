@@ -13,7 +13,7 @@ function row(overrides: Partial<QueueRow> & { minutesAgo?: number } = {}): Queue
   return {
     reportId: nextId++,
     questionId: 1,
-    letter: "a",
+    locale: "tr", letter: "a",
     clue: "test clue",
     type: "alt_answer_valid",
     note: null,

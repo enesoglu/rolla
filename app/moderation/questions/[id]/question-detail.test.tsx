@@ -6,7 +6,7 @@ import { QuestionDetailView } from "./question-detail";
 import { ReportActions } from "./report-actions";
 
 const detail: QuestionDetail = {
-  question: { id: 9, letter: "i", clue: "Soğuk mevsim", status: "active", difficulty: 2 },
+  question: { id: 9, locale: "tr" as const, letter: "i", clue: "Soğuk mevsim", status: "active", difficulty: 2 },
   answers: [
     { id: 1, answerText: "ilkbahar", isCanonical: true, origin: "seed" },
     { id: 2, answerText: "bahar", isCanonical: false, origin: "moderator" },
@@ -170,7 +170,7 @@ describe("QuestionDetailView", () => {
   it("names the question for the confirmation the actions ask", () => {
     const [actions] = findAll(QuestionDetailView({ detail }), (el) => el.type === ReportActions);
 
-    expect(actions.props.question).toEqual({ letter: "i", clue: "Soğuk mevsim" });
+    expect(actions.props.question).toEqual({ locale: "tr", letter: "i", clue: "Soğuk mevsim" });
   });
 
   it("lets long accepted and rejected answers shrink and wrap", () => {

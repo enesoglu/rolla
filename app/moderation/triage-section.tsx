@@ -8,6 +8,7 @@ import { QuestionRow, ROW_LINK_CLASS } from "./question-row";
 function renderRow(row: TriageRow) {
   return QuestionRow({
     questionId: row.questionId,
+    locale: row.locale,
     letter: row.letter,
     clue: row.clue,
     meta: (

@@ -15,7 +15,7 @@ const thresholds: TriageThresholds = {
 
 const row: TriageRow = {
   questionId: 4,
-  letter: "i",
+  locale: "tr", letter: "i",
   clue: "Soğuk mevsim",
   difficulty: 2,
   status: "active",

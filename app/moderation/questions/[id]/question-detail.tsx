@@ -157,11 +157,12 @@ export function QuestionDetailView({ detail }: { detail: QuestionDetail }) {
         <div className="flex items-start gap-4 lg:gap-5">
           <StaticPlate
             letter={question.letter}
+            locale={question.locale}
             state="idle"
             style={DETAIL_PLATE_STYLE}
             className="h-14 w-14 text-[26px] lg:h-[72px] lg:w-[72px] lg:text-[34px]"
           />
-          <span className="sr-only">{formatLetter(question.letter)} harfi</span>
+          <span className="sr-only">{formatLetter(question.letter, question.locale)} harfi</span>
 
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <h1 className="max-w-[28ch] break-words text-[28px] font-extrabold leading-[1.12] tracking-[-0.03em] text-ink sm:text-[36px] lg:text-[42px]">
@@ -205,7 +206,7 @@ export function QuestionDetailView({ detail }: { detail: QuestionDetail }) {
                     report.status === "pending" ? (
                       <ReportActions
                         reportId={report.reportId}
-                        question={{ letter: question.letter, clue: question.clue }}
+                        question={{ locale: question.locale, letter: question.letter, clue: question.clue }}
                         pendingCount={reportCounts.pending}
                         typedAnswer={report.userTypedAnswer}
                         rejectedAnswers={topRejected}

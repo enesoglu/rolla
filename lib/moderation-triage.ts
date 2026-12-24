@@ -16,9 +16,11 @@ import { TRIAGE_THRESHOLDS, type TriageThresholds } from "./moderation-threshold
 import type { QuestionStatus } from "./moderation-types";
 import { liveVerdictTallies } from "./review-queue";
 import { compareTriageRows, triageReasons, type TriageReason } from "./triage-rules";
+import type { Locale } from "./texts";
 
 export type TriageRow = {
   questionId: number;
+  locale: Locale;
   letter: string;
   clue: string;
   difficulty: number;
@@ -75,6 +77,7 @@ export async function getSuspiciousQuestions(
   const candidates = await db
     .select({
       questionId: questions.id,
+      locale: questions.locale,
       letter: questions.letter,
       clue: questions.clue,
       difficulty: questions.difficulty,
@@ -124,6 +127,7 @@ export async function getSuspiciousQuestions(
 
     rows.push({
       questionId: candidate.questionId,
+      locale: candidate.locale,
       letter: candidate.letter,
       clue: candidate.clue,
       difficulty: candidate.difficulty,

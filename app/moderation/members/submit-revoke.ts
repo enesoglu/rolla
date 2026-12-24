@@ -61,6 +61,7 @@ function parseManualQuestions(value: unknown): ManualLookQuestion[] | null {
       typeof rec.questionId !== "number" ||
       !Number.isInteger(rec.questionId) ||
       rec.questionId < 1 ||
+      (rec.locale !== "tr" && rec.locale !== "en") ||
       typeof rec.letter !== "string" ||
       typeof rec.clue !== "string"
     ) {
@@ -68,6 +69,7 @@ function parseManualQuestions(value: unknown): ManualLookQuestion[] | null {
     }
     out.push({
       questionId: rec.questionId,
+      locale: rec.locale,
       letter: rec.letter,
       clue: rec.clue,
     });

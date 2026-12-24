@@ -359,7 +359,7 @@ function renderManualList(questions: readonly ManualLookQuestion[]) {
               href={`/moderation/questions/${q.questionId}`}
               className={`${TOUCH_TARGET_CLASS} inline-flex items-center font-bold text-accent-text hover:underline`}
             >
-              {formatLetter(q.letter)} — {q.clue}
+              {formatLetter(q.letter, q.locale)} — {q.clue}
             </Link>
           </li>
         ))}

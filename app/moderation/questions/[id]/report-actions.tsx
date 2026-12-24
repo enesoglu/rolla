@@ -7,6 +7,7 @@ import type { DetailRejectedAnswer } from "../../../../lib/moderation-question";
 import { createResolveFlow, type ResolveFlowState } from "../../../../lib/resolve-flow";
 import { submitResolve } from "../../../../lib/submit-resolve";
 import { ReportActionsView } from "./report-actions-view";
+import type { Locale } from "../../../../lib/texts";
 
 /**
  * The actions for one pending report. The component only holds the flow's state
@@ -25,7 +26,7 @@ export function ReportActions({
   rejectedAnswers,
 }: {
   reportId: number;
-  question: { letter: string; clue: string };
+  question: { locale: Locale; letter: string; clue: string };
   pendingCount: number;
   /** What the reporting player typed; null when the report carries none. */
   typedAnswer: string | null;

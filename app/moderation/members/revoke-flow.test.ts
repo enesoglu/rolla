@@ -12,7 +12,7 @@ const PREVIEW: RevokePreviewPayload = {
   reviewsCount: 12,
   changesUndone: 2,
   changesManual: 1,
-  manualQuestions: [{ questionId: 44, letter: "i", clue: "Soğuk mevsim" }],
+  manualQuestions: [{ questionId: 44, locale: "tr" as const, letter: "i", clue: "Soğuk mevsim" }],
 };
 
 const EXECUTED: RevokeExecutePayload = {
@@ -21,7 +21,7 @@ const EXECUTED: RevokeExecutePayload = {
   reviewsReverted: 12,
   changesUndone: 2,
   changesManual: 1,
-  manualQuestions: [{ questionId: 44, letter: "i", clue: "Soğuk mevsim" }],
+  manualQuestions: [{ questionId: 44, locale: "tr" as const, letter: "i", clue: "Soğuk mevsim" }],
 };
 
 describe("createRevokeFlow", () => {

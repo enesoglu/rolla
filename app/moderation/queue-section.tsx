@@ -53,6 +53,7 @@ function renderGroup(group: QueueGroup) {
 
   return QuestionRow({
     questionId: group.questionId,
+    locale: group.locale,
     letter: group.letter,
     clue: group.clue,
     subtitle: (

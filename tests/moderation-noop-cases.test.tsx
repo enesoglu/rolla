@@ -67,7 +67,7 @@ function panelFor(
     ReportActionsView({
       state,
       flow,
-      question: { letter: "z", clue: "test clue" },
+      question: { locale: "tr", letter: "z", clue: "test clue" },
       pendingCount: props.pendingCount,
       typedAnswer: props.typedAnswer ?? null,
       rejectedAnswers: props.rejectedAnswers ?? [],

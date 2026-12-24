@@ -7,7 +7,7 @@ import { QUEUE_FILTER_LABELS, QUEUE_FILTER_ORDER, QueueSection } from "./queue-s
 
 const group: QueueGroup = {
   questionId: 5,
-  letter: "i",
+  locale: "tr", letter: "i",
   clue: "Soğuk mevsim",
   canonicalAnswer: "ilkbahar",
   reports: [
@@ -42,6 +42,16 @@ describe("QueueSection", () => {
     ]);
     expect(text).toContain("Soğuk mevsim");
     expect(text).toContain("ilkbahar");
+  });
+
+  it("gives an English question the English capital, on the plate and for screen readers", () => {
+    const tree = QueueSection({ groups: [{ ...group, locale: "en", clue: "Frozen water" }] });
+
+    const plates = findAll(tree, (el) => el.props["data-state"] === "idle", { expand: true });
+    expect(plates.map((el) => textOf(el))).toEqual(["I"]);
+    expect(findAll(tree, (el) => el.props.className === "sr-only").map((el) => textOf(el))).toEqual([
+      "I harfi",
+    ]);
   });
 
   it("heads the list with the number of waiting questions", () => {

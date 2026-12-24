@@ -11,6 +11,7 @@ import {
 } from "../../../ui-classes";
 import { addAnswerConfirmation, pullConfirmation } from "../../confirmations";
 import { resolveMessage } from "../../resolve-messages";
+import type { Locale } from "../../../../lib/texts";
 
 /** A typed or rejected answer can be one long word: the button shrinks and wraps it. */
 const ANSWER_BUTTON_WRAP =
@@ -41,7 +42,7 @@ export type ReportActionsViewProps = {
   state: ResolveFlowState;
   flow: Pick<ResolveFlow, "run" | "ask" | "confirm" | "cancel">;
   /** The reported question, named in the confirmation. */
-  question: { letter: string; clue: string };
+  question: { locale: Locale; letter: string; clue: string };
   /** How many pending reports the question has: pulling it closes all of them. */
   pendingCount: number;
   /** What the reporting player typed; null when the report carries none. */
@@ -180,6 +181,7 @@ export function ReportActionsView({
           {confirming.kind === "pull" ? (
             <p className="leading-[1.45]">
               {pullConfirmation({
+                locale: question.locale,
                 letter: question.letter,
                 clue: question.clue,
                 target: confirming.target,

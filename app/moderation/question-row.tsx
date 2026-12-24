@@ -1,11 +1,14 @@
 import type { ReactNode } from "react";
 
+import type { Locale } from "../../lib/texts";
 import { StaticPlate } from "../play/plate";
 import { SECONDARY_BUTTON_CLASS } from "../ui-classes";
 import { formatLetter } from "./labels";
 
 export type QuestionRowProps = {
   questionId: number;
+  /** Pool of the question: decides the capital of its letter. */
+  locale: Locale;
   letter: string;
   clue: string;
   /** Optional line directly below the clue (e.g. "Cevap: çatal"). */
@@ -27,6 +30,7 @@ export type QuestionRowProps = {
  */
 export function QuestionRow({
   questionId,
+  locale,
   letter,
   clue,
   subtitle,
@@ -41,12 +45,13 @@ export function QuestionRow({
     >
       <StaticPlate
         letter={letter}
+        locale={locale}
         state="idle"
         className="h-11 w-11 text-[20px] lg:h-[52px] lg:w-[52px] lg:text-[24px]"
       />
 
       <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="sr-only">{formatLetter(letter)} harfi</span>
+        <span className="sr-only">{formatLetter(letter, locale)} harfi</span>
         <p className="break-words text-[17px] font-bold leading-snug text-ink lg:text-[18px]">
           {clue}
         </p>

@@ -29,7 +29,7 @@ vi.mock("../../../lib/revoke-contributions", () => ({
   listManualLookQuestions: vi.fn(async (_db: unknown, memberId: string) => ({
     changesManual: memberId === "revoked-1" ? 1 : 0,
     manualQuestions:
-      memberId === "revoked-1" ? [{ questionId: 9, letter: "a", clue: "bir ipucu" }] : [],
+      memberId === "revoked-1" ? [{ questionId: 9, locale: "tr" as const, letter: "a", clue: "bir ipucu" }] : [],
   })),
 }));
 
@@ -135,7 +135,7 @@ describe("/moderation/members page — admin-only server gate", () => {
     const page = await render({ filter: "all" });
 
     expect(page.props.manualByMember).toEqual({
-      "revoked-1": [{ questionId: 9, letter: "a", clue: "bir ipucu" }],
+      "revoked-1": [{ questionId: 9, locale: "tr" as const, letter: "a", clue: "bir ipucu" }],
     });
   });
 });

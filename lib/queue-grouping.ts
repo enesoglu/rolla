@@ -9,6 +9,7 @@
  */
 import { compareByAlphabet } from "./alphabet";
 import type { ReportType } from "./moderation-types";
+import type { Locale } from "./texts";
 
 export type QueueReport = {
   reportId: number;
@@ -21,12 +22,14 @@ export type QueueReport = {
 
 export type QueueRow = QueueReport & {
   questionId: number;
+  locale: Locale;
   letter: string;
   clue: string;
 };
 
 export type QueueGroup = {
   questionId: number;
+  locale: Locale;
   letter: string;
   clue: string;
   /** The canonical answer, or the first accepted one when none is flagged. */
@@ -60,11 +63,12 @@ export function groupQueue(rows: QueueRow[], answers: AcceptedAnswerRow[]): Queu
   }
 
   const groups = new Map<number, QueueGroup>();
-  for (const { questionId, letter, clue, ...report } of rows) {
+  for (const { questionId, locale, letter, clue, ...report } of rows) {
     let group = groups.get(questionId);
     if (!group) {
       group = {
         questionId,
+        locale,
         letter,
         clue,
         canonicalAnswer: canonicalAnswerOf(answersByQuestion.get(questionId) ?? []),

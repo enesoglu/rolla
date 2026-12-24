@@ -19,6 +19,7 @@ export async function getPendingQueue({ type }: QueueOptions = {}): Promise<Queu
     .select({
       reportId: questionReports.id,
       questionId: questionReports.questionId,
+      locale: questions.locale,
       letter: questions.letter,
       clue: questions.clue,
       type: questionReports.type,

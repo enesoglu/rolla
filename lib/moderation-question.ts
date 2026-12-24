@@ -28,6 +28,7 @@ import {
   type RevisionType,
 } from "./moderation-types";
 import { findRawForms } from "./raw-answer-forms";
+import type { Locale } from "./texts";
 
 /** How many of the most repeated wrong answers the screen lists. */
 export const DETAIL_TOP_REJECTED_LIMIT = 10;
@@ -82,6 +83,7 @@ export type DetailRevision = {
 export type QuestionDetail = {
   question: {
     id: number;
+    locale: Locale;
     letter: string;
     clue: string;
     status: QuestionStatus;
@@ -117,6 +119,7 @@ export async function getQuestionDetail(questionId: number): Promise<QuestionDet
   const [question] = await db
     .select({
       id: questions.id,
+      locale: questions.locale,
       letter: questions.letter,
       clue: questions.clue,
       status: questions.status,
