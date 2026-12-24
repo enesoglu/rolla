@@ -1,42 +1,73 @@
 import type { ReactNode } from "react";
 
 import { StaticPlate } from "../play/plate";
+import { SECONDARY_BUTTON_CLASS } from "../ui-classes";
 import { formatLetter } from "./labels";
 
+export type QuestionRowProps = {
+  questionId: number;
+  letter: string;
+  clue: string;
+  /** Optional line directly below the clue (e.g. "Cevap: çatal"). */
+  subtitle?: ReactNode;
+  /** Summary or triage reasons, placed in the middle column on desktop. */
+  meta?: ReactNode;
+  /** Row action ("İncele" link), placed on the right edge on desktop. */
+  action?: ReactNode;
+  /** Optional fallback slot when callers pass children directly. */
+  children?: ReactNode;
+};
+
 /**
- * One row of a moderation list: the question's letter on a plate, its clue in
- * bold, and whatever the list says about it below. Rows are separated by a thin
- * top line instead of being boxed. The plate is decoration for sighted readers,
- * so the letter is repeated for screen readers. Hook-free.
+ * One row of a moderation list: idle enamel letter
+ * plate at left, bold clue + subtitle beside it, summary/stats column, and
+ * outlined "İncele" action on the right. Stacks cleanly into one column on
+ * phones. The plate is decoration for sighted readers, so the letter is
+ * repeated for screen readers. Hook-free.
  */
 export function QuestionRow({
   questionId,
   letter,
   clue,
+  subtitle,
+  meta,
+  action,
   children,
-}: {
-  questionId: number;
-  letter: string;
-  clue: string;
-  children: ReactNode;
-}) {
+}: QuestionRowProps) {
   return (
     <li
       key={questionId}
-      className="flex items-start gap-md border-t border-border py-md"
+      className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4 gap-y-3 py-5 lg:grid-cols-[auto_minmax(0,1fr)_minmax(240px,360px)_auto] lg:items-center lg:gap-x-6 lg:py-6"
     >
-      <StaticPlate letter={letter} state="idle" />
-      <div className="flex min-w-0 flex-1 flex-col gap-xs">
+      <StaticPlate
+        letter={letter}
+        state="idle"
+        className="h-11 w-11 text-[20px] lg:h-[52px] lg:w-[52px] lg:text-[24px]"
+      />
+
+      <div className="flex min-w-0 flex-col gap-0.5">
         <span className="sr-only">{formatLetter(letter)} harfi</span>
-        <p className="font-display text-xl leading-snug font-bold break-words">
+        <p className="break-words text-[17px] font-bold leading-snug text-ink lg:text-[18px]">
           {clue}
         </p>
+        {subtitle}
         {children}
       </div>
+
+      {meta ? (
+        <div className="col-start-2 flex min-w-0 flex-col gap-0.5 lg:col-start-auto">
+          {meta}
+        </div>
+      ) : null}
+
+      {action ? (
+        <div className="col-start-2 flex items-center lg:col-start-auto lg:justify-end">
+          {action}
+        </div>
+      ) : null}
     </li>
   );
 }
 
-/** "İncele" / "Soruyu incele" link of a row: bold accent text, 44px target. */
-export const ROW_LINK_CLASS =
-  "inline-flex min-h-11 min-w-11 items-center self-start font-bold text-accent hover:underline";
+/** "İncele" button-style link of a row, 44px+ target. */
+export const ROW_LINK_CLASS = `${SECONDARY_BUTTON_CLASS} h-12 min-w-[104px] px-6 text-[15px]`;

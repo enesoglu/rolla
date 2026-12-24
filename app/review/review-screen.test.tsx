@@ -58,16 +58,16 @@ describe("ReviewScreen — question view", () => {
     expect(text).toContain(QUESTION.clue);
   });
 
-  it("renders the answer as small cobalt plates; long answers wrap", () => {
+  it("renders the answer as white idle enamel plates; long answers wrap", () => {
     const tree = questionScreen();
-    const plates = findAll(tree, (el) => classesOf(el).includes("plate--current"), {
+    const plates = findAll(tree, (el) => classesOf(el).includes("plate--idle"), {
       expand: true,
     });
 
     expect(plates.map((el) => textOf(el))).toEqual(["Z", "E", "Y", "T", "İ", "N"]);
     for (const plate of plates) {
-      expect(classesOf(plate)).toContain("h-9");
-      expect(classesOf(plate)).toContain("w-9");
+      expect(classesOf(plate)).toContain("h-14");
+      expect(classesOf(plate)).toContain("w-14");
     }
     // Line wrapping: the plate row carries flex-wrap.
     const rows = findAll(tree, (el) => classesOf(el).includes("flex-wrap"), { expand: true });
@@ -84,14 +84,14 @@ describe("ReviewScreen — question view", () => {
       { expand: true },
     );
     expect(plateRow).toHaveLength(1);
-    expect(findAll(plateRow[0], (el) => classesOf(el).includes("plate--current"))).toHaveLength(6);
+    expect(findAll(plateRow[0], (el) => classesOf(el).includes("plate--idle"), { expand: true })).toHaveLength(6);
 
     // Answer sits in a single paragraph as one word.
     const srTexts = findAll(tree, (el) => classesOf(el).includes("sr-only"), { expand: true });
     expect(srTexts.map((el) => textOf(el))).toEqual(["Cevap: zeytin"]);
   });
 
-  it('renders three full-width buttons: "Doğru" (cobalt), "Hatalı" (red), "Emin değilim" (plain)', () => {
+  it('renders three verdict buttons ("Doğru" primary, "Hatalı" and "Emin değilim" secondary) and keyboard hint', () => {
     const tree = questionScreen();
     const labels = ["Doğru", "Hatalı", "Emin değilim"];
 
@@ -101,12 +101,15 @@ describe("ReviewScreen — question view", () => {
     }
 
     const [dogru] = findAll(tree, buttonLabelled("Doğru"), { expand: true });
-    expect(classesOf(dogru)).toContain("bg-cobalt");
+    expect(classesOf(dogru)).toContain("bg-accent");
     const [hatali] = findAll(tree, buttonLabelled("Hatalı"), { expand: true });
-    expect(classesOf(hatali)).toContain("bg-red");
+    expect(classesOf(hatali)).toContain("border-ink");
+    expect(classesOf(hatali)).not.toContain("bg-accent");
     const [emin] = findAll(tree, buttonLabelled("Emin değilim"), { expand: true });
-    expect(classesOf(emin)).toContain("bg-surface");
-    expect(classesOf(emin)).not.toContain("bg-cobalt");
+    expect(classesOf(emin)).toContain("border-ink");
+    expect(classesOf(emin)).not.toContain("bg-accent");
+
+    expect(textOf(tree)).toContain("Klavyeden D, H ve E ile de seçebilirsin.");
   });
 
   it("passes the matching verdict when a button is clicked", () => {
@@ -194,14 +197,15 @@ describe("ReviewScreen — empty queue, error and revoked member", () => {
 
   it("revoked member reads the reason for refusal and gets a link home", () => {
     const tree = ReviewScreen({ phase: "revoked", judgedToday: 0 });
+    const [main] = findAll(tree, byTag("main"), { expand: true });
 
-    const headings = findAll(tree, byTag("h1"), { expand: true });
+    const headings = findAll(main, byTag("h1"), { expand: true });
     expect(headings).toHaveLength(1);
     expect(textOf(headings[0])).toBe(REVOKED_MEMBER_MESSAGE);
-    // No verdict buttons and no retry: member cannot participate.
-    expect(findAll(tree, byTag("button"), { expand: true })).toEqual([]);
+    // No verdict buttons and no retry in main: member cannot participate.
+    expect(findAll(main, byTag("button"), { expand: true })).toEqual([]);
     // Avoid a dead end: link back home is present.
-    const home = findAll(tree, (el) => el.props?.href === "/", { expand: true });
+    const home = findAll(main, (el) => el.props?.href === "/", { expand: true });
     expect(home).toHaveLength(1);
     expect(textOf(home[0])).toBe("Ana sayfa");
   });

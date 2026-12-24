@@ -14,7 +14,7 @@ const base = {
 describe("SiteModeView", () => {
   it("names the current mode and who changed it last", () => {
     const text = textOf(SiteModeView({ state: base, changedByName: "Deniz", form: null }));
-    expect(text).toContain("Açık: misafirler oynayabilir");
+    expect(text).toContain("Site açık");
     expect(text).toContain("Son değişiklik:");
     expect(text).toContain("Deniz");
     expect(text).toContain("Yönetici değiştirdi");
@@ -24,7 +24,7 @@ describe("SiteModeView", () => {
   it("credits an automatic change to the fuse", () => {
     const state = { ...base, mode: "login" as const, changedBy: null, reason: "Misafir oyunu sınırı aşıldı (dakikada 60)" };
     const text = textOf(SiteModeView({ state, changedByName: null, form: null }));
-    expect(text).toContain("Girişli: oynamak için giriş gerekli");
+    expect(text).toContain("Site girişli");
     expect(text).toContain("Otomatik sigorta");
     expect(text).toContain("Misafir oyunu sınırı aşıldı (dakikada 60)");
   });
@@ -32,7 +32,7 @@ describe("SiteModeView", () => {
   it("warns when the server's env setting overrides the panel", () => {
     const state = { ...base, mode: "closed" as const, source: "env" as const };
     const text = textOf(SiteModeView({ state, changedByName: "Deniz", form: null }));
-    expect(text).toContain("Kapalı: bakım ekranı");
+    expect(text).toContain("Site kapalı");
     expect(text).toContain("Sunucudaki ROLLA_SITE_MODE ayarı bu seçimi geçersiz kılıyor.");
   });
 

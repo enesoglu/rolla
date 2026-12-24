@@ -10,21 +10,22 @@ function renderRow(row: TriageRow) {
     questionId: row.questionId,
     letter: row.letter,
     clue: row.clue,
-    children: (
+    meta: (
       <>
         {row.reasons.map((reason) => (
-          <p key={reason} className="text-sm break-words text-danger">
+          <p key={reason} className="break-words text-[15px] text-ink">
             {describeTriageReason(reason, row)}
           </p>
         ))}
-
-        <Link
-          href={`/moderation/questions/${row.questionId}`}
-          className={ROW_LINK_CLASS}
-        >
-          İncele
-        </Link>
       </>
+    ),
+    action: (
+      <Link
+        href={`/moderation/questions/${row.questionId}`}
+        className={ROW_LINK_CLASS}
+      >
+        İncele
+      </Link>
     ),
   });
 }
@@ -32,9 +33,10 @@ function renderRow(row: TriageRow) {
 const percent = (rate: number) => `%${Math.round(rate * 100)}`;
 
 /**
- * Questions worth a look even when nobody reported them. The explanation quotes
- * the thresholds it was given, so what the page says is always what the list
- * did. Hook-free: rendered on the server, walked in tests without a DOM.
+ * Questions worth a look even when nobody reported them.
+ * The explanation quotes the thresholds it was given, so what the page says is
+ * always what the list did. Hook-free: rendered on the server, walked in tests
+ * without a DOM.
  */
 export function TriageSection({
   rows,
@@ -46,19 +48,31 @@ export function TriageSection({
   return (
     <section
       aria-labelledby="triage-heading"
-      className="flex min-w-0 flex-col gap-md"
+      className="flex w-full min-w-0 flex-col gap-4"
     >
-      <h2 id="triage-heading" className="text-2xl">
-        Şüpheli sorular
-      </h2>
+      <div className="flex flex-col gap-1">
+        <h2
+          id="triage-heading"
+          className="text-[22px] font-extrabold tracking-[-0.02em] text-ink lg:text-[24px]"
+        >
+          Şüpheli sorular
+        </h2>
+        <p className="text-[15px] text-quiet">
+          Oyun sonuçları, sık reddedilen cevaplar veya üye değerlendirmeleri nedeniyle incelenecek sorular.
+        </p>
+      </div>
 
       {rows.length === 0 ? (
-        <p className="text-sm text-muted">Şu an şüpheli soru yok.</p>
+        <p className="border-t border-line py-6 text-[15px] text-quiet">
+          Şu an şüpheli soru yok.
+        </p>
       ) : (
-        <ul className="flex flex-col">{rows.map(renderRow)}</ul>
+        <ul className="flex flex-col divide-y divide-line border-y border-line">
+          {rows.map(renderRow)}
+        </ul>
       )}
 
-      <p className="border-t border-border pt-md text-sm text-muted">
+      <p className="max-w-[65ch] pt-1 text-[14px] leading-[1.45] text-quiet">
         En az {thresholds.minShown} kez gösterilen sorularda doğru oranı{" "}
         {percent(thresholds.lowCorrectRate)} altındaysa ya da anında pas oranı{" "}
         {percent(thresholds.highInstantPassRate)} ve üzeriyse listelenir. Bir

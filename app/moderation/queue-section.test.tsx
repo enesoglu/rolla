@@ -3,8 +3,7 @@ import { describe, expect, it } from "vitest";
 import { REPORT_TYPES } from "../../lib/moderation-types";
 import type { QueueGroup } from "../../lib/queue-grouping";
 import { findAll, textOf } from "../../tests/support/element-tree";
-import { REPORT_TYPE_LABELS } from "./labels";
-import { QueueSection } from "./queue-section";
+import { QUEUE_FILTER_LABELS, QUEUE_FILTER_ORDER, QueueSection } from "./queue-section";
 
 const group: QueueGroup = {
   questionId: 5,
@@ -110,12 +109,13 @@ describe("QueueSection — type filter", () => {
   it("links to 'all' and to every report type", () => {
     expect(links().map((el) => el.props.href)).toEqual([
       "/moderation",
-      ...REPORT_TYPES.map((type) => `/moderation?type=${type}`),
+      ...QUEUE_FILTER_ORDER.map((type) => `/moderation?type=${type}`),
     ]);
     expect(links().map((el) => textOf(el))).toEqual([
-      "Tümü",
-      ...REPORT_TYPES.map((type) => REPORT_TYPE_LABELS[type]),
+      "Hepsi",
+      ...QUEUE_FILTER_ORDER.map((type) => QUEUE_FILTER_LABELS[type]),
     ]);
+    expect([...QUEUE_FILTER_ORDER].sort()).toEqual([...REPORT_TYPES].sort());
   });
 
   it("marks 'all' as current when no type is selected", () => {

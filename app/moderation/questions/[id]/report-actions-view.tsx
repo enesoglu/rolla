@@ -3,7 +3,12 @@ import type {
   ResolveFlow,
   ResolveFlowState,
 } from "../../../../lib/resolve-flow";
-import { TOUCH_TARGET_CLASS } from "../../../play/touch-target";
+import {
+  DANGER_OUTLINE_BUTTON_CLASS,
+  DANGER_SOLID_BUTTON_CLASS,
+  PRIMARY_BUTTON_CLASS,
+  SECONDARY_BUTTON_CLASS,
+} from "../../../ui-classes";
 import { addAnswerConfirmation, pullConfirmation } from "../../confirmations";
 import { resolveMessage } from "../../resolve-messages";
 
@@ -11,7 +16,26 @@ import { resolveMessage } from "../../resolve-messages";
 const ANSWER_BUTTON_WRAP =
   "min-w-0 max-w-full text-left [overflow-wrap:anywhere]";
 
-const BUTTON_CLASS = `${TOUCH_TARGET_CLASS} inline-flex items-center rounded-plate border px-md py-xs text-sm font-semibold aria-disabled:opacity-50`;
+function AlertIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+      <line x1="12" y1="9" x2="12" y2="13" />
+      <line x1="12" y1="17" x2="12.01" y2="17" />
+    </svg>
+  );
+}
 
 export type ReportActionsViewProps = {
   state: ResolveFlowState;
@@ -26,10 +50,11 @@ export type ReportActionsViewProps = {
 };
 
 /**
- * The buttons that resolve one pending report, and the confirmation panel for
- * the actions that ask first. Hook-free on purpose (like AnswerForm): it can be
- * called as a plain function and its element tree walked in tests without a DOM.
- * All state and every request live in the flow (lib/resolve-flow.ts).
+ * The buttons that resolve one pending report,
+ * and the confirmation panel for the actions that ask first. Hook-free on
+ * purpose (like AnswerForm): it can be called as a plain function and its
+ * element tree walked in tests without a DOM. All state and every request live
+ * in the flow (lib/resolve-flow.ts).
  *
  * `aria-disabled` only mirrors the flow's own lock — native `disabled` would
  * swallow mousedown.
@@ -47,13 +72,13 @@ export function ReportActionsView({
   const confirming = state.confirming;
 
   return (
-    <div className="flex flex-col gap-sm pt-sm">
+    <div className="flex flex-col gap-4 pt-3">
       {hasAnswerSource ? (
-        <div className="flex flex-col gap-xs">
-          <span className="text-sm text-muted">
+        <div className="flex flex-col gap-2.5">
+          <span className="text-[14px] text-quiet">
             Cevap olarak ekle ve şikâyeti sonuçlandır:
           </span>
-          <div className="flex flex-wrap gap-sm">
+          <div className="flex flex-wrap gap-3">
             {typedAnswer !== null ? (
               <button
                 type="button"
@@ -66,13 +91,13 @@ export function ReportActionsView({
                     text: typedAnswer.trim(),
                   })
                 }
-                className={`${BUTTON_CLASS} ${ANSWER_BUTTON_WRAP} border-success text-success`}
+                className={`${PRIMARY_BUTTON_CLASS} ${ANSWER_BUTTON_WRAP} h-auto min-h-[52px] py-2.5 text-[15px]`}
               >
                 “{typedAnswer}” (oyuncunun yazdığı)
               </button>
             ) : null}
 
-            {rejectedAnswers.map((rejected) => (
+            {rejectedAnswers.map((rejected, index) => (
               <button
                 key={rejected.normalizedAnswer}
                 type="button"
@@ -87,7 +112,11 @@ export function ReportActionsView({
                     text: rejected.displayText,
                   })
                 }
-                className={`${BUTTON_CLASS} ${ANSWER_BUTTON_WRAP} border-success text-success`}
+                className={`${
+                  typedAnswer === null && index === 0
+                    ? PRIMARY_BUTTON_CLASS
+                    : SECONDARY_BUTTON_CLASS
+                } ${ANSWER_BUTTON_WRAP} h-auto min-h-[52px] py-2.5 text-[15px]`}
               >
                 “{rejected.displayText}” ({rejected.count} kez reddedildi)
               </button>
@@ -96,12 +125,12 @@ export function ReportActionsView({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-sm">
+      <div className="flex flex-wrap gap-3">
         <button
           type="button"
           aria-disabled={state.busy}
           onClick={() => flow.run("reject")}
-          className={`${BUTTON_CLASS} border-danger text-danger`}
+          className={`${SECONDARY_BUTTON_CLASS} h-[52px] text-[15px]`}
         >
           Reddet
         </button>
@@ -116,7 +145,7 @@ export function ReportActionsView({
               closeCount: pendingCount,
             })
           }
-          className={`${BUTTON_CLASS} border-border`}
+          className={`${SECONDARY_BUTTON_CLASS} h-[52px] text-[15px]`}
         >
           Soruyu karantinaya al
         </button>
@@ -131,13 +160,13 @@ export function ReportActionsView({
               closeCount: pendingCount,
             })
           }
-          className={`${BUTTON_CLASS} border-border`}
+          className={`${DANGER_OUTLINE_BUTTON_CLASS} h-[52px] text-[15px]`}
         >
           Soruyu emekli et
         </button>
       </div>
 
-      <p className="text-sm text-muted">
+      <p className="text-[14px] text-quiet">
         Soruyu çekmek, bu sorunun bekleyen {pendingCount} şikâyetinin hepsini
         sonuçlandırır.
       </p>
@@ -146,10 +175,10 @@ export function ReportActionsView({
         <div
           role="group"
           aria-label="Onay"
-          className="flex flex-col gap-sm border-l-4 border-danger pl-md text-sm"
+          className="flex flex-col gap-3 rounded-control border-2 border-error bg-paper p-5 text-[15px] text-ink"
         >
           {confirming.kind === "pull" ? (
-            <p>
+            <p className="leading-[1.45]">
               {pullConfirmation({
                 letter: question.letter,
                 clue: question.clue,
@@ -159,26 +188,26 @@ export function ReportActionsView({
             </p>
           ) : (
             <>
-              <p>{addAnswerConfirmation()}</p>
+              <p className="leading-[1.45]">{addAnswerConfirmation()}</p>
               {/* Whitespace is kept as it will be stored: nothing is collapsed or trimmed for show. */}
-              <code className="whitespace-pre-wrap break-words font-sans text-base font-bold">
+              <code className="whitespace-pre-wrap break-words font-sans text-base font-bold text-ink">
                 {confirming.text}
               </code>
             </>
           )}
-          <div className="flex flex-wrap gap-sm">
+          <div className="flex flex-wrap gap-3 pt-1">
             <button
               type="button"
               aria-disabled={state.busy}
               onClick={() => flow.confirm()}
-              className={`${BUTTON_CLASS} border-danger bg-danger text-accent-foreground`}
+              className={`${DANGER_SOLID_BUTTON_CLASS} h-12 text-[15px]`}
             >
               Onayla
             </button>
             <button
               type="button"
               onClick={() => flow.cancel()}
-              className={`${BUTTON_CLASS} border-border`}
+              className={`${SECONDARY_BUTTON_CLASS} h-12 text-[15px]`}
             >
               Vazgeç
             </button>
@@ -189,9 +218,12 @@ export function ReportActionsView({
       {message ? (
         <p
           role="status"
-          className={`text-sm ${message.kind === "error" ? "text-danger" : ""}`}
+          className={`flex items-center gap-2 text-[14px] font-medium ${
+            message.kind === "error" ? "text-error" : "text-ink"
+          }`}
         >
-          {message.text}
+          {message.kind === "error" ? <AlertIcon /> : null}
+          <span>{message.text}</span>
         </p>
       ) : null}
     </div>
