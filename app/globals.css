@@ -605,48 +605,6 @@ body {
   background-color: var(--color-on-accent);
 }
 
-/*
- * Brand radio control:
- * 24×24px ring inside the mode button; the pressed state uses an accent-text ring and inner dot
- * over paper so contrast holds in both light (#1747FF) and dark (#5478FF) themes.
- */
-.brand-radio {
-  display: inline-grid;
-  width: 44px;
-  height: 44px;
-  grid-template-columns: 1.5rem;
-  grid-template-rows: 1.5rem;
-  align-content: center;
-  justify-content: center;
-  place-items: center;
-  margin: 0;
-  cursor: pointer;
-}
-
-.brand-radio::before {
-  content: "";
-  grid-area: 1 / 1;
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 9999px;
-  border: 2px solid var(--color-edge);
-  background-color: var(--color-paper);
-  transition: border-color 140ms var(--ease-brand);
-}
-
-[aria-pressed="true"] > .brand-radio::before {
-  border-color: var(--color-accent-text);
-}
-
-[aria-pressed="true"] > .brand-radio::after {
-  content: "";
-  grid-area: 1 / 1;
-  width: 0.75rem;
-  height: 0.75rem;
-  border-radius: 9999px;
-  background-color: var(--color-accent-text);
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
