@@ -50,7 +50,7 @@ export function ConfirmDialog({
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
         aria-describedby="confirm-dialog-text"
-        className="relative z-10 max-h-full w-full overflow-y-auto rounded-t-[24px] bg-paper px-5 pb-5 pt-3.5 text-ink sm:max-w-[560px] sm:rounded-[24px] sm:p-9"
+        className="relative z-10 max-h-full w-full overflow-y-auto rounded-t-[24px] bg-paper px-5 pb-5 pt-3.5 text-ink max-sm:border-t max-sm:border-line sm:max-w-[560px] sm:rounded-[24px] sm:p-9"
       >
         <div aria-hidden="true" className="mx-auto mb-6 h-[5px] w-10 rounded-full bg-line sm:hidden" />
         <h2

@@ -32,11 +32,21 @@ describe("ConfirmDialog", () => {
 
   it("fills Vazgeç and outlines the action in the error colour", () => {
     const { tree } = setup();
+    const dialog = findOne(tree, (el) => el.props.role === "dialog");
 
     expect(findOne(tree, buttonLabelled("Vazgeç")).props.className).toContain("bg-accent");
     const action = String(findOne(tree, buttonLabelled("Onayla")).props.className);
     expect(action).toContain("border-error");
     expect(action).not.toContain("bg-accent");
+  });
+
+  it("separates the phone sheet from the page with a line colour edge at its top", () => {
+    const dialog = findOne(setup().tree, (el) => el.props.role === "dialog");
+    const classes = String(dialog.props.className).split(/\s+/);
+
+    // Dark gives the sheet the page's colour; the top edge draws the line.
+    expect(classes).toContain("max-sm:border-t");
+    expect(classes).toContain("max-sm:border-line");
   });
 
   it("puts Vazgeç first for the keyboard and keeps the see-through layer out of the tab order", () => {
