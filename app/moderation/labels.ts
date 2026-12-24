@@ -49,7 +49,8 @@ export type TriageReasonFacts = {
   shown: number;
   correct: number;
   instantPass: number;
-  hotRejected: { normalizedAnswer: string; count: number } | null;
+  /** The hot answer as its display text: typed when a player did, stored otherwise. */
+  hotRejected: { displayText: string; count: number } | null;
   brokenVerdicts: number;
 };
 
@@ -65,7 +66,7 @@ export function describeTriageReason(
       return `${facts.shown} oyunda ${facts.instantPass} anında pas`;
     case "hot_rejected_answer":
       return facts.hotRejected
-        ? `“${facts.hotRejected.normalizedAnswer}” cevabı ${facts.hotRejected.count} kez reddedildi`
+        ? `“${facts.hotRejected.displayText}” cevabı ${facts.hotRejected.count} kez reddedildi`
         : "Bir cevap sık sık reddedildi";
     case "broken_verdicts":
       return `${facts.brokenVerdicts} üye “hatalı” dedi`;

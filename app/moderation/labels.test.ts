@@ -48,7 +48,7 @@ describe("describeTriageReason", () => {
     shown: 42,
     correct: 3,
     instantPass: 15,
-    hotRejected: { normalizedAnswer: "yaz", count: 14 },
+    hotRejected: { displayText: "yaz", count: 14 },
     brokenVerdicts: 5,
   };
 

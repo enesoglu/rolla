@@ -10,6 +10,7 @@ import {
   cleanupFixtures,
   createQuestion,
   createUser,
+  createWrongAnswer,
   setQuestionStats,
   warmPool,
 } from "../tests/support/db-fixtures";
@@ -131,7 +132,7 @@ describe("getSuspiciousQuestions — hot rejected answer", () => {
     expect(rows.map((r) => r.questionId)).toEqual([hot]);
     expect(rows[0]).toMatchObject({
       reasons: ["hot_rejected_answer"],
-      hotRejected: { normalizedAnswer: "bahar", count: T.hotRejectedCount },
+      hotRejected: { normalizedAnswer: "bahar", displayText: "bahar", count: T.hotRejectedCount },
       shown: 0,
     });
   });
@@ -144,7 +145,30 @@ describe("getSuspiciousQuestions — hot rejected answer", () => {
 
     const [row] = only(await getSuspiciousQuestions(T), [q]);
 
-    expect(row.hotRejected).toEqual({ normalizedAnswer: "yaz", count: 9 });
+    expect(row.hotRejected).toEqual({ normalizedAnswer: "yaz", displayText: "yaz", count: 9 });
+  });
+
+  it("shows the spelling players typed, not the stored form", async () => {
+    const hot = await questionWith(null, "z");
+    await addRejectedAnswer(hot, "kasik", T.hotRejectedCount);
+    await createWrongAnswer(hot, "z", "kaşık");
+    await createWrongAnswer(hot, "z", "kaşık");
+    await createWrongAnswer(hot, "z", "kasik");
+
+    const [row] = only(await getSuspiciousQuestions(T), [hot]);
+
+    expect(row.hotRejected?.normalizedAnswer).toBe("kasik");
+    expect(row.hotRejected?.displayText).toBe("kaşık");
+  });
+
+  it("keeps the stored form when nobody typed the answer", async () => {
+    const hot = await questionWith(null, "z");
+    await addRejectedAnswer(hot, "kasik", T.hotRejectedCount);
+    await createWrongAnswer(hot, "z", "maşa");
+
+    const [row] = only(await getSuspiciousQuestions(T), [hot]);
+
+    expect(row.hotRejected?.displayText).toBe("kasik");
   });
 
   it("uses the shared constants by default", async () => {
