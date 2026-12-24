@@ -5,28 +5,8 @@ import { useState } from "react";
 
 import { postJson } from "../../../lib/post-json";
 import { isSiteMode, SITE_MODES, type SiteMode } from "../../../lib/site-mode-values";
+import { AlertIcon } from "../icons";
 import { SITE_MODE_OPTIONS } from "./site-mode-view";
-
-function AlertIcon() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-      <line x1="12" y1="9" x2="12" y2="13" />
-      <line x1="12" y1="17" x2="12.01" y2="17" />
-    </svg>
-  );
-}
 
 /** Three mode buttons styled as selection rows; activation saves immediately. */
 export function SiteModeForm({ current }: { current: SiteMode }) {
@@ -66,13 +46,20 @@ export function SiteModeForm({ current }: { current: SiteMode }) {
                 aria-pressed={checked}
                 aria-disabled={busy}
                 onClick={() => void choose(mode)}
-                className={`flex min-h-[76px] w-full cursor-pointer items-center gap-4 py-5 text-left transition-opacity sm:gap-5 ${
+                className={`flex min-h-[76px] w-full cursor-pointer items-center gap-4 py-5 text-left transition-opacity sm:gap-6 sm:py-6 ${
                   busy ? "opacity-60" : ""
                 }`}
               >
-                <span aria-hidden="true" className="brand-radio shrink-0" />
+                <span
+                  aria-hidden="true"
+                  className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 bg-paper transition-colors duration-140 ease-brand ${
+                    checked ? "border-accent-text" : "border-edge"
+                  }`}
+                >
+                  {checked ? <span className="h-3.5 w-3.5 rounded-full bg-accent-text" /> : null}
+                </span>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-[18px] font-bold leading-snug text-ink lg:text-[20px]">
+                  <span className="text-[20px] font-bold leading-[1.2] text-ink">
                     {option.title}
                     {sending === mode ? (
                       <span className="ml-2 text-[14px] font-medium text-quiet">
@@ -80,7 +67,7 @@ export function SiteModeForm({ current }: { current: SiteMode }) {
                       </span>
                     ) : null}
                   </span>
-                  <span className="text-[15px] leading-[1.4] text-quiet">
+                  <span className="text-[16px] leading-snug text-quiet">
                     {option.description}
                   </span>
                 </span>
@@ -90,7 +77,7 @@ export function SiteModeForm({ current }: { current: SiteMode }) {
         </div>
       </fieldset>
 
-      <p className="text-[15px] text-quiet">
+      <p className="text-[16px] leading-snug text-quiet">
         Değişiklik hemen geçerli olur. Süren oyunlar tamamlanabilir.
       </p>
 
