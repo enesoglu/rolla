@@ -139,19 +139,19 @@ export function MembersView({
             <table className="block w-full border-collapse text-left text-[15px] md:table lg:text-[16px]">
               <thead className="hidden md:table-header-group">
                 <tr className="border-t border-line text-[14px] text-quiet">
-                  <th scope="col" className="py-3.5 pr-4 font-medium lg:w-[28%]">
+                  <th scope="col" className="whitespace-nowrap py-3.5 pr-4 font-medium lg:w-[28%]">
                     Üye
                   </th>
-                  <th scope="col" className="py-3.5 pr-4 font-medium lg:w-[26%]">
+                  <th scope="col" className="whitespace-nowrap py-3.5 pr-4 font-medium lg:w-[26%]">
                     İsabet
                   </th>
-                  <th scope="col" className="py-3.5 pr-4 font-medium lg:w-[14.5%]">
+                  <th scope="col" className="whitespace-nowrap py-3.5 pr-4 font-medium lg:w-[14.5%]">
                     Güven puanı
                   </th>
-                  <th scope="col" className="py-3.5 pr-4 font-medium">
+                  <th scope="col" className="whitespace-nowrap py-3.5 pr-4 font-medium">
                     İnceleme
                   </th>
-                  <th scope="col" className="py-3.5 text-right font-medium">
+                  <th scope="col" className="whitespace-nowrap py-3.5 text-right font-medium">
                     Katkı durumu
                   </th>
                 </tr>
@@ -236,7 +236,8 @@ function renderFigure(label: string, value: string) {
   return (
     <td className="grid grid-cols-[120px_minmax(0,1fr)] text-ink md:table-cell md:py-3.5 md:pr-4 md:align-middle">
       <span className="text-quiet md:hidden">{label}</span>
-      <span>{value}</span>
+      {/* Numbers never wrap: a wrapped figure squeezes every other column. */}
+      <span className="md:whitespace-nowrap">{value}</span>
     </td>
   );
 }

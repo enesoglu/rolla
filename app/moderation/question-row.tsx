@@ -38,7 +38,10 @@ export function QuestionRow({
   return (
     <li
       key={questionId}
-      className={`relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 py-4 lg:items-center lg:gap-x-6 lg:py-6 ${
+      className={`relative grid grid-cols-[auto_minmax(0,1fr)_auto] ${
+        // Without a meta column the row is short: its text centres on the plate.
+        meta ? "items-start" : "items-center"
+      } gap-x-4 gap-y-1 py-4 lg:items-center lg:gap-x-6 lg:py-6 ${
         meta ? "lg:grid-cols-[auto_minmax(0,1fr)_minmax(240px,360px)_auto]" : ""
       }`}
     >
