@@ -95,7 +95,7 @@ describe("GET /api/review — next question", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
-      question: { questionId, letter: "z", clue: "test ipucu", answer: "zeytin" },
+      question: { questionId, locale: "tr", letter: "z", clue: "test ipucu", answer: "zeytin" },
       judgedToday: 0,
     });
   });

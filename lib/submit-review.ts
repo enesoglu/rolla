@@ -8,11 +8,14 @@
  */
 import { REQUEST_TIMEOUT_MS, type RequestFailure, type RequestOptions } from "./post-json";
 import type { Verdict } from "./review-queue";
+import type { Locale } from "./texts";
 
 export type { Verdict };
 
 export type ReviewQuestionPayload = {
   questionId: number;
+  /** Pool language of the clue and its answer. */
+  locale: Locale;
   letter: string;
   clue: string;
   answer: string | null;
@@ -53,12 +56,14 @@ function parseReviewQueue(json: unknown): ReviewQueuePayload | null {
   if (typeof question !== "object" || Array.isArray(question)) return null;
   const q = question as Record<string, unknown>;
   if (typeof q.questionId !== "number" || !Number.isInteger(q.questionId)) return null;
+  if (q.locale !== "tr" && q.locale !== "en") return null;
   if (typeof q.letter !== "string" || typeof q.clue !== "string") return null;
   if (q.answer !== null && typeof q.answer !== "string") return null;
 
   return {
     question: {
       questionId: q.questionId,
+      locale: q.locale,
       letter: q.letter,
       clue: q.clue,
       answer: q.answer,

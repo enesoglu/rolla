@@ -6,6 +6,7 @@ import { createReviewWiring, reviewShortcutVerdict } from "./review-wiring";
 
 const QUESTION: ReviewQuestionPayload = {
   questionId: 7,
+  locale: "tr",
   letter: "z",
   clue: "test ipucu",
   answer: "zeytin",
@@ -13,6 +14,7 @@ const QUESTION: ReviewQuestionPayload = {
 
 const NEXT: ReviewQuestionPayload = {
   questionId: 8,
+  locale: "tr",
   letter: "y",
   clue: "sıradaki",
   answer: "yaba",

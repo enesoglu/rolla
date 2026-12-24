@@ -2,6 +2,7 @@ import type { CSSProperties, Ref } from "react";
 import Link from "next/link";
 
 import type { Verdict } from "../../lib/review-queue";
+import type { Locale } from "../../lib/texts";
 import { REVOKED_MEMBER_MESSAGE, type ReviewQuestionPayload } from "../../lib/submit-review";
 import { AppHeader } from "../app-header";
 import { StaticPlate } from "../play/plate";
@@ -17,7 +18,7 @@ const ANSWER_PLATE_STYLE = { "--plate-size": "96px" } as CSSProperties;
  * answer as a single word from `Cevap: …`. Long answers wrap (`flex-wrap`);
  * spaces render as a spacer.
  */
-function AnswerPlates({ answer }: { answer: string }) {
+function AnswerPlates({ answer, locale }: { answer: string; locale: Locale }) {
   return (
     <div aria-hidden="true" className="mt-8 flex flex-wrap gap-2 lg:mt-16 lg:gap-2.5">
       {[...answer].map((char, index) =>
@@ -27,6 +28,7 @@ function AnswerPlates({ answer }: { answer: string }) {
           StaticPlate({
             plateKey: `answer-${index}`,
             letter: char,
+            locale,
             state: "idle",
             style: ANSWER_PLATE_STYLE,
             className:
@@ -208,12 +210,14 @@ export function ReviewScreen({
                 {/* Plates are decorative: screen readers hear the answer as a single word below. */}
                 {question.answer ? (
                   <>
-                    {AnswerPlates({ answer: question.answer })}
-                    <p className="sr-only">Cevap: {question.answer}</p>
+                    {AnswerPlates({ answer: question.answer, locale: question.locale })}
+                    <p className="sr-only">
+                      Cevap: <span lang={question.locale}>{question.answer}</span>
+                    </p>
                   </>
                 ) : null}
 
-                <p className="mt-6 max-w-[44ch] break-words text-[22px] font-medium leading-[1.35] text-ink sm:text-[26px] lg:mt-9 lg:text-[34px]">
+                <p lang={question.locale} className="mt-6 max-w-[44ch] break-words text-[22px] font-medium leading-[1.35] text-ink sm:text-[26px] lg:mt-9 lg:text-[34px]">
                   {question.clue}
                 </p>
 

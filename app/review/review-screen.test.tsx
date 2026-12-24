@@ -7,6 +7,7 @@ import { ReviewScreen, type ReviewScreenProps } from "./review-screen";
 
 const QUESTION: ReviewQuestionPayload = {
   questionId: 7,
+  locale: "tr",
   letter: "z",
   clue: "Kabuğundan yağı çıkarılan meyve",
   answer: "zeytin",
@@ -273,5 +274,22 @@ describe("ReviewScreen — touch targets", () => {
     for (const tree of trees) {
       expect(belowTouchFloor(tree)).toEqual([]);
     }
+  });
+});
+
+describe("ReviewScreen capitals follow the clue's pool", () => {
+  it.each([
+    ["en", "junior", "JUNIOR"],
+    ["tr", "incir", "İNCİR"],
+  ] as const)("writes a %s answer %s as %s", (locale, answer, plates) => {
+    const tree = ReviewScreen({
+      phase: "question",
+      judgedToday: 0,
+      question: { ...QUESTION, locale, letter: answer[0], answer },
+    });
+    const shown = findAll(tree, (el) => classesOf(el).includes("plate-letter"), { expand: true })
+      .map((el) => textOf(el))
+      .join("");
+    expect(shown).toBe(plates);
   });
 });
