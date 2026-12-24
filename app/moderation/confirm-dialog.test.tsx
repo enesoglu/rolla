@@ -40,13 +40,15 @@ describe("ConfirmDialog", () => {
     expect(action).not.toContain("bg-accent");
   });
 
-  it("separates the phone sheet from the page with a line colour edge at its top", () => {
+  it("separates the dialog from the page with the line colour: a top edge on the phone sheet, all around on desktop", () => {
     const dialog = findOne(setup().tree, (el) => el.props.role === "dialog");
     const classes = String(dialog.props.className).split(/\s+/);
 
-    // Dark gives the sheet the page's colour; the top edge draws the line.
+    // Dark gives the dialog the page's colour; the line colour draws its edge.
     expect(classes).toContain("max-sm:border-t");
     expect(classes).toContain("max-sm:border-line");
+    expect(classes).toContain("sm:border");
+    expect(classes).toContain("sm:border-line");
   });
 
   it("puts Vazgeç first for the keyboard and keeps the see-through layer out of the tab order", () => {
