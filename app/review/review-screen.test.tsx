@@ -67,8 +67,11 @@ describe("ReviewScreen — question view", () => {
 
     expect(plates.map((el) => textOf(el))).toEqual(["Z", "E", "Y", "T", "İ", "N"]);
     for (const plate of plates) {
-      expect(classesOf(plate)).toContain("h-14");
-      expect(classesOf(plate)).toContain("w-14");
+      expect(classesOf(plate)).toContain("h-16");
+      expect(classesOf(plate)).toContain("w-16");
+      // Below 388 px five 64 px plates no longer fit: they shrink to 56 px.
+      expect(classesOf(plate)).toContain("max-[387px]:h-14");
+      expect(classesOf(plate)).toContain("max-[387px]:w-14");
     }
     // Line wrapping: the plate row carries flex-wrap.
     const rows = findAll(tree, (el) => classesOf(el).includes("flex-wrap"), { expand: true });
@@ -111,6 +114,39 @@ describe("ReviewScreen — question view", () => {
     expect(classesOf(emin)).not.toContain("bg-accent");
 
     expect(textOf(tree)).toContain("Klavyeden D, H ve E ile de seçebilirsin.");
+  });
+
+  it("keeps the DOM button order while CSS puts Doğru below the other two on phones", () => {
+    const tree = questionScreen();
+
+    // DOM (and tab) order stays Doğru, Hatalı, Emin değilim.
+    const labels = findAll(tree, byTag("button"), { expand: true })
+      .map((el) => textOf(el).trim())
+      .filter((label) => ["Doğru", "Hatalı", "Emin değilim"].includes(label));
+    expect(labels).toEqual(["Doğru", "Hatalı", "Emin değilim"]);
+
+    // Phones: a two-column grid; "Doğru" spans row 2, the others share row 1.
+    const [dogru] = findAll(tree, buttonLabelled("Doğru"), { expand: true });
+    expect(classesOf(dogru)).toContain("row-start-2");
+    expect(classesOf(dogru)).toContain("col-span-2");
+    const containers = findAll(
+      tree,
+      (el) => classesOf(el).includes("grid-cols-2") && classesOf(el).includes("mt-auto"),
+      { expand: true },
+    );
+    expect(containers).toHaveLength(1);
+  });
+
+  it("hides the keyboard hint below lg: phones have no keys", () => {
+    const tree = questionScreen();
+    const hints = findAll(
+      tree,
+      (el) => textOf(el).trim() === "Klavyeden D, H ve E ile de seçebilirsin.",
+      { expand: true },
+    );
+
+    expect(hints).toHaveLength(1);
+    expect(classesOf(hints[0])).toContain("max-lg:hidden");
   });
 
   it("passes the matching verdict when a button is clicked", () => {

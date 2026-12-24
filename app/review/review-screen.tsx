@@ -5,6 +5,7 @@ import type { Verdict } from "../../lib/review-queue";
 import type { Locale } from "../../lib/texts";
 import { REVOKED_MEMBER_MESSAGE, type ReviewQuestionPayload } from "../../lib/submit-review";
 import { AppHeader } from "../app-header";
+import { AlertIcon } from "../moderation/icons";
 import { StaticPlate } from "../play/plate";
 import { TOUCH_TARGET_CLASS } from "../play/touch-target";
 import { INK_LINK_CLASS, PRIMARY_BUTTON_CLASS, SECONDARY_BUTTON_CLASS } from "../ui-classes";
@@ -20,7 +21,7 @@ const ANSWER_PLATE_STYLE = { "--plate-size": "96px" } as CSSProperties;
  */
 function AnswerPlates({ answer, locale }: { answer: string; locale: Locale }) {
   return (
-    <div aria-hidden="true" className="mt-8 flex flex-wrap gap-2 lg:mt-16 lg:gap-2.5">
+    <div aria-hidden="true" className="mt-8 flex flex-wrap gap-[7px] lg:mt-16 lg:gap-2.5">
       {[...answer].map((char, index) =>
         char === " " ? (
           <span key={index} className="w-4 shrink-0" />
@@ -32,7 +33,7 @@ function AnswerPlates({ answer, locale }: { answer: string; locale: Locale }) {
             state: "idle",
             style: ANSWER_PLATE_STYLE,
             className:
-              "h-14 w-14 text-[26px] sm:h-16 sm:w-16 sm:text-[30px] lg:h-24 lg:w-24 lg:text-[44px]",
+              "h-16 w-16 text-[30px] max-[387px]:h-14 max-[387px]:w-14 max-[387px]:text-[26px] lg:h-24 lg:w-24 lg:text-[44px]",
           })
         ),
       )}
@@ -48,7 +49,9 @@ const VERDICT_BUTTONS: ReadonlyArray<{
   {
     verdict: "sound",
     label: "Doğru",
-    className: `${PRIMARY_BUTTON_CLASS} h-[60px] w-full text-[17px] sm:w-auto sm:min-w-[176px]`,
+    // Grid order puts the primary action last on phones (row 2, both columns);
+    // the DOM order Doğru → Hatalı → Emin değilim keeps tab order stable.
+    className: `${PRIMARY_BUTTON_CLASS} row-start-2 col-span-2 h-[60px] w-full text-[17px] sm:w-auto sm:min-w-[176px]`,
   },
   {
     verdict: "broken",
@@ -62,29 +65,9 @@ const VERDICT_BUTTONS: ReadonlyArray<{
   },
 ];
 
-function AlertIcon() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-      <line x1="12" y1="9" x2="12" y2="13" />
-      <line x1="12" y1="17" x2="12.01" y2="17" />
-    </svg>
-  );
-}
-
 function headingClasses(extra: string): string {
-  return `text-[44px] font-extrabold leading-[1.06] tracking-[-0.03em] text-ink sm:text-[56px] lg:text-[72px] ${extra}`;
+  // Phones: the two-line heading needs air below the "ğ" (1.2); larger sizes keep 1.06.
+  return `text-[44px] font-extrabold leading-[1.2] tracking-[-0.03em] text-ink sm:text-[56px] sm:leading-[1.06] lg:text-[72px] ${extra}`;
 }
 
 export type ReviewScreenProps = {
@@ -147,7 +130,7 @@ export function ReviewScreen({
     <div className="flex min-h-dvh flex-col bg-paper text-ink">
       <AppHeader />
 
-      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col items-start px-5 pb-12 pt-2 sm:px-8 lg:px-16 lg:pt-2">
+      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col items-start px-5 pb-5 pt-2 sm:px-8 sm:pb-12 lg:px-16 lg:pt-2">
         {phase === "error" ? (
           <div className="flex w-full max-w-text flex-col items-start gap-5 pt-4 lg:pt-8">
             <h1 ref={headingRef} tabIndex={-1} className={headingClasses(TOUCH_TARGET_CLASS)}>
@@ -194,7 +177,7 @@ export function ReviewScreen({
             </div>
           </div>
         ) : (
-          <div className="flex w-full flex-col items-start pt-2 lg:pt-0">
+          <div className="flex w-full flex-1 flex-col items-start pt-2 lg:pt-0">
             <h1 ref={headingRef} tabIndex={-1} className={headingClasses(TOUCH_TARGET_CLASS)}>
               Bu tanım doğru mu?
             </h1>
@@ -217,7 +200,10 @@ export function ReviewScreen({
                   </>
                 ) : null}
 
-                <p lang={question.locale} className="mt-6 max-w-[44ch] break-words text-[22px] font-medium leading-[1.35] text-ink sm:text-[26px] lg:mt-9 lg:text-[34px]">
+                <p
+                  lang={question.locale}
+                  className="mt-9 max-w-[44ch] break-words text-[25px] font-normal leading-[1.35] text-ink sm:text-[26px] sm:font-medium lg:text-[34px]"
+                >
                   {question.clue}
                 </p>
 
@@ -231,7 +217,7 @@ export function ReviewScreen({
                     <p role="status" className="mt-8 text-[15px] text-quiet lg:mt-12">
                       Hüküm kaydedildi.
                     </p>
-                    <div className="mt-4 flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+                    <div className="mt-auto flex w-full flex-col gap-3 pt-10 sm:mt-4 sm:w-auto sm:flex-row sm:pt-0">
                       <button
                         type="button"
                         ref={nextButtonRef}
@@ -255,7 +241,9 @@ export function ReviewScreen({
                       </p>
                     ) : null}
 
-                    <div className="mt-10 flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:mt-24 lg:gap-3.5">
+                    {/* Verdict buttons sit at the bottom of the phone screen; short
+                        screens keep a 40 px floor via pt-10. */}
+                    <div className="mt-auto grid w-full grid-cols-2 gap-3 pt-10 sm:mt-10 sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:pt-0 lg:mt-24 lg:gap-3.5">
                       {VERDICT_BUTTONS.map(({ verdict, label, className }) => (
                         <button
                           key={verdict}
@@ -271,7 +259,7 @@ export function ReviewScreen({
                       ))}
                     </div>
 
-                    <p className="mt-4 text-[14px] text-quiet">
+                    <p className="mt-4 max-lg:hidden text-[14px] text-quiet">
                       Klavyeden D, H ve E ile de seçebilirsin.
                     </p>
                   </>
