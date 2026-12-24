@@ -26,7 +26,7 @@ export default async function QuestionDetailPage({
   if (!detail) notFound();
 
   return (
-    <div className="flex min-h-dvh flex-col bg-paper text-ink">
+    <div data-dialog-background className="flex min-h-dvh flex-col bg-paper text-ink">
       {ModerationHeader({ isAdmin: gate.role === "admin" })}
 
       <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-5 pb-16 pt-2 sm:px-8 lg:px-16 lg:pt-4">

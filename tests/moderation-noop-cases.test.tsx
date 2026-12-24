@@ -9,12 +9,10 @@ vi.mock("../auth", () => ({ auth: vi.fn() }));
 import { POST as addAnswerRoute } from "../app/api/moderation/reports/[id]/add-answer/route";
 import { POST as pullRoute } from "../app/api/moderation/reports/[id]/pull/route";
 import { POST as rejectRoute } from "../app/api/moderation/reports/[id]/reject/route";
-import { ReportActionsView } from "../app/moderation/questions/[id]/report-actions-view";
 import { auth } from "../auth";
 import { acceptedAnswers, questionReports, questionRevisions, questions, users } from "../db/schema";
 import { db } from "../lib/db";
 import type { DetailRejectedAnswer } from "../lib/moderation-question";
-import { createResolveFlow, type ResolveFlowState } from "../lib/resolve-flow";
 import type { ResolveAction, SubmitResolveResult } from "../lib/submit-resolve";
 import {
   addRejectedAnswer,
@@ -24,7 +22,7 @@ import {
   createUser,
   warmPool,
 } from "./support/db-fixtures";
-import { buttonLabelled, findOne, handler, textOf } from "./support/element-tree";
+import { pendingReport, reportsScreen } from "./support/reports-screen";
 
 /**
  * The cases where nothing should be resolved — an answer that is already
@@ -52,33 +50,26 @@ async function viaRoute(reportId: number, action: ResolveAction, body: unknown):
     : { ok: false, reason: "http", status: response.status };
 }
 
-const IDLE: ResolveFlowState = { busy: false, confirming: null, lastResult: null };
-
-/** The moderator's panel for one report, wired to the real routes. */
+/** The moderator's screen with one report open, wired to the real routes. */
 function panelFor(
   reportId: number,
   props: { pendingCount: number; typedAnswer?: string | null; rejectedAnswers?: DetailRejectedAnswer[] },
 ) {
-  let state: ResolveFlowState = IDLE;
-  const flow = createResolveFlow({ submit: (action, body) => viaRoute(reportId, action, body) }, (next) => {
-    state = next;
-  });
-  const render = () =>
-    ReportActionsView({
-      state,
-      flow,
-      question: { locale: "tr", letter: "z", clue: "test clue" },
-      pendingCount: props.pendingCount,
-      typedAnswer: props.typedAnswer ?? null,
+  // Only the first report is real; the others are there to be counted.
+  const others = Array.from({ length: props.pendingCount - 1 }, (_, i) => pendingReport(-1 - i));
+  const screen = reportsScreen(
+    {
+      reports: [pendingReport(reportId, { userTypedAnswer: props.typedAnswer ?? null }), ...others],
       rejectedAnswers: props.rejectedAnswers ?? [],
-    });
-  const click = (label: string) => handler(findOne(render(), buttonLabelled(label)), "onClick")();
+    },
+    viaRoute,
+  );
   /** Click the button, confirm, and wait for the answer. */
   const clickAndConfirm = async (label: string) => {
-    click(label);
-    await handler(findOne(render(), buttonLabelled("Onayla")), "onClick")();
+    screen.click(label);
+    await screen.confirm();
   };
-  return { render, click, clickAndConfirm, text: () => textOf(render()) };
+  return { ...screen, clickAndConfirm };
 }
 
 /** Everything the no-op cases must leave alone. */
@@ -201,8 +192,10 @@ describe("a report someone else has already settled, behind the confirmation", (
     const before = await snapshot(q, [r.userId], [r.reportId]);
     const panel = panelFor(r.reportId, { pendingCount: 1, typedAnswer: "bahar" });
 
-    if (label === "Reddet") await handler(findOne(panel.render(), buttonLabelled(label)), "onClick")();
-    else await panel.clickAndConfirm(label);
+    if (label === "Reddet") {
+      panel.click(label);
+      await panel.settled();
+    } else await panel.clickAndConfirm(label);
 
     expect(panel.text()).toContain("Bu şikâyet zaten sonuçlandırılmış");
     expect(await snapshot(q, [r.userId], [r.reportId])).toEqual(before);

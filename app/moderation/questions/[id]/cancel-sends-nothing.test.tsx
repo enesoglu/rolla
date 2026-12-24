@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createResolveFlow, type ResolveFlowState } from "../../../../lib/resolve-flow";
 import { submitResolve } from "../../../../lib/submit-resolve";
-import { buttonLabelled, findAll, findOne, handler } from "../../../../tests/support/element-tree";
-import { ReportActionsView } from "./report-actions-view";
+import { buttonLabelled, findOne, handler } from "../../../../tests/support/element-tree";
+import { pendingReport, reportsScreen } from "../../../../tests/support/reports-screen";
+import { handleDialogKeyDown } from "../../confirm-dialog";
 
 /**
  * "If the confirmation is cancelled, no request goes out." Checked as low as it
@@ -29,28 +29,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const IDLE: ResolveFlowState = { busy: false, confirming: null, lastResult: null };
-
 function panel() {
-  let state: ResolveFlowState = IDLE;
-  const flow = createResolveFlow(
-    { submit: (action, body) => submitResolve(7, action, body) },
-    (next) => {
-      state = next;
-    },
-  );
-  const render = () =>
-    ReportActionsView({
-      state,
-      flow,
-      question: { locale: "tr" as const, letter: "i", clue: "Soğuk mevsim" },
-      pendingCount: 3,
-      typedAnswer: "bahar",
+  return reportsScreen(
+    {
+      reports: [pendingReport(7, { userTypedAnswer: "bahar" }), pendingReport(8), pendingReport(9)],
       rejectedAnswers: [{ normalizedAnswer: "cekic", displayText: "Çekiç", count: 8 }],
-    });
-  const click = (label: string) => handler(findOne(render(), buttonLabelled(label)), "onClick")();
-  const confirmButtons = () => findAll(render(), buttonLabelled("Onayla"));
-  return { flow, render, click, confirmButtons, state: () => state };
+    },
+    submitResolve,
+  );
 }
 
 /** Every button that opens a confirmation. */
@@ -68,6 +54,16 @@ describe("nothing is sent when a confirmation is cancelled", () => {
     p.click(label);
     expect(p.confirmButtons()).toHaveLength(1);
     p.click("Vazgeç");
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(p.confirmButtons()).toEqual([]);
+  });
+
+  it.each(ASKING_BUTTONS)("%s, then Escape: no request at all", (label) => {
+    const p = panel();
+
+    p.click(label);
+    handleDialogKeyDown({ key: "Escape", shiftKey: false, preventDefault: () => {} }, null, p.flow.cancel);
 
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(p.confirmButtons()).toEqual([]);
@@ -98,7 +94,8 @@ describe("nothing is sent when a confirmation is cancelled", () => {
     const staleConfirm = findOne(p.render(), buttonLabelled("Onayla"));
 
     p.click("Vazgeç");
-    await handler(staleConfirm, "onClick")();
+    handler(staleConfirm, "onClick")();
+    await p.settled();
 
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -106,11 +103,12 @@ describe("nothing is sent when a confirmation is cancelled", () => {
   it("cancelling with nothing to cancel sends nothing", () => {
     const p = panel();
 
+    const before = p.state();
     p.flow.cancel();
     p.flow.cancel();
 
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(p.state()).toEqual(IDLE);
+    expect(p.state()).toEqual(before);
   });
 
   it("leaves the panel as it was: not busy, no answer to show", () => {
@@ -119,7 +117,7 @@ describe("nothing is sent when a confirmation is cancelled", () => {
     p.click("Soruyu emekli et");
     p.click("Vazgeç");
 
-    expect(p.flow.state).toEqual({ busy: false, confirming: null, lastResult: null });
+    expect(p.state()).toMatchObject({ busy: false, confirming: null, lastResult: null });
   });
 
   it("does not spoil the next attempt: ask, cancel, ask again, confirm sends exactly one request", async () => {
@@ -129,7 +127,7 @@ describe("nothing is sent when a confirmation is cancelled", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
 
     p.click("Soruyu emekli et");
-    await handler(findOne(p.render(), buttonLabelled("Onayla")), "onClick")();
+    await p.confirm();
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy.mock.calls[0];
@@ -143,7 +141,7 @@ describe("nothing is sent when a confirmation is cancelled", () => {
   it("does not resend an answered request when Vazgeç is clicked afterwards", async () => {
     const p = panel();
     p.click("Soruyu karantinaya al");
-    await handler(findOne(p.render(), buttonLabelled("Onayla")), "onClick")();
+    await p.confirm();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
     p.flow.cancel();
@@ -157,7 +155,8 @@ describe("the spy would notice a request (so the tests above mean something)", (
   it("Reddet sends at once, with no confirmation", async () => {
     const p = panel();
 
-    await handler(findOne(p.render(), buttonLabelled("Reddet")), "onClick")();
+    p.click("Reddet");
+    await p.settled();
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(fetchSpy.mock.calls[0][0]).toBe("/api/moderation/reports/7/reject");
@@ -167,7 +166,7 @@ describe("the spy would notice a request (so the tests above mean something)", (
     const p = panel();
     p.click("“Çekiç” (8 kez reddedildi)");
 
-    await handler(findOne(p.render(), buttonLabelled("Onayla")), "onClick")();
+    await p.confirm();
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy.mock.calls[0];

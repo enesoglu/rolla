@@ -18,30 +18,11 @@ import {
   REPORT_STATUS_LABELS,
   REVISION_TYPE_LABELS,
 } from "../../labels";
-import { renderReportItem } from "../../report-item";
+import { ChevronIcon } from "../../icons";
 import { describeRevision } from "../../revision-summary";
-import { ReportActions } from "./report-actions";
+import { QuestionReports } from "./question-reports";
 
 const DETAIL_PLATE_STYLE = { "--plate-size": "72px" } as CSSProperties;
-
-function ChevronLeftIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <polyline points="15 18 9 12 15 6" />
-    </svg>
-  );
-}
 
 function renderAnswer(answer: DetailAnswer) {
   return (
@@ -52,12 +33,8 @@ function renderAnswer(answer: DetailAnswer) {
       <strong className="min-w-0 max-w-full [overflow-wrap:anywhere] text-[16px] font-bold text-ink">
         {answer.answerText}
       </strong>
-      {answer.isCanonical ? (
-        <span className="rounded-md bg-accent px-2 py-0.5 text-xs font-bold text-on-accent">
-          kanonik
-        </span>
-      ) : null}
-      <span className="ml-auto text-[14px] text-quiet">
+      <span className="ml-auto text-[15px] text-quiet">
+        {answer.isCanonical ? "kanonik, " : null}
         {ANSWER_ORIGIN_LABELS[answer.origin]}
       </span>
     </li>
@@ -113,7 +90,7 @@ function renderRevision(revision: DetailRevision) {
   );
 }
 
-const SECTION_CLASS = "flex min-w-0 flex-col gap-4";
+const SECTION_CLASS = "flex min-w-0 flex-col gap-3 lg:gap-4";
 const HEADING_CLASS =
   "text-[22px] font-extrabold tracking-[-0.02em] text-ink lg:text-[24px]";
 
@@ -147,10 +124,10 @@ export function QuestionDetailView({ detail }: { detail: QuestionDetail }) {
   ];
 
   return (
-    <div className="flex w-full flex-col gap-10 lg:gap-12">
-      <header className="flex flex-col items-start gap-3">
-        <Link href="/moderation" className={`${QUIET_LINK_CLASS} gap-1.5`}>
-          <ChevronLeftIcon />
+    <div className="flex w-full flex-col gap-8 lg:gap-12">
+      <header className="flex flex-col items-start gap-1.5 lg:gap-3">
+        <Link href="/moderation" className={`${QUIET_LINK_CLASS} gap-0.5`}>
+          <ChevronIcon direction="left" size={22} className="-ml-1" />
           <span>Şikâyetler</span>
         </Link>
 
@@ -165,27 +142,27 @@ export function QuestionDetailView({ detail }: { detail: QuestionDetail }) {
           <span className="sr-only">{formatLetter(question.letter, question.locale)} harfi</span>
 
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <h1 className="max-w-[28ch] break-words text-[28px] font-extrabold leading-[1.12] tracking-[-0.03em] text-ink sm:text-[36px] lg:text-[42px]">
+            <h1 className="max-w-[28ch] break-words text-[27px] font-extrabold leading-[1.12] tracking-[-0.03em] text-ink sm:text-[36px] lg:text-[42px]">
               {question.clue}
             </h1>
 
             <p className="flex flex-wrap gap-x-1.5 text-[15px] text-quiet">
               {canonicalAnswer ? <span>Cevap: {canonicalAnswer}.</span> : null}
               <span>{QUESTION_STATUS_LABELS[question.status]},</span>
-              <span>Zorluk: {question.difficulty}</span>
+              <span>zorluk {question.difficulty}.</span>
             </p>
           </div>
         </div>
       </header>
 
-      <div className="grid w-full grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(340px,460px)] lg:items-start lg:gap-16">
-        <div className="flex min-w-0 flex-col gap-12">
+      <div className="grid w-full grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(340px,460px)] lg:items-start lg:gap-16">
+        <div className="flex min-w-0 flex-col gap-10 lg:gap-12">
           <section aria-labelledby="reports-heading" className={SECTION_CLASS}>
             <div className="flex flex-col gap-1.5">
               <h2 id="reports-heading" className={HEADING_CLASS}>
                 Şikâyetler
               </h2>
-              <p className="flex flex-wrap gap-x-5 gap-y-1 text-[14px] tabular-nums text-quiet">
+              <p className="flex flex-wrap gap-x-3 gap-y-1 text-[14px] tabular-nums sm:gap-x-5 text-quiet">
                 {REPORT_STATUSES.map((status) => (
                   <span key={status}>
                     {REPORT_STATUS_LABELS[status]} {reportCounts[status]}
@@ -194,28 +171,11 @@ export function QuestionDetailView({ detail }: { detail: QuestionDetail }) {
               </p>
             </div>
 
-            {reports.length === 0 ? (
-              <p className="border-t border-line py-5 text-[15px] text-quiet">
-                Bu soruya şikâyet yok.
-              </p>
-            ) : (
-              <ul className="flex flex-col divide-y divide-line border-y border-line">
-                {reports.map((report) =>
-                  renderReportItem(
-                    report,
-                    report.status === "pending" ? (
-                      <ReportActions
-                        reportId={report.reportId}
-                        question={{ locale: question.locale, letter: question.letter, clue: question.clue }}
-                        pendingCount={reportCounts.pending}
-                        typedAnswer={report.userTypedAnswer}
-                        rejectedAnswers={topRejected}
-                      />
-                    ) : null,
-                  ),
-                )}
-              </ul>
-            )}
+            <QuestionReports
+              question={{ locale: question.locale, letter: question.letter, clue: question.clue }}
+              reports={reports}
+              rejectedAnswers={topRejected}
+            />
           </section>
 
           <section aria-labelledby="answers-heading" className={SECTION_CLASS}>
@@ -249,7 +209,7 @@ export function QuestionDetailView({ detail }: { detail: QuestionDetail }) {
           </section>
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-12">
+        <aside className="flex min-w-0 flex-col gap-10 lg:gap-12">
           <section aria-labelledby="stats-heading" className={SECTION_CLASS}>
             <h2 id="stats-heading" className={HEADING_CLASS}>
               Oyunlarda
@@ -263,7 +223,7 @@ export function QuestionDetailView({ detail }: { detail: QuestionDetail }) {
                   <tr key={label}>
                     <th
                       scope="row"
-                      className="py-3.5 pr-4 text-left font-normal text-quiet"
+                      className="py-3.5 pr-4 text-left font-normal text-ink"
                     >
                       {label}
                     </th>

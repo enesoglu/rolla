@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { QuestionDetail } from "../../../../lib/moderation-question";
-import { findAll, textOf } from "../../../../tests/support/element-tree";
+import { findAll, findOne, textOf } from "../../../../tests/support/element-tree";
 import { QuestionDetailView } from "./question-detail";
-import { ReportActions } from "./report-actions";
+import { QuestionReports } from "./question-reports";
+import { QuestionReportsView, type QuestionReportsProps } from "./question-reports-view";
+import { createReportsFlow, initialReportsState } from "./reports-flow";
 
 const detail: QuestionDetail = {
   question: { id: 9, locale: "tr" as const, letter: "i", clue: "Soğuk mevsim", status: "active", difficulty: 2 },
@@ -75,6 +77,19 @@ const empty: QuestionDetail = {
   revisions: [],
 };
 
+/** What the page hands to the reports list. */
+const reportsProps = (shown: QuestionDetail) =>
+  findOne(QuestionDetailView({ detail: shown }), (el) => el.type === QuestionReports)
+    .props as unknown as QuestionReportsProps;
+
+/** The reports list as it is first drawn. */
+function reportsText(shown: QuestionDetail): string {
+  const props = reportsProps(shown);
+  const state = initialReportsState(props.reports);
+  const flow = createReportsFlow({ submit: async () => ({ ok: false, reason: "network" }) }, state);
+  return textOf(QuestionReportsView({ ...props, state, flow }));
+}
+
 describe("QuestionDetailView", () => {
   it("shows the clue with the Turkish uppercase letter, the status and the difficulty", () => {
     const text = textOf(QuestionDetailView({ detail }));
@@ -82,7 +97,7 @@ describe("QuestionDetailView", () => {
     expect(text).toContain("İ");
     expect(text).toContain("Soğuk mevsim");
     expect(text).toContain("Yayında");
-    expect(text).toContain("Zorluk: 2");
+    expect(text).toContain("Cevap: ilkbahar.Yayında,zorluk 2.");
   });
 
   it("lists every accepted answer and flags only the canonical one", () => {
@@ -92,8 +107,8 @@ describe("QuestionDetailView", () => {
     expect(text).toContain("ilkbahar");
     expect(text).toContain("bahar");
     expect(text).toContain("moderatör");
-    const badges = findAll(tree, (el) => textOf(el) === "kanonik");
-    expect(badges).toHaveLength(1);
+    expect(text.match(/kanonik/g)).toHaveLength(1);
+    expect(text).toContain("ilkbaharkanonik, ilk üretim");
   });
 
   it("shows every telemetry counter", () => {
@@ -117,9 +132,9 @@ describe("QuestionDetailView", () => {
   });
 
   it("shows every report with its status, and the report counts by status", () => {
-    const text = textOf(QuestionDetailView({ detail }));
+    const text = textOf(QuestionDetailView({ detail })) + reportsText(detail);
 
-    expect(text).toContain("Benim cevabım da geçerliBekliyor");
+    expect(text).toContain("Benim cevabım da geçerliOyuncunun yazdığı: bahar");
     expect(text).toContain("Bozuk ya da anlaşılmaz ipucuUygulandı");
     expect(text).toContain("unclear");
     for (const count of ["Bekliyor 1", "Uygulandı 1", "Reddedildi 0", "Geri alındı 0"]) {
@@ -147,30 +162,12 @@ describe("QuestionDetailView", () => {
     expect(text).toContain("typed by three players");
   });
 
-  it("offers the resolve actions on pending reports only", () => {
-    const actions = findAll(QuestionDetailView({ detail }), (el) => el.type === ReportActions);
-
-    // The fixture has one pending report (#2) and one applied report (#1).
-    expect(actions.map((el) => el.props.reportId)).toEqual([2]);
-  });
-
-  it("tells the actions how many pending reports pulling the question would close", () => {
-    const actions = findAll(QuestionDetailView({ detail }), (el) => el.type === ReportActions);
-
-    expect(actions.map((el) => el.props.pendingCount)).toEqual([1]);
-  });
-
-  it("gives each pending report's actions its typed answer and the question's rejected answers", () => {
-    const [actions] = findAll(QuestionDetailView({ detail }), (el) => el.type === ReportActions);
-
-    expect(actions.props.typedAnswer).toBe("bahar");
-    expect(actions.props.rejectedAnswers).toEqual(detail.topRejected);
-  });
-
-  it("names the question for the confirmation the actions ask", () => {
-    const [actions] = findAll(QuestionDetailView({ detail }), (el) => el.type === ReportActions);
-
-    expect(actions.props.question).toEqual({ locale: "tr", letter: "i", clue: "Soğuk mevsim" });
+  it("hands every report, the rejected answers and the question's name to the reports list", () => {
+    expect(reportsProps(detail)).toEqual({
+      question: { locale: "tr", letter: "i", clue: "Soğuk mevsim" },
+      reports: detail.reports,
+      rejectedAnswers: detail.topRejected,
+    });
   });
 
   it("lets long accepted and rejected answers shrink and wrap", () => {
@@ -203,7 +200,7 @@ describe("QuestionDetailView", () => {
   });
 
   it("shows the reporter's trust with a decimal comma", () => {
-    expect(textOf(QuestionDetailView({ detail }))).toContain("Şikâyetçi güveni: 0,75");
+    expect(reportsText(detail)).toContain("Şikâyetçi güveni: 0,75");
   });
 
   it("links back to the queue", () => {
@@ -217,7 +214,7 @@ describe("QuestionDetailView", () => {
 
     expect(text).toContain("Kabul edilen cevap yok.");
     expect(text).toContain("Reddedilen cevap kaydı yok.");
-    expect(text).toContain("Bu soruya şikâyet yok.");
+    expect(reportsText(empty)).toContain("Bu soruya şikâyet yok.");
     expect(text).toContain("Bu soruda henüz değişiklik yok.");
   });
 });
