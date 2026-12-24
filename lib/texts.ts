@@ -345,8 +345,8 @@ const en: Texts = {
     finishConfirmTitle: "Finish the game?",
     finishConfirmBody: (unseen) =>
       unseen > 0
-        ? `You haven't looked at ${unseen} ${unseen === 1 ? "letter" : "letters"} yet. Unanswered letters will count as unanswered.`
-        : "Unanswered letters will count as unanswered.",
+        ? `You haven't looked at ${unseen} ${unseen === 1 ? "letter" : "letters"} yet. If you finish now, the empty ones count as unanswered.`
+        : "If you finish now, the empty letters count as unanswered.",
     finishConfirmStay: "Keep playing",
     finishConfirmEnd: "Finish",
     feedbackCorrect: (nextLetter) =>
