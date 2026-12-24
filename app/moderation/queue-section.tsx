@@ -4,7 +4,8 @@ import type { ReportType } from "../../lib/moderation-types";
 import type { QueueGroup } from "../../lib/queue-grouping";
 import { TOUCH_TARGET_CLASS } from "../play/touch-target";
 import { summarizeReports } from "./labels";
-import { QuestionRow, ROW_LINK_CLASS } from "./question-row";
+import { FilterRow } from "./filter-row";
+import { QuestionRow } from "./question-row";
 
 export const QUEUE_FILTER_ORDER: readonly ReportType[] = [
   "alt_answer_valid",
@@ -75,14 +76,6 @@ function renderGroup(group: QueueGroup) {
         ) : null}
       </>
     ),
-    action: (
-      <Link
-        href={`/moderation/questions/${group.questionId}`}
-        className={ROW_LINK_CLASS}
-      >
-        İncele
-      </Link>
-    ),
   });
 }
 
@@ -98,10 +91,7 @@ function renderFilter(activeType: ReportType | null) {
   ];
 
   return (
-    <nav
-      aria-label="Şikâyet türüne göre filtrele"
-      className="flex flex-wrap items-center gap-x-7 gap-y-1"
-    >
+    <FilterRow label="Şikâyet türüne göre filtrele">
       {items.map((item) => {
         const active = item.type === activeType;
         return (
@@ -109,7 +99,7 @@ function renderFilter(activeType: ReportType | null) {
             key={item.type ?? "all"}
             href={item.href}
             aria-current={active ? "page" : undefined}
-            className={`${TOUCH_TARGET_CLASS} inline-flex items-center gap-2 text-[15px] transition-colors lg:text-[16px] ${
+            className={`${TOUCH_TARGET_CLASS} inline-flex items-center shrink-0 gap-2 whitespace-nowrap text-[16px] transition-colors ${
               active
                 ? "font-bold text-ink"
                 : "font-medium text-quiet hover:text-ink"
@@ -125,7 +115,7 @@ function renderFilter(activeType: ReportType | null) {
           </Link>
         );
       })}
-    </nav>
+    </FilterRow>
   );
 }
 
@@ -144,7 +134,7 @@ export function QueueSection({
   return (
     <section
       aria-labelledby="queue-heading"
-      className="flex w-full min-w-0 flex-col gap-5 lg:gap-6"
+      className="flex w-full min-w-0 flex-col gap-2 lg:gap-6"
     >
       <h1
         id="queue-heading"

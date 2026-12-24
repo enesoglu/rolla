@@ -77,6 +77,19 @@ describe("QueueSection", () => {
     const detailLinks = findAll(tree, (el) => el.props.href === "/moderation/questions/5");
     expect(detailLinks).toHaveLength(1);
     expect(textOf(detailLinks[0])).toBe("İncele");
+    expect(detailLinks[0].props["aria-label"]).toBe("İncele: Soğuk mevsim");
+  });
+
+  it("makes the whole row the link on phones, and only the button on desktop", () => {
+    const tree = QueueSection({ groups: [group] });
+
+    const [link] = findAll(tree, (el) => el.props.href === "/moderation/questions/5");
+    const classes = String(link.props.className).split(/\s+/);
+    expect(classes).toEqual(
+      expect.arrayContaining(["after:absolute", "after:inset-0", "lg:after:content-none"]),
+    );
+    const [row] = findAll(tree, (el) => el.type === "li");
+    expect(String(row.props.className).split(/\s+/)).toContain("relative");
   });
 
   it("has no resolve actions in the queue and one row per question", () => {

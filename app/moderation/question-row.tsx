@@ -1,8 +1,11 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 
 import type { Locale } from "../../lib/texts";
 import { StaticPlate } from "../play/plate";
+import { TOUCH_TARGET_CLASS } from "../play/touch-target";
 import { SECONDARY_BUTTON_CLASS } from "../ui-classes";
+import { ChevronIcon } from "./icons";
 import { formatLetter } from "./labels";
 
 export type QuestionRowProps = {
@@ -15,18 +18,14 @@ export type QuestionRowProps = {
   subtitle?: ReactNode;
   /** Summary or triage reasons, placed in the middle column on desktop. */
   meta?: ReactNode;
-  /** Row action ("İncele" link), placed on the right edge on desktop. */
-  action?: ReactNode;
-  /** Optional fallback slot when callers pass children directly. */
-  children?: ReactNode;
 };
 
 /**
  * One row of a moderation list: idle enamel letter
- * plate at left, bold clue + subtitle beside it, summary/stats column, and
- * outlined "İncele" action on the right. Stacks cleanly into one column on
- * phones. The plate is decoration for sighted readers, so the letter is
- * repeated for screen readers. Hook-free.
+ * plate at left, bold clue + subtitle beside it, summary/stats column, and an
+ * outlined "İncele" link on the right. On phones the text stacks into one column
+ * and the whole row is the link, marked by a chevron. The plate is decoration for
+ * sighted readers, so the letter is repeated for screen readers. Hook-free.
  */
 export function QuestionRow({
   questionId,
@@ -35,13 +34,13 @@ export function QuestionRow({
   clue,
   subtitle,
   meta,
-  action,
-  children,
 }: QuestionRowProps) {
   return (
     <li
       key={questionId}
-      className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4 gap-y-3 py-5 lg:grid-cols-[auto_minmax(0,1fr)_minmax(240px,360px)_auto] lg:items-center lg:gap-x-6 lg:py-6"
+      className={`relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 py-4 lg:items-center lg:gap-x-6 lg:py-6 ${
+        meta ? "lg:grid-cols-[auto_minmax(0,1fr)_minmax(240px,360px)_auto]" : ""
+      }`}
     >
       <StaticPlate
         letter={letter}
@@ -56,23 +55,24 @@ export function QuestionRow({
           {clue}
         </p>
         {subtitle}
-        {children}
       </div>
 
       {meta ? (
-        <div className="col-start-2 flex min-w-0 flex-col gap-0.5 lg:col-start-auto">
+        <div className="col-start-2 row-start-2 flex min-w-0 flex-col gap-0.5 lg:col-start-3 lg:row-start-1">
           {meta}
         </div>
       ) : null}
 
-      {action ? (
-        <div className="col-start-2 flex items-center lg:col-start-auto lg:justify-end">
-          {action}
-        </div>
-      ) : null}
+      <Link
+        href={`/moderation/questions/${questionId}`}
+        aria-label={`İncele: ${clue}`}
+        className={`${TOUCH_TARGET_CLASS} -ml-6 flex items-center justify-end after:absolute after:inset-0 lg:ml-0 lg:after:content-none`}
+      >
+        <span aria-hidden="true" className={`${SECONDARY_BUTTON_CLASS} h-[52px] min-w-[114px] text-[16px] max-lg:hidden`}>
+          İncele
+        </span>
+        <ChevronIcon direction="right" className="-mr-1 text-quiet lg:hidden" />
+      </Link>
     </li>
   );
 }
-
-/** "İncele" button-style link of a row, 44px+ target. */
-export const ROW_LINK_CLASS = `${SECONDARY_BUTTON_CLASS} h-12 min-w-[104px] px-6 text-[15px]`;

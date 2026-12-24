@@ -1,9 +1,7 @@
-import Link from "next/link";
-
 import type { TriageThresholds } from "../../lib/moderation-thresholds";
 import type { TriageRow } from "../../lib/moderation-triage";
 import { describeTriageReason } from "./labels";
-import { QuestionRow, ROW_LINK_CLASS } from "./question-row";
+import { QuestionRow } from "./question-row";
 
 function renderRow(row: TriageRow) {
   return QuestionRow({
@@ -19,14 +17,6 @@ function renderRow(row: TriageRow) {
           </p>
         ))}
       </>
-    ),
-    action: (
-      <Link
-        href={`/moderation/questions/${row.questionId}`}
-        className={ROW_LINK_CLASS}
-      >
-        İncele
-      </Link>
     ),
   });
 }
