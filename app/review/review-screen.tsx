@@ -51,17 +51,18 @@ const VERDICT_BUTTONS: ReadonlyArray<{
     label: "Doğru",
     // Grid order puts the primary action last on phones (row 2, both columns);
     // the DOM order Doğru → Hatalı → Emin değilim keeps tab order stable.
-    className: `${PRIMARY_BUTTON_CLASS} row-start-2 col-span-2 h-[60px] w-full text-[17px] sm:w-auto sm:min-w-[176px]`,
+    // Below 388 px the side padding shrinks so the longest label stays on one line.
+    className: `${PRIMARY_BUTTON_CLASS} row-start-2 col-span-2 max-[387px]:px-4 h-[60px] w-full text-[17px] sm:w-auto sm:min-w-[176px]`,
   },
   {
     verdict: "broken",
     label: "Hatalı",
-    className: `${SECONDARY_BUTTON_CLASS} h-[60px] w-full text-[17px] sm:w-auto sm:min-w-[176px]`,
+    className: `${SECONDARY_BUTTON_CLASS} max-[387px]:px-4 h-[60px] w-full text-[17px] sm:w-auto sm:min-w-[176px]`,
   },
   {
     verdict: "unsure",
     label: "Emin değilim",
-    className: `${SECONDARY_BUTTON_CLASS} h-[60px] w-full text-[17px] sm:w-auto sm:min-w-[196px]`,
+    className: `${SECONDARY_BUTTON_CLASS} max-[387px]:px-4 h-[60px] w-full text-[17px] sm:w-auto sm:min-w-[196px]`,
   },
 ];
 
