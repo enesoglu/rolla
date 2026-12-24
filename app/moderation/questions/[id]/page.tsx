@@ -3,12 +3,13 @@ import { notFound } from "next/navigation";
 import { getQuestionDetail } from "../../../../lib/moderation-question";
 import { parseRowId } from "../../../../lib/moderation-types";
 import { gateModeratorPage } from "../../deny-unless-moderator";
-import { ModerationNav } from "../../moderation-nav";
+import { ModerationHeader } from "../../moderation-nav";
 import { QuestionDetailView } from "./question-detail";
 
 /**
- * One question, everything a moderator needs to judge it. Runs the same role
- * check as the queue page, first: a layout check would not cover this page.
+ * One question, everything a moderator needs to judge it.
+ * Runs the same role check as the queue page, first: a layout check would not
+ * cover this page.
  */
 export default async function QuestionDetailPage({
   params,
@@ -25,9 +26,12 @@ export default async function QuestionDetailPage({
   if (!detail) notFound();
 
   return (
-    <main className="mx-auto flex w-full max-w-text flex-col items-start gap-lg px-md py-lg sm:p-lg">
-      {ModerationNav({ isAdmin: gate.role === "admin" })}
-      <QuestionDetailView detail={detail} />
-    </main>
+    <div className="flex min-h-dvh flex-col bg-paper text-ink">
+      {ModerationHeader({ isAdmin: gate.role === "admin" })}
+
+      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-5 pb-16 pt-2 sm:px-8 lg:px-16 lg:pt-4">
+        <QuestionDetailView detail={detail} />
+      </main>
+    </div>
   );
 }

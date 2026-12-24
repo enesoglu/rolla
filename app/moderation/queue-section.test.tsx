@@ -3,12 +3,11 @@ import { describe, expect, it } from "vitest";
 import { REPORT_TYPES } from "../../lib/moderation-types";
 import type { QueueGroup } from "../../lib/queue-grouping";
 import { findAll, textOf } from "../../tests/support/element-tree";
-import { REPORT_TYPE_LABELS } from "./labels";
-import { QueueSection } from "./queue-section";
+import { QUEUE_FILTER_LABELS, QUEUE_FILTER_ORDER, QueueSection } from "./queue-section";
 
 const group: QueueGroup = {
   questionId: 5,
-  letter: "i",
+  locale: "tr", letter: "i",
   clue: "Soğuk mevsim",
   canonicalAnswer: "ilkbahar",
   reports: [
@@ -43,6 +42,16 @@ describe("QueueSection", () => {
     ]);
     expect(text).toContain("Soğuk mevsim");
     expect(text).toContain("ilkbahar");
+  });
+
+  it("gives an English question the English capital, on the plate and for screen readers", () => {
+    const tree = QueueSection({ groups: [{ ...group, locale: "en", clue: "Frozen water" }] });
+
+    const plates = findAll(tree, (el) => el.props["data-state"] === "idle", { expand: true });
+    expect(plates.map((el) => textOf(el))).toEqual(["I"]);
+    expect(findAll(tree, (el) => el.props.className === "sr-only").map((el) => textOf(el))).toEqual([
+      "I harfi",
+    ]);
   });
 
   it("heads the list with the number of waiting questions", () => {
@@ -110,12 +119,13 @@ describe("QueueSection — type filter", () => {
   it("links to 'all' and to every report type", () => {
     expect(links().map((el) => el.props.href)).toEqual([
       "/moderation",
-      ...REPORT_TYPES.map((type) => `/moderation?type=${type}`),
+      ...QUEUE_FILTER_ORDER.map((type) => `/moderation?type=${type}`),
     ]);
     expect(links().map((el) => textOf(el))).toEqual([
-      "Tümü",
-      ...REPORT_TYPES.map((type) => REPORT_TYPE_LABELS[type]),
+      "Hepsi",
+      ...QUEUE_FILTER_ORDER.map((type) => QUEUE_FILTER_LABELS[type]),
     ]);
+    expect([...QUEUE_FILTER_ORDER].sort()).toEqual([...REPORT_TYPES].sort());
   });
 
   it("marks 'all' as current when no type is selected", () => {

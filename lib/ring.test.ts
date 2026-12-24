@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   createRing,
+  isActiveStatus,
   isComplete,
   markOutcome,
   pickNextLetter,
@@ -17,13 +18,14 @@ describe("createRing", () => {
 });
 
 describe("selectLetter / markOutcome transition matrix", () => {
-  it("allows passed -> active -> correct", () => {
+  it("allows passed -> active-passed -> correct", () => {
     let ring = createRing(["ç"]);
     ring = markOutcome(ring, "ç", "passed");
     expect(ring.ç).toBe("passed");
 
     ring = selectLetter(ring, "ç");
-    expect(ring.ç).toBe("active");
+    expect(ring.ç).toBe("active-passed");
+    expect(isActiveStatus(ring.ç)).toBe(true);
 
     ring = markOutcome(ring, "ç", "correct");
     expect(ring.ç).toBe("correct");
@@ -47,6 +49,31 @@ describe("selectLetter / markOutcome transition matrix", () => {
     expect(ring.b).toBe("active");
   });
 
+  it("keeps a passed letter yellow (passed) after a second look when another letter is selected", () => {
+    let ring = createRing(["a", "b"]);
+    ring = markOutcome(ring, "a", "passed");
+    expect(ring.a).toBe("passed");
+
+    // Second look at passed letter "a", then click away to "b" without answering.
+    ring = selectLetter(ring, "a");
+    expect(ring.a).toBe("active-passed");
+    ring = selectLetter(ring, "b");
+    expect(ring.a).toBe("passed");
+    expect(ring.b).toBe("active");
+    expect(tallyRing(ring).passCount).toBe(1);
+  });
+
+  it("keeps active-passed when re-selecting the already active passed letter", () => {
+    let ring = createRing(["a", "b"]);
+    ring = markOutcome(ring, "a", "passed");
+    ring = selectLetter(ring, "a");
+    ring = selectLetter(ring, "a");
+    expect(ring.a).toBe("active-passed");
+
+    ring = selectLetter(ring, "b");
+    expect(ring.a).toBe("passed");
+  });
+
   it("is a no-op for unknown letters", () => {
     const ring = createRing(["a"]);
     expect(selectLetter(ring, "z")).toEqual(ring);
@@ -62,10 +89,13 @@ describe("isComplete", () => {
     expect(isComplete(ring)).toBe(true);
   });
 
-  it("returns false while any letter is passed", () => {
+  it("returns false while any letter is passed or active-passed", () => {
     let ring = createRing(["a", "b"]);
     ring = markOutcome(ring, "a", "correct");
     ring = markOutcome(ring, "b", "passed");
+    expect(isComplete(ring)).toBe(false);
+
+    ring = selectLetter(ring, "b");
     expect(isComplete(ring)).toBe(false);
   });
 
@@ -165,7 +195,7 @@ describe("tallyRing — live counters", () => {
     expect(tallyRing(ring).passCount).toBe(2);
 
     ring = selectLetter(ring, "a");
-    expect(ring.a).toBe("active");
+    expect(ring.a).toBe("active-passed");
     expect(tallyRing(ring)).toEqual({ correctCount: 0, wrongCount: 0, passCount: 1 });
   });
 

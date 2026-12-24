@@ -13,7 +13,7 @@ function setup(overrides: Partial<ReportActionsViewProps> = {}) {
   const props: ReportActionsViewProps = {
     state: IDLE,
     flow,
-    question: { letter: "i", clue: "Soğuk mevsim" },
+    question: { locale: "tr" as const, letter: "i", clue: "Soğuk mevsim" },
     pendingCount: 3,
     typedAnswer: "bahar",
     rejectedAnswers: [{ normalizedAnswer: "yaz", displayText: "Yaz", count: 12 }],
@@ -137,7 +137,7 @@ describe("ReportActionsView — the confirmation panel", () => {
 
     const [panel] = findAll(tree, (el) => el.props["aria-label"] === "Onay");
     expect(textOf(panel)).toContain(
-      pullConfirmation({ letter: "i", clue: "Soğuk mevsim", target: "retired", closeCount: 2 }),
+      pullConfirmation({ locale: "tr", letter: "i", clue: "Soğuk mevsim", target: "retired", closeCount: 2 }),
     );
     expect(textOf(panel)).toContain("“İ — Soğuk mevsim”");
     expect(textOf(panel)).toContain("“Emekli”");
@@ -269,7 +269,7 @@ describe("ReportActionsView with the real flow — nothing is sent until Onayla 
       ReportActionsView({
         state,
         flow,
-        question: { letter: "i", clue: "Soğuk mevsim" },
+        question: { locale: "tr" as const, letter: "i", clue: "Soğuk mevsim" },
         pendingCount,
         typedAnswer: null,
         rejectedAnswers: [],
@@ -319,7 +319,7 @@ describe("ReportActionsView with the real flow — nothing is sent until Onayla 
       ReportActionsView({
         state,
         flow,
-        question: { letter: "i", clue: "Soğuk mevsim" },
+        question: { locale: "tr" as const, letter: "i", clue: "Soğuk mevsim" },
         pendingCount: 2,
         typedAnswer: null,
         rejectedAnswers: [{ normalizedAnswer: "cekic", displayText: "Çekiç", count: 8 }],

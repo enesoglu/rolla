@@ -8,7 +8,7 @@ import {
   INITIAL_REVIEW_STATE,
   type ReviewState,
 } from "./review-flow";
-import { createReviewWiring } from "./review-wiring";
+import { createReviewWiring, reviewShortcutVerdict } from "./review-wiring";
 import { ReviewScreen } from "./review-screen";
 
 /**
@@ -55,6 +55,24 @@ export default function ReviewClient() {
       nextQuestionButton: () => nextButtonRef.current?.focus(),
     });
   }, [state, wiring]);
+
+  // Keyboard shortcuts ("Klavyeden D, H ve E ile de seçebilirsin.") when a
+  // question is active and waiting for a verdict. Shares the shown-question
+  // handler with button clicks so single-flight and stale-render guards apply.
+  const shownQuestionId =
+    state.phase === "question" && !state.saved ? (state.question?.questionId ?? null) : null;
+  useEffect(() => {
+    if (shownQuestionId === null || busy) return;
+    const onVerdict = wiring.verdictHandler(shownQuestionId);
+    function handleKeyDown(event: KeyboardEvent) {
+      const verdict = reviewShortcutVerdict(event);
+      if (!verdict) return;
+      event.preventDefault();
+      onVerdict(verdict);
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [shownQuestionId, busy, wiring]);
 
   return (
     <ReviewScreen

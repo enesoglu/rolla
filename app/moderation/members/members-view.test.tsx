@@ -169,8 +169,8 @@ describe("MembersView", () => {
         changesUndone: 3,
         changesManual: 2,
         manualQuestions: [
-          { questionId: 17, letter: "i", clue: "İnce uzun çivi" },
-          { questionId: 29, letter: "ş", clue: "Yağmurda açılan siper" },
+          { questionId: 17, locale: "tr" as const, letter: "i", clue: "İnce uzun çivi" },
+          { questionId: 29, locale: "tr" as const, letter: "ş", clue: "Yağmurda açılan siper" },
         ],
       },
     }));
@@ -183,8 +183,8 @@ describe("MembersView", () => {
         changesUndone: 3,
         changesManual: 2,
         manualQuestions: [
-          { questionId: 17, letter: "i", clue: "İnce uzun çivi" },
-          { questionId: 29, letter: "ş", clue: "Yağmurda açılan siper" },
+          { questionId: 17, locale: "tr" as const, letter: "i", clue: "İnce uzun çivi" },
+          { questionId: 29, locale: "tr" as const, letter: "ş", clue: "Yağmurda açılan siper" },
         ],
       },
     }));
@@ -266,7 +266,7 @@ describe("MembersView", () => {
       thresholds: MEMBER_LIST_THRESHOLDS,
       state: INITIAL_REVOKE_FLOW_STATE,
       flow: { ask: vi.fn(), confirm: vi.fn(), cancel: vi.fn() },
-      manualByMember: { u1: [{ questionId: 17, letter: "i", clue: "İnce uzun çivi" }] },
+      manualByMember: { u1: [{ questionId: 17, locale: "tr" as const, letter: "i", clue: "İnce uzun çivi" }] },
     });
 
     expect(textOf(tree)).toContain("İncelenecek sorular");

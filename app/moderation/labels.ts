@@ -7,6 +7,7 @@ import type {
   ReportType,
   RevisionType,
 } from "../../lib/moderation-types";
+import { upperCase, type Locale } from "../../lib/texts";
 
 export const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   wrong_answer: "Kabul edilen cevap tanımla uyuşmuyor",
@@ -120,9 +121,9 @@ export function formatPercent(part: number, whole: number): string {
   return whole > 0 ? `%${Math.round((part / whole) * 100)}` : "—";
 }
 
-/** "i" → "İ": plain toUpperCase() would give a dotless "I". */
-export function formatLetter(letter: string): string {
-  return letter.toLocaleUpperCase("tr-TR");
+/** Turkish "i" → "İ", English "i" → "I": the capital follows the question's own pool. */
+export function formatLetter(letter: string, locale: Locale): string {
+  return upperCase(letter, locale);
 }
 
 /**

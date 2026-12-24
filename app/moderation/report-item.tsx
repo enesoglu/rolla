@@ -21,37 +21,39 @@ export type ReportItemData = {
 };
 
 /**
- * One report, as a list item: a row under a thin line, not a box. Used by the
- * question detail; `actions` (the resolve buttons) goes below the report. Call
- * it from a lambda, never as `.map(renderReportItem)`: map would pass the index
- * in as `actions`.
+ * One report, as a list item: a row separated by 1px line dividers, not a box.
+ * Used by the question detail; `actions`
+ * (the resolve buttons) goes below the report. Call it from a lambda, never as
+ * `.map(renderReportItem)`: map would pass the index in as `actions`.
  */
 export function renderReportItem(report: ReportItemData, actions?: ReactNode) {
   return (
     <li
       key={report.reportId}
-      className="flex flex-col gap-xs border-t border-border py-md text-sm"
+      className="flex flex-col gap-2 py-5 text-[15px]"
     >
-      <p className="flex flex-wrap items-baseline gap-x-md">
-        <strong className="text-base">{REPORT_TYPE_LABELS[report.type]}</strong>
+      <p className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+        <strong className="text-[16px] font-bold text-ink">
+          {REPORT_TYPE_LABELS[report.type]}
+        </strong>
         {report.status ? (
-          <span className="text-muted">
+          <span className="text-[14px] text-quiet">
             {REPORT_STATUS_LABELS[report.status]}
           </span>
         ) : null}
       </p>
 
       {report.note ? (
-        <p className="break-words whitespace-pre-wrap">{report.note}</p>
+        <p className="break-words whitespace-pre-wrap text-ink">{report.note}</p>
       ) : null}
 
       {report.userTypedAnswer ? (
-        <p className="break-words">
-          Oyuncunun yazdığı: <strong>{report.userTypedAnswer}</strong>
+        <p className="break-words text-ink">
+          Oyuncunun yazdığı: <strong className="font-bold">{report.userTypedAnswer}</strong>
         </p>
       ) : null}
 
-      <p className="flex flex-wrap gap-x-md text-muted">
+      <p className="flex flex-wrap gap-x-4 gap-y-1 text-[14px] text-quiet">
         <span>Şikâyetçi güveni: {formatTrustScore(report.weightAtReport)}</span>
         <span>{formatDateTime(report.createdAt)}</span>
         {report.resolvedAt ? (

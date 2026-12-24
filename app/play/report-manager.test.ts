@@ -71,8 +71,10 @@ describe("createReportManager — submit lock, errors and game reset", () => {
     h.manager.handlers.onSend(ITEM);
     h.manager.handlers.onSend(ITEM);
     h.manager.handlers.onCancel(ITEM.questionId);
+    h.manager.handlers.onOpen(ITEM.questionId + 1);
 
     expect(sendReport).toHaveBeenCalledTimes(1);
+    expect(h.state[ITEM.questionId + 1]).toBeUndefined();
     expect(h.state[ITEM.questionId]).toMatchObject({
       open: true,
       sending: true,

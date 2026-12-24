@@ -24,6 +24,7 @@ import { selectLetter, type RingState } from "../../lib/ring";
 import { createSingleFlight, type SingleFlight } from "../../lib/single-flight";
 import { primeAudioContext } from "../../lib/sound";
 import { DEFAULT_LOCALE, TEXTS, type Locale } from "../../lib/texts";
+import type { AnswerFeedback } from "./answer-form";
 import {
   clearGameState,
   createGameStarter,
@@ -133,6 +134,8 @@ export type PlayWiringDeps = {
   submitFinish: FinishActions["submit"];
   /** Outcome sound ONLY on successful answer (see lib/resolve-answer.ts contract). */
   playOutcomeSound: (outcome: AnswerOutcome) => void;
+  /** Visual right/wrong answer confirmation shown briefly without sound. */
+  onAnswerFeedback?: (feedback: AnswerFeedback | null) => void;
   /** Client clock; tests inject a fake clock. */
   now?: () => number;
   /** Whether the page is still mounted; late answers are ignored after unmount. */
@@ -173,11 +176,7 @@ export type PlayWiring = {
   readonly startRateLimitSeconds: number | null;
   /**
    * Form answer handler; PlayClient passes this to AnswerForm. `shownRing` is
-   * the ring currently rendered on screen. Every answer and every new game
-   * writes a new ring object, which this factory sees before the screen catches
-   * up: if the screen hasn't caught up yet (even on the same letter or a new
-   * game starting on the same letter), no request is sent so stale text never
-   * hits a new question.
+   * the ring currently rendered on screen.
    */
   answerHandler(shownRing: RingState): (answer: string) => Promise<boolean>;
   /**
@@ -191,7 +190,7 @@ export type PlayWiring = {
   /** Timer tick: advances the clock and auto-finishes if expired. */
   handleTick(): Promise<void>;
   /** Called when reports change: applies focus transitions. */
-  syncReportsFocus(next: Record<number, RowReportState>): void;
+  syncReportsFocus(next: Record<number, RowReportState>, fallback?: HTMLElement | null): void;
 };
 
 export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
@@ -233,35 +232,17 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
     deps.setReports(next);
   }
 
-  /**
-   * "Live" token: since `sessionId` stays alive on the results screen for
-   * report forms, "which game does this answer belong to" is tracked with a
-   * separate token. Fresh token when phase becomes "playing", cleared when the
-   * game finishes or a new game starts; `isMounted` handles page unmount.
-   */
   let gameToken: object | null = null;
   function setPhaseTracked(next: PlayPhase) {
     gameToken = next === "playing" ? {} : null;
     deps.setPhase(next);
   }
 
-  /**
-   * End timestamp of the game: captured when the player (or clock) ends the
-   * game, NOT when the finish response arrives. Manual retries preserve the
-   * first timestamp; cleared if another letter is answered after a failed
-   * finish so the next finish captures its own time. An answer returning while
-   * finish is in flight does not clear it so a failed finish retry still uses
-   * the initial timestamp.
-   */
   let endedAt: number | null = null;
   let finishInFlight = false;
 
   let finishFlow: FinishFlow = createFinishFlow(deps.setFinishState);
 
-  // One answer/pass request at a time. `pending` only mirrors UI; the real lock
-  // lives in `flight` synchronously (see lib/single-flight.ts). A fresh flight is
-  // created per game so an old in-flight answer never blocks the new game, and
-  // its `pending` updates go quiet once superseded.
   let answerFlight: SingleFlight | null = null;
   function freshAnswerFlight(): SingleFlight {
     const flight: SingleFlight = createSingleFlight((busy) => {
@@ -277,7 +258,6 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
     updateReports: (updater) => setReportsW(updater(reports)),
   });
 
-  // Report row focus targets: ResultsScreen attaches refs here, syncReportsFocus focuses on change.
   type RowNodeRefs = {
     trigger: { current: HTMLButtonElement | null };
     firstOption: { current: HTMLInputElement | null };
@@ -302,16 +282,15 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
     thanks: (questionId) => rowNodes(questionId).thanks,
   };
   let lastSeenReports: Record<number, RowReportState> = {};
-  function syncReportsFocus(next: Record<number, RowReportState>) {
-    for (const target of reportFocusTargets(lastSeenReports, next)) {
-      rowNodes(target.questionId)[target.part].current?.focus();
-    }
+  function syncReportsFocus(next: Record<number, RowReportState>, fallback?: HTMLElement | null) {
+    const targets = reportFocusTargets(lastSeenReports, next);
     lastSeenReports = next;
+    // When switching directly between panels, focus the newly opened panel.
+    const target = targets.find(({ part }) => part === "firstOption") ?? targets[0];
+    if (target) (rowNodes(target.questionId)[target.part].current ?? fallback)?.focus();
   }
 
   function finishGame(trigger: FinishTrigger = "manual") {
-    // In-flight request carries its own timestamp: even if an answer returns
-    // mid-flight and clears `endedAt`, the displayed duration does not change.
     const finishedAt = endedAt ?? now();
     endedAt = finishedAt;
     finishInFlight = true;
@@ -319,6 +298,7 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
       .run(trigger, sessionId, {
         submit: deps.submitFinish,
         onFinished: (data) => {
+          deps.onAnswerFeedback?.(null);
           deps.setElapsedSeconds(resolveElapsedSeconds(startedAt, finishedAt));
           deps.setFinishResult(data);
           setPhaseTracked("finished");
@@ -331,10 +311,13 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
 
   async function resolveCurrent(answer: string, shownRing: RingState) {
     const token = gameToken;
-    // Game ended, form just hasn't unmounted yet: do not send answer.
     if (token === null) return false;
     const isGameLive = () => isMounted() && gameToken === token;
     if (shownRing !== ring) return isGameLive();
+
+    const answeredLetter = selectedLetter;
+    const answeredClue = answeredLetter ? (questionsByLetter.get(answeredLetter)?.clue ?? "") : "";
+    let resolvedOutcome: AnswerOutcome | null = null;
 
     await resolveAnswer(
       {
@@ -348,9 +331,10 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
       guardResolveActions(
         {
           submit: deps.submitAnswer,
-          playOutcome: deps.playOutcomeSound,
-          // After a failed finish the game continues: clear saved end timestamp
-          // so the next finish captures its own time.
+          playOutcome: (outcome) => {
+            resolvedOutcome = outcome;
+            deps.playOutcomeSound(outcome);
+          },
           setRing: (next) => {
             if (!finishInFlight) endedAt = null;
             setRingW(next);
@@ -364,12 +348,30 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
       ),
       answer,
     );
+
+    if (
+      isGameLive() &&
+      answeredLetter &&
+      (resolvedOutcome === "correct" || resolvedOutcome === "wrong")
+    ) {
+      deps.onAnswerFeedback?.({
+        letter: answeredLetter,
+        clue: answeredClue,
+        typedAnswer: answer.trim(),
+        outcome: resolvedOutcome,
+        nextLetter: selectedLetter,
+      });
+    } else if (isGameLive() && resolvedOutcome === "passed") {
+      deps.onAnswerFeedback?.(null);
+    }
+
     return isGameLive();
   }
 
   function handleSelectLetter(letter: string) {
     primeAudioContext();
     if (ring[letter] === undefined) return;
+    deps.onAnswerFeedback?.(null);
     deps.setErrorMessage(null);
     setRingW(selectLetter(ring, letter));
     setSelectedLetterW(letter);
@@ -379,13 +381,11 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
     const tick = now();
     deps.setNow(tick);
     if (startedAt !== null && isExpired(startedAt, GAME_DURATION_MS, tick)) {
-      // Auto: stops after a failed attempt; player retries manually.
       return finishGame("auto");
     }
     return Promise.resolve();
   }
 
-  // 429 on game start: wait seconds are displayed on the error screen.
   let startRateLimitSeconds: number | null = null;
   async function fetchGameTracked() {
     const result = await deps.fetchGame();
@@ -402,6 +402,7 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
       onUnauthorized: deps.onUnauthorized,
       resetForNewGame: () => {
         endedAt = null;
+        deps.onAnswerFeedback?.(null);
         clearGameState({
           setSessionId: setSessionIdW,
           setQuestionsByLetter: setQuestionsByLetterW,

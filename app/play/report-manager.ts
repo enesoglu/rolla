@@ -53,9 +53,22 @@ export function createReportManager(options: {
 
   const handlers: ReportHandlers = {
     onOpen(questionId) {
-      const current = options.getReports()[questionId] ?? INITIAL_ROW_REPORT_STATE;
-      if (current.done) return;
-      patchRow(questionId, { open: true, failed: false });
+      const reports = options.getReports();
+      if (reports[questionId]?.done || Object.values(reports).some((report) => report.sending)) return;
+      // Close any other open report panel so only one panel/sheet is shown at once.
+      options.updateReports((prev) => {
+        const next: Record<number, RowReportState> = {};
+        for (const [id, state] of Object.entries(prev)) {
+          const numId = Number(id);
+          next[numId] =
+            numId !== questionId && state.open
+              ? { ...state, open: false, failed: false }
+              : state;
+        }
+        const target = prev[questionId] ?? INITIAL_ROW_REPORT_STATE;
+        next[questionId] = { ...target, open: true, failed: false };
+        return next;
+      });
     },
     onCancel(questionId) {
       const current = options.getReports()[questionId] ?? INITIAL_ROW_REPORT_STATE;
@@ -75,7 +88,7 @@ export function createReportManager(options: {
     onSend(item) {
       const sessionId = options.getSessionId();
       const current = options.getReports()[item.questionId] ?? INITIAL_ROW_REPORT_STATE;
-      if (!sessionId || !current.type || current.sending || current.done) return;
+      if (!sessionId || !current.open || !current.type || current.sending || current.done) return;
 
       const chosenType = current.type;
       const currentNote = current.note;

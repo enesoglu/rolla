@@ -8,7 +8,7 @@ const jsonResponse = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status });
 
 const VALID_QUEUE: ReviewQueuePayload = {
-  question: { questionId: 7, letter: "z", clue: "test clue", answer: "zeytin" },
+  question: { questionId: 7, locale: "tr", letter: "z", clue: "test clue", answer: "zeytin" },
   judgedToday: 12,
 };
 

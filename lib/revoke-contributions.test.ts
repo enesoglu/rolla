@@ -507,9 +507,9 @@ describe("revokeContributions — reports, reviews, revisions and branches", () 
       .where(eq(questions.id, qConsensusEdited));
 
     const expectedManual = [
-      { questionId: qConsensusEdited, letter: "a", clue: "test ipucu" },
-      { questionId: qClueEdited, letter: "ç", clue: "sonradan düzeltilmiş ipucu" },
-      { questionId: qStatusEdited, letter: "ş", clue: "test ipucu" },
+      { questionId: qConsensusEdited, locale: "tr", letter: "a", clue: "test ipucu" },
+      { questionId: qClueEdited, locale: "tr", letter: "ç", clue: "sonradan düzeltilmiş ipucu" },
+      { questionId: qStatusEdited, locale: "tr", letter: "ş", clue: "test ipucu" },
     ];
 
     const preview = await previewRevokeContributions({ memberId: badMember, adminId });

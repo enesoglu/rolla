@@ -3,11 +3,13 @@
 import type { Ref } from "react";
 
 import type { ReportType } from "../../lib/moderation-types";
-import { postJson, type RequestFailure, type RequestOptions } from "../../lib/post-json";
+import { postJson, type RequestFailure } from "../../lib/post-json";
 import { rateLimitedMessage } from "../../lib/resolve-answer";
 import { NOTE_MAX_LENGTH } from "../../lib/report-note";
 import type { AnswerKeyItem } from "../../lib/session";
 import { DEFAULT_LOCALE, TEXTS, type Locale } from "../../lib/texts";
+import { PRIMARY_BUTTON_CLASS, SECONDARY_BUTTON_CLASS } from "../ui-classes";
+import { StaticPlate, type StaticPlateState } from "./plate";
 import { TOUCH_TARGET_CLASS } from "./touch-target";
 
 // Copy lives in lib/texts.ts; these aliases remain for Turkish defaults.
@@ -60,7 +62,8 @@ export type ReportSendResult = { ok: true } | RequestFailure;
  * "reported" have the same outcome (server ignores duplicates quietly).
  */
 function parseReportAck(json: unknown): true | null {
-  return typeof json === "object" && json !== null &&
+  return typeof json === "object" &&
+    json !== null &&
     (json as Record<string, unknown>).ok === true
     ? true
     : null;
@@ -120,6 +123,9 @@ export type ReportFormProps = {
   firstOptionRef?: Ref<HTMLInputElement>;
   /** Form copy locale; defaults to Turkish. Sent type values are locale-independent. */
   locale?: Locale;
+  /** Optional plate shown in the report panel/sheet header. */
+  letter?: string;
+  plateState?: StaticPlateState;
   onTypeChange: (type: ReportType) => void;
   onNoteChange: (note: string) => void;
   onSend: () => void;
@@ -127,8 +133,9 @@ export type ReportFormProps = {
 };
 
 /**
- * The open form. Hook-free on purpose (like AnswerForm): it can be called as a
- * plain function and its element tree walked in tests without a DOM.
+ * The open report form.
+ * Hook-free on purpose (like AnswerForm): callable as a plain function whose
+ * element tree can be walked in tests without a DOM.
  *
  * Buttons use `aria-disabled` plus an explicit guard in their handlers instead
  * of HTML `disabled`, matching the game answer form rule.
@@ -143,6 +150,8 @@ export function ReportForm({
   retryAfterSeconds,
   firstOptionRef,
   locale = DEFAULT_LOCALE,
+  letter,
+  plateState,
   onTypeChange,
   onNoteChange,
   onSend,
@@ -162,44 +171,66 @@ export function ReportForm({
   }
 
   return (
-    <div className="mt-sm flex flex-col gap-sm">
-      <div className="flex flex-col gap-xs">
-        {options.map((option, index) => (
-          <label
-            key={option}
-            className="flex min-h-11 cursor-pointer items-center gap-xs text-sm text-foreground"
-          >
-            <input
-              type="radio"
-              name={`report-${questionId}`}
-              checked={type === option}
-              onChange={() => onTypeChange(option)}
-              ref={index === 0 ? firstOptionRef : undefined}
-              className={`report-radio shrink-0 ${TOUCH_TARGET_CLASS}`}
-            />
-            <span className="min-w-0 break-words">{t.labels[option]}</span>
-          </label>
-        ))}
+    <div className="flex flex-col gap-sm">
+      {letter && plateState ? (
+        <div className="mb-1 flex items-center gap-3">
+          {StaticPlate({
+            letter,
+            state: plateState,
+            locale,
+            className: "h-11 w-11",
+          })}
+          <h3 className="text-[22px] font-extrabold leading-tight tracking-[-0.03em] text-ink sm:text-[26px]">
+            {t.heading}
+          </h3>
+        </div>
+      ) : null}
+
+      <div className="flex flex-col divide-y divide-line border-y border-line lg:divide-y-0 lg:border-y-0">
+        {options.map((option, index) => {
+          const checked = type === option;
+          return (
+            <label
+              key={option}
+              className="flex min-h-11 cursor-pointer items-center gap-2 py-1 text-[16px] text-ink"
+            >
+              <input
+                type="radio"
+                name={`report-${questionId}`}
+                checked={checked}
+                onChange={() => onTypeChange(option)}
+                ref={index === 0 ? firstOptionRef : undefined}
+                className={`report-radio shrink-0 ${TOUCH_TARGET_CLASS}`}
+              />
+              <span className={`min-w-0 break-words ${checked ? "font-bold" : "font-normal"}`}>
+                {t.labels[option]}
+              </span>
+            </label>
+          );
+        })}
       </div>
 
       {type ? (
-        <textarea
-          value={note}
-          onChange={(e) => onNoteChange(e.target.value)}
-          maxLength={NOTE_MAX_LENGTH}
-          rows={2}
-          aria-label={t.notePlaceholders[type]}
-          placeholder={t.notePlaceholders[type]}
-          className={`w-full rounded-plate border border-border bg-surface px-md py-sm text-sm text-foreground placeholder:text-muted ${TOUCH_TARGET_CLASS}`}
-        />
+        <div className="mt-1 flex flex-col gap-1.5">
+          <span className="text-sm font-medium text-ink">{t.noteLabel}</span>
+          <textarea
+            value={note}
+            onChange={(e) => onNoteChange(e.target.value)}
+            maxLength={NOTE_MAX_LENGTH}
+            rows={3}
+            aria-label={t.notePlaceholders[type]}
+            placeholder={t.notePlaceholders[type]}
+            className={`w-full rounded-control border-2 border-edge bg-paper px-3.5 py-2.5 text-[15px] text-ink placeholder:text-muted focus:border-ink ${TOUCH_TARGET_CLASS}`}
+          />
+        </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-sm">
+      <div className="mt-2 flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
         <button
           type="button"
           aria-disabled={sendDisabled}
           onClick={handleSend}
-          className={`inline-flex cursor-pointer items-center justify-center rounded-plate border border-border bg-cobalt px-md py-sm text-sm font-semibold text-enamel aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
+          className={`${PRIMARY_BUTTON_CLASS} h-[60px] w-full text-[17px] sm:h-[52px] sm:w-auto sm:min-w-[132px]`}
         >
           {t.send}
         </button>
@@ -207,15 +238,14 @@ export function ReportForm({
           type="button"
           aria-disabled={sending}
           onClick={handleCancel}
-          className={`inline-flex cursor-pointer items-center px-sm text-sm font-bold text-accent hover:underline aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
+          className={`${SECONDARY_BUTTON_CLASS} h-[60px] w-full text-[17px] sm:h-[52px] sm:w-auto sm:min-w-[120px]`}
         >
           {t.cancel}
         </button>
       </div>
 
       {failed ? (
-        <p role="alert" className="text-danger text-sm">
-          {/* On 429, show the wait time instead of generic copy (see lib/resolve-answer.ts). */}
+        <p role="alert" className="text-sm font-medium text-error">
           {retryAfterSeconds !== null && retryAfterSeconds !== undefined
             ? rateLimitedMessage(retryAfterSeconds, locale)
             : t.failed}
@@ -224,4 +254,3 @@ export function ReportForm({
     </div>
   );
 }
-

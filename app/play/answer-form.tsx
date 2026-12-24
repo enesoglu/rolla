@@ -3,9 +3,20 @@ import type { FormEvent, KeyboardEvent, MouseEvent, RefObject } from "react";
 import { ANSWER_MAX_LENGTH } from "../../lib/answer-length";
 import type { SingleFlight } from "../../lib/single-flight";
 import { primeAudioContext } from "../../lib/sound";
-import { DEFAULT_LOCALE, TEXTS, type Locale } from "../../lib/texts";
+import { DEFAULT_LOCALE, TEXTS, upperCase, type Locale } from "../../lib/texts";
+import { PRIMARY_BUTTON_CLASS, SECONDARY_BUTTON_CLASS } from "../ui-classes";
 import { CLUE_ID } from "./letter-ring";
+import { StaticPlate } from "./plate";
 import { TOUCH_TARGET_CLASS } from "./touch-target";
+
+/** Short visual answer confirmation shown without needing sound. */
+export type AnswerFeedback = {
+  letter: string;
+  clue: string;
+  typedAnswer: string;
+  outcome: "correct" | "wrong";
+  nextLetter: string | null;
+};
 
 export type AnswerFormProps = {
   clue: string;
@@ -31,10 +42,16 @@ export type AnswerFormProps = {
   error: string | null;
   /** Locale for labels and button copy; defaults to Turkish. */
   locale?: Locale;
+  /** Compact keyboard-open view. */
+  compact?: boolean;
+  /** Short progress counter shown in compact mode (e.g. `"10 / 26"`). */
+  progressText?: string | null;
+  /** Brief right/wrong visual feedback shown above the underline. */
+  feedback?: AnswerFeedback | null;
 };
 
 /**
- * Answer box and all of its input paths (Enter, Tab, Pas, Gönder). Deliberately
+ * Answer box and all of its input paths (Enter, Tab, Gönder, Pas). Deliberately
  * hook-free: callable as a plain function whose element tree can be inspected
  * and handlers triggered directly in tests without jsdom.
  */
@@ -47,126 +64,168 @@ export function AnswerForm({
   pending,
   error,
   locale = DEFAULT_LOCALE,
+  compact = false,
+  progressText = null,
+  feedback = null,
 }: AnswerFormProps) {
   const t = TEXTS[locale].game;
-  /**
-   * Losing input focus on phones closes the keyboard, jumps the layout, and
-   * forces the user to tap the box again on every question. Focus is applied
-   * twice: BEFORE the request, on the synchronous call stack of the gesture (iOS
-   * only reopens the keyboard via focus() inside the gesture), and AFTER — but
-   * only if the game this answer belongs to is still live. Both are no-ops if
-   * the input already has focus.
-   *
-   * Any input arriving while a request is in flight (Gönder, Pas, Enter, Tab)
-   * is ignored by `flight`: no second request starts. The lock is released on
-   * both success and error. Focus is still applied on an ignored tap (first
-   * line) so the keyboard stays open, while the post-request focus is
-   * conditional since nothing ran.
-   */
+  const showingFeedback = Boolean(feedback);
+  const mutedButtons = pending || showingFeedback;
+
   async function resolveKeepingFocus(answer: string) {
+    if (showingFeedback) return;
     inputRef.current?.focus();
     let roundStillLive = true;
     await flight.run(async () => {
       try {
         roundStillLive = await onResolve(answer);
       } finally {
-        // If `onResolve` throws, the game is still live: keep the keyboard open.
         if (roundStillLive) inputRef.current?.focus();
       }
     });
   }
 
   function handleSubmit(e: FormEvent) {
-    // Shared path for Gönder and Enter. Buttons are new gesture entry points:
-    // the user may have tapped directly without pressing any key yet, so the
-    // audio context may not be primed yet — prime before anything else.
     primeAudioContext();
     e.preventDefault();
+    if (showingFeedback) return Promise.resolve();
     return resolveKeepingFocus(answerText);
   }
 
   /**
    * SINGLE path for passing: both the Pas button and the Tab shortcut go
    * through here with no separate pass logic. Any typed text is ignored and an
-   * empty answer is sent.
+   * empty answer is sent. Ignored while answer feedback is visible.
    */
   function pass() {
     primeAudioContext();
+    if (showingFeedback) return Promise.resolve();
     return resolveKeepingFocus("");
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key === "Tab") {
-      // Browser default Tab moves focus to the next element; here Tab acts as
-      // a pass shortcut while keeping focus in the input.
+      // Always prevent default so Tab keeps focus in the input, even while feedback is shown.
       e.preventDefault();
+      if (showingFeedback) return;
       return pass();
     }
 
-    // Safari/iOS requires AudioContext.resume() on the synchronous call stack
-    // of a real gesture handler — right here, before any await.
+    if (e.key === "Enter" && showingFeedback) {
+      e.preventDefault();
+      return;
+    }
+
     primeAudioContext();
   }
 
-  /**
-   * Pressing a button (mousedown from mouse or emulated by touch) moves focus
-   * to the button and blurs the input. Preventing default keeps focus on the
-   * input while click still fires normally.
-   */
   function keepInputFocus(e: MouseEvent) {
     e.preventDefault();
   }
 
-  return (
-    <form onSubmit={handleSubmit} className="loop-width flex w-full flex-col items-center gap-sm">
-      <input
-        ref={inputRef}
-        value={answerText}
-        onChange={(e) => onAnswerChange(e.target.value)}
-        onKeyDown={handleKeyDown}
-        // Server's maximum accepted answer length: the input prevents typing longer
-        // answers so the player never submits one that would be rejected.
-        maxLength={ANSWER_MAX_LENGTH}
-        aria-label={t.answerLabel}
-        aria-describedby={CLUE_ID}
-        className={`w-full rounded-plate border border-border bg-surface px-md py-sm text-base text-foreground ${TOUCH_TARGET_CLASS}`}
-        autoComplete="off"
-      />
-      {/*
-        Buttons sit BELOW the answer input at full width: yellow "Pas" first,
-        then wider cobalt "Gönder". No fixed pixel widths, so they cannot
-        overflow the form width and cause horizontal scrolling.
+  const feedbackSubtitle = feedback
+    ? feedback.outcome === "correct"
+      ? t.feedbackCorrect(feedback.nextLetter ? upperCase(feedback.nextLetter, locale) : null)
+      : compact
+        ? t.feedbackWrongCompact
+        : t.feedbackWrong
+    : null;
 
-        While a request is in flight, buttons use aria-disabled: `flight` holds
-        the real lock, this is visual only. Native `disabled` is NOT used — a
-        disabled button swallows mouse events, which would skip our onMouseDown
-        focus guard on the second tap of a double tap and drop input focus
-        (closing the phone keyboard). The input is also kept enabled: disabling
-        it would close the keyboard.
-      */}
-      <div className="flex w-full gap-sm">
-        <button
-          type="button"
-          onClick={pass}
-          onMouseDown={keepInputFocus}
-          aria-disabled={pending}
-          className={`flex-1 rounded-plate border border-ink bg-yellow px-md py-sm font-semibold text-ink aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
-        >
-          {t.pass}
-        </button>
-        {/* Gönder is a submit button: goes through the same form onSubmit as Enter. */}
-        <button
-          type="submit"
-          onMouseDown={keepInputFocus}
-          aria-disabled={pending}
-          className={`flex-[2] rounded-plate border border-ink bg-cobalt px-md py-sm font-semibold text-enamel aria-disabled:opacity-40 ${TOUCH_TARGET_CLASS}`}
-        >
-          {t.submit}
-        </button>
+  const feedbackAnnouncement = feedback
+    ? `${feedback.typedAnswer}. ${feedbackSubtitle ?? ""}`.trim()
+    : "";
+
+  return (
+    <form onSubmit={handleSubmit} className="flex w-full flex-col items-stretch gap-3.5">
+      {/* Permanently mounted live region: only its text changes so screen readers announce every result. */}
+      <div role="status" aria-live="polite" className="sr-only">
+        {feedbackAnnouncement}
       </div>
-      {/* On a failed request the letter does not advance; show why so the player can retry the same question. */}
+
+      <div className="relative w-full border-b-2 border-ink pb-2">
+        {feedback ? (
+          <div aria-hidden="true" className="flex items-center gap-3.5">
+            {StaticPlate({
+              letter: feedback.letter,
+              state: feedback.outcome,
+              locale,
+              className: "h-12 w-12",
+            })}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[24px] font-extrabold leading-tight text-ink lg:text-[28px]">
+                {feedback.typedAnswer}
+              </p>
+              <p className="text-[15px] text-quiet lg:text-[16px]">{feedbackSubtitle}</p>
+            </div>
+          </div>
+        ) : null}
+
+        {/*
+          Keep the input mounted even during a feedback moment so mobile keyboards
+          never close; typing immediately dismisses feedback and enters the next answer.
+        */}
+        <input
+          ref={inputRef}
+          value={answerText}
+          onChange={(e) => onAnswerChange(e.target.value)}
+          onKeyDown={handleKeyDown}
+          maxLength={ANSWER_MAX_LENGTH}
+          enterKeyHint="send"
+          aria-label={t.answerLabel}
+          aria-describedby={CLUE_ID}
+          className={
+            feedback
+              ? `absolute inset-0 h-full w-full opacity-0 ${TOUCH_TARGET_CLASS}`
+              : `w-full bg-transparent px-0 py-1 text-[34px] font-extrabold leading-[1.15] text-ink caret-[var(--color-accent-text)] focus:outline-none sm:text-[38px] lg:text-[42px] ${TOUCH_TARGET_CLASS}`
+          }
+          autoComplete="off"
+        />
+      </div>
+
+      {/*
+        Normal mode: primary blue Gönder on the left (wider), secondary outlined Pas on the right.
+        Compact keyboard-open mode: letter progress ("10 / 26") on the left, outlined Pas on the right.
+      */}
+      {compact ? (
+        <div className="flex w-full items-center justify-between gap-3">
+          <span className="text-[16px] font-medium tabular-nums text-quiet">{progressText}</span>
+          <button
+            type="button"
+            onClick={pass}
+            onMouseDown={keepInputFocus}
+            aria-disabled={mutedButtons}
+            className={`${SECONDARY_BUTTON_CLASS} h-[52px] px-8 text-[16px]`}
+          >
+            {t.pass}
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="flex w-full gap-3 pt-1">
+            <button
+              type="submit"
+              onMouseDown={keepInputFocus}
+              aria-disabled={mutedButtons}
+              className={`${PRIMARY_BUTTON_CLASS} h-[60px] flex-[2] text-[18px]`}
+            >
+              {t.submit}
+            </button>
+            <button
+              type="button"
+              onClick={pass}
+              onMouseDown={keepInputFocus}
+              aria-disabled={mutedButtons}
+              className={`${SECONDARY_BUTTON_CLASS} h-[60px] flex-1 text-[18px]`}
+            >
+              {t.pass}
+            </button>
+          </div>
+          <p className="hidden text-[15px] text-quiet lg:block">{t.keyboardHint}</p>
+        </>
+      )}
+
       {error ? (
-        <p role="alert" className="text-danger text-sm">
+        <p role="alert" className="text-[15px] font-medium text-error">
           {error}
         </p>
       ) : null}

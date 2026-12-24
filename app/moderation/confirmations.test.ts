@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { addAnswerConfirmation, pullConfirmation } from "./confirmations";
 
-const base = { letter: "i", clue: "Soğuk mevsim", target: "quarantined", closeCount: 3 } as const;
+const base = { locale: "tr", letter: "i", clue: "Soğuk mevsim", target: "quarantined", closeCount: 3 } as const;
 
 describe("pullConfirmation", () => {
   it("names the question: its letter (Turkish uppercase) and its clue", () => {

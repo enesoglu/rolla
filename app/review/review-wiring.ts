@@ -10,6 +10,36 @@ import type { ReviewFlow, ReviewState } from "./review-flow";
 import type { Verdict } from "../../lib/review-queue";
 import { INITIAL_REVIEW_STATE, createReviewFlow, type ReviewActions } from "./review-flow";
 
+/**
+ * Keyboard shortcuts shown on the review screen ("Klavyeden D, H ve E ile de seçebilirsin.").
+ * A held key, a modifier or typing into a field is never a verdict: one press saves at once.
+ */
+export function reviewShortcutVerdict(
+  event: Pick<
+    KeyboardEvent,
+    "key" | "repeat" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "target"
+  >,
+): Verdict | null {
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return null;
+  const target = event.target as HTMLElement | null;
+  if (
+    target &&
+    (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)
+  ) {
+    return null;
+  }
+  switch (event.key.toLocaleLowerCase("tr-TR")) {
+    case "d":
+      return "sound";
+    case "h":
+      return "broken";
+    case "e":
+      return "unsure";
+    default:
+      return null;
+  }
+}
+
 export type ReviewWiringDeps = {
   /** GET /api/review (in production, lib/submit-review.ts `fetchReviewQuestion`). */
   fetchQueue: () => Promise<ReviewRequestResult>;

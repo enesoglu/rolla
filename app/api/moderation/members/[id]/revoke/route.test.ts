@@ -208,7 +208,7 @@ describe("GET & POST /api/moderation/members/[id]/revoke — preview, revocation
       reviewsCount: 1,
       changesUndone: 1,
       changesManual: 1,
-      manualQuestions: [{ questionId: qManual, letter: "b", clue: "test ipucu" }],
+      manualQuestions: [{ questionId: qManual, locale: "tr" as const, letter: "b", clue: "test ipucu" }],
     });
 
     // Preview touched nothing.
@@ -226,7 +226,7 @@ describe("GET & POST /api/moderation/members/[id]/revoke — preview, revocation
       reviewsReverted: 1,
       changesUndone: 1,
       changesManual: 1,
-      manualQuestions: [{ questionId: qManual, letter: "b", clue: "test ipucu" }],
+      manualQuestions: [{ questionId: qManual, locale: "tr" as const, letter: "b", clue: "test ipucu" }],
     });
 
     const [qUndoAfter] = await db.select().from(questions).where(eq(questions.id, qUndo));
@@ -239,7 +239,7 @@ describe("GET & POST /api/moderation/members/[id]/revoke — preview, revocation
 
     // Repeat POST changes nothing and returns the same manual list, read back
     // from the database; so does the preview of a member who is revoked already.
-    const manualQuestions = [{ questionId: qManual, letter: "b", clue: "test ipucu" }];
+    const manualQuestions = [{ questionId: qManual, locale: "tr" as const, letter: "b", clue: "test ipucu" }];
     const secondPost = await callPost(badMember);
     expect(secondPost.status).toBe(200);
     expect(await secondPost.json()).toEqual({
