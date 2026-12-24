@@ -15,7 +15,7 @@ export type ModerationNavProps = {
 
 /**
  * Section navigation inside the moderation top bar ("Şikâyetler", admin-only
- * "Üyeler" and "Site modu", "Oyuna dön"). Hook-free so it can be called as a
+ * "Üyeler" and "Site modu"). Hook-free so it can be called as a
  * plain function in element tree tests without a DOM.
  */
 export function ModerationNav({ active, isAdmin }: ModerationNavProps) {
@@ -47,25 +47,19 @@ export function ModerationNav({ active, isAdmin }: ModerationNavProps) {
           },
         ]
       : []),
-    {
-      key: "play",
-      label: "Oyuna dön",
-      href: "/play",
-      isCurrent: false,
-    },
   ];
 
   return (
     <nav
       aria-label="Moderasyon menüsü"
-      className="flex flex-wrap items-center gap-x-6 gap-y-1 lg:gap-x-7"
+      className="flex flex-wrap items-center gap-x-6 gap-y-1 lg:gap-x-8"
     >
       {items.map((item) => (
         <Link
           key={item.key}
           href={item.href}
           aria-current={item.isCurrent ? "page" : undefined}
-          className={`${TOUCH_TARGET_CLASS} inline-flex items-center gap-2 text-[16px] transition-colors ${
+          className={`${TOUCH_TARGET_CLASS} inline-flex items-center gap-2 text-[16px] transition-colors lg:text-[17px] ${
             item.isCurrent
               ? "font-bold text-ink"
               : "font-medium text-quiet hover:text-ink"
@@ -86,12 +80,13 @@ export function ModerationNav({ active, isAdmin }: ModerationNavProps) {
 
 /**
  * Shared moderation top bar:
- * rolla dot at left, section links beside it on desktop (wrapped cleanly below
- * on phones), theme dot and `enesoglu` at right. Hook-free.
+ * rolla dot at left, section links beside it on desktop (below it on phones),
+ * theme dot and `enesoglu` at right. A page that is none of the sections has its
+ * own way back, so phones do not show the links there. Hook-free.
  */
 export function ModerationHeader({ active, isAdmin }: ModerationNavProps) {
   return (
-    <header className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-3.5 sm:px-8 lg:flex-nowrap lg:px-16 lg:py-9">
+    <header className={`mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-[15px] px-5 pt-3.5 sm:px-8 lg:flex-nowrap lg:px-16 lg:py-9 ${active ? "" : "pb-2"}`}>
       <Link
         href="/"
         aria-label={TEXTS.tr.header.homeLabel}
@@ -116,7 +111,7 @@ export function ModerationHeader({ active, isAdmin }: ModerationNavProps) {
         </svg>
       </Link>
 
-      <div className="order-3 w-full border-t border-line pt-1 lg:order-2 lg:ml-4 lg:w-auto lg:flex-1 lg:border-t-0 lg:pt-0">
+      <div className={`order-3 w-full lg:order-2 lg:ml-2 lg:block lg:w-auto lg:flex-1 ${active ? "" : "hidden"}`}>
         {ModerationNav({ active, isAdmin })}
       </div>
 

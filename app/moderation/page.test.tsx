@@ -67,7 +67,6 @@ describe("/moderation page", () => {
     expect(findAll(page, (el) => el.type === QueueSection)).toHaveLength(1);
     expect(findAll(page, (el) => el.type === TriageSection)).toHaveLength(1);
     expect(textOf(page)).toContain("Şikâyetler");
-    expect(textOf(page)).toContain("Oyuna dön");
     expect(textOf(page)).not.toContain("Üyeler");
     expect(queueMock).toHaveBeenCalledTimes(1);
     expect(triageMock).toHaveBeenCalledTimes(1);
@@ -83,7 +82,6 @@ describe("/moderation page", () => {
     expect(findAll(page, (el) => el.type === TriageSection)).toHaveLength(1);
     expect(textOf(page)).toContain("Şikâyetler");
     expect(textOf(page)).toContain("Üyeler");
-    expect(textOf(page)).toContain("Oyuna dön");
     expect(queueMock).toHaveBeenCalledTimes(1);
     expect(triageMock).toHaveBeenCalledTimes(1);
   });
