@@ -10,6 +10,7 @@ import {
   textOf,
   type TreeElement,
 } from "../../../tests/support/element-tree";
+import { handleDialogKeyDown } from "../confirm-dialog";
 import { formatMemberAccuracy, formatTrustScore } from "./members-copy";
 import { MembersView } from "./members-view";
 import {
@@ -67,10 +68,10 @@ function sampleList(overrides: Partial<MemberListResult> = {}): MemberListResult
 
 describe("Turkish copy helpers", () => {
   it("formats accuracy with proper Turkish possessive suffixes and percentages", () => {
-    expect(formatMemberAccuracy(6, 21)).toBe("21 bildirimden 6'sı (%29)");
-    expect(formatMemberAccuracy(4, 12)).toBe("12 bildirimden 4'ü (%33)");
-    expect(formatMemberAccuracy(0, 10)).toBe("10 bildirimden 0'ı (%0)");
-    expect(formatMemberAccuracy(10, 30)).toBe("30 bildirimden 10'u (%33)");
+    expect(formatMemberAccuracy(6, 21)).toBe("21 bildirimden 6’sı (%29)");
+    expect(formatMemberAccuracy(4, 12)).toBe("12 bildirimden 4’ü (%33)");
+    expect(formatMemberAccuracy(0, 10)).toBe("10 bildirimden 0’ı (%0)");
+    expect(formatMemberAccuracy(10, 30)).toBe("30 bildirimden 10’u (%33)");
     expect(formatMemberAccuracy(0, 0)).toBe("0 bildirim");
   });
 
@@ -113,15 +114,15 @@ describe("MembersView", () => {
     const fullText = textOf(tree);
     expect(fullText).toContain("Şikâyetler");
     expect(fullText).toContain("Üyeler");
-    expect(fullText).toContain("Oyuna dön");
     expect(fullText).toContain("Düşük isabet (2)");
     expect(fullText).toContain("Herkes (48)");
     expect(fullText).toContain("Deniz K.");
-    expect(fullText).toContain("21 bildirimden 6'sı (%29)");
+    expect(fullText).toContain("21 bildirimden 6’sı (%29)");
     expect(fullText).toContain("0,31");
     expect(fullText).toContain("84 soru");
     expect(fullText).toContain("Katkıları geri alındı");
-    expect(fullText).toContain("(yönetici)");
+    expect(fullText).toContain("Yönetici Canyönetici");
+    expect(fullText).not.toContain("(yönetici)");
     expect(belowTouchFloor(tree)).toEqual([]);
 
     // Only u1 gets the revoke action button; u2 is already revoked and u-admin is an admin.
@@ -156,7 +157,7 @@ describe("MembersView", () => {
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
-  it("shows server-counted confirmation numbers under the row, then result numbers and links to manual-look questions", async () => {
+  it("asks with server-counted numbers in a dialog, then shows the result numbers and links to manual-look questions", async () => {
     const fetchPreview = vi.fn(async () => ({
       ok: true as const,
       value: {
@@ -204,15 +205,16 @@ describe("MembersView", () => {
 
     const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-    // Step 1: Click action button -> loads preview, opens confirmation under the row.
+    // Step 1: Click action button -> loads preview, opens the dialog.
     handler(findOne(render(), buttonLabelled("Katkılarını geri al")), "onClick")();
     await flush();
 
     const confirmingTree = render();
+    expect(submit).not.toHaveBeenCalled();
     expect(belowTouchFloor(confirmingTree)).toEqual([]);
     const panel = findOne(
       confirmingTree,
-      (el) => el.props["aria-label"] === "Onay: Deniz K.",
+      (el) => el.props.role === "dialog",
     );
     const panelText = textOf(panel);
     expect(panelText).toContain("Deniz K. adlı üyenin katkıları geri alınsın mı?");
@@ -238,10 +240,53 @@ describe("MembersView", () => {
     );
 
     const manualLinks = findAll(statusBox, (el) => typeof el.props.href === "string");
-    expect(manualLinks.map((l) => [textOf(l), l.props.href])).toEqual([
-      ["İ — İnce uzun çivi", "/moderation/questions/17"],
-      ["Ş — Yağmurda açılan siper", "/moderation/questions/29"],
+    expect(manualLinks.map((l) => [l.props["aria-label"], l.props.href])).toEqual([
+      ["İncele: İnce uzun çivi", "/moderation/questions/17"],
+      ["İncele: Yağmurda açılan siper", "/moderation/questions/29"],
     ]);
+  });
+
+  it("sends nothing from Vazgeç or Escape, and leaves the page behind the dialog inert only while it is open", async () => {
+    const preview = {
+      status: "ok" as const,
+      memberId: "u1",
+      displayName: "Deniz K.",
+      alreadyRevoked: false,
+      reportsCount: 1,
+      reviewsCount: 0,
+      changesUndone: 1,
+      changesManual: 0,
+      manualQuestions: [],
+    };
+    const submit = vi.fn();
+    let state: RevokeFlowState = INITIAL_REVOKE_FLOW_STATE;
+    const flow = createRevokeFlow(
+      { fetchPreview: async () => ({ ok: true, value: preview }), submit },
+      (next) => {
+        state = next;
+      },
+    );
+    const render = () =>
+      MembersView({ list: sampleList(), thresholds: MEMBER_LIST_THRESHOLDS, state, flow });
+    const inert = () => findAll(render(), (el) => el.props.inert === true).length === 1;
+    const ways = [
+      () => handler(findOne(render(), buttonLabelled("Vazgeç")), "onClick")(),
+      () =>
+        handleDialogKeyDown(
+          { key: "Escape", shiftKey: false, preventDefault: () => {} },
+          null,
+          flow.cancel,
+        ),
+    ];
+
+    for (const goBack of ways) {
+      await flow.ask("u1", "Deniz K.");
+      expect(inert()).toBe(true);
+      goBack();
+      expect(inert()).toBe(false);
+      expect(findAll(render(), (el) => el.props.role === "dialog")).toEqual([]);
+    }
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it("gives each trigger the member's name, so rows can be told apart by a screen reader", () => {
@@ -271,7 +316,7 @@ describe("MembersView", () => {
 
     expect(textOf(tree)).toContain("İncelenecek sorular");
     const links = findAll(tree, (el) => el.props.href === "/moderation/questions/17");
-    expect(links.map((l) => textOf(l))).toEqual(["İ — İnce uzun çivi"]);
+    expect(links.map((l) => l.props["aria-label"])).toEqual(["İncele: İnce uzun çivi"]);
   });
 
   it("says so when the numbers changed since the admin looked", () => {

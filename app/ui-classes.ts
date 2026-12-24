@@ -38,11 +38,3 @@ export const DANGER_OUTLINE_BUTTON_CLASS = [
   "aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:active:scale-100",
   TOUCH_TARGET_CLASS,
 ].join(" ");
-
-export const DANGER_SOLID_BUTTON_CLASS = [
-  "inline-flex cursor-pointer items-center justify-center",
-  "rounded-control bg-plate-red px-6 font-bold text-white",
-  "transition-transform duration-120 ease-brand active:scale-[0.97]",
-  "aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:active:scale-100",
-  TOUCH_TARGET_CLASS,
-].join(" ");

@@ -33,7 +33,7 @@ export type RevokeFlowState = {
   loadingMemberId: string | null;
   /** Member whose revocation request is in flight; null otherwise. */
   submittingMemberId: string | null;
-  /** Member awaiting confirmation under their row; null when closed. */
+  /** Member the open dialog asks about; null when closed. */
   confirming: ConfirmingMember | null;
   /** Outcome of the last preview failure or revocation, rendered under that row. */
   lastOutcome: RevokeOutcome | null;

@@ -8,44 +8,44 @@ import type { RevokeOutcome } from "./revoke-flow";
 import type { RevokePreviewPayload } from "./submit-revoke";
 
 const ONES_SUFFIX: Record<number, string> = {
-  1: "'i",
-  2: "'si",
-  3: "'ü",
-  4: "'ü",
-  5: "'i",
-  6: "'sı",
-  7: "'si",
-  8: "'i",
-  9: "'u",
+  1: "’i",
+  2: "’si",
+  3: "’ü",
+  4: "’ü",
+  5: "’i",
+  6: "’sı",
+  7: "’si",
+  8: "’i",
+  9: "’u",
 };
 
 const TENS_SUFFIX: Record<number, string> = {
-  1: "'u",
-  2: "'si",
-  3: "'u",
-  4: "'ı",
-  5: "'si",
-  6: "'ı",
-  7: "'i",
-  8: "'i",
-  9: "'ı",
+  1: "’u",
+  2: "’si",
+  3: "’u",
+  4: "’ı",
+  5: "’si",
+  6: "’ı",
+  7: "’i",
+  8: "’i",
+  9: "’ı",
 };
 
-/** Turkish 3rd-person possessive suffix for non-negative integers ("6'sı", "4'ü", "10'u"). */
+/** Turkish 3rd-person possessive suffix for non-negative integers ("6’sı", "4’ü", "10’u"). */
 export function turkishPossessiveSuffix(n: number): string {
   const safe = Math.abs(Math.trunc(n));
-  if (safe === 0) return "'ı";
+  if (safe === 0) return "’ı";
   const ones = safe % 10;
   if (ones !== 0) return ONES_SUFFIX[ones];
   const tens = Math.trunc(safe / 10) % 10;
   if (tens !== 0) return TENS_SUFFIX[tens];
-  if (safe % 1_000_000 === 0) return "'u";
-  if (safe % 1_000 === 0) return "'i";
-  return "'ü";
+  if (safe % 1_000_000 === 0) return "’u";
+  if (safe % 1_000 === 0) return "’i";
+  return "’ü";
 }
 
 /**
- * Formats report accuracy as "21 bildirimden 6'sı (%29)", or "0 bildirim" when
+ * Formats report accuracy as "21 bildirimden 6’sı (%29)", or "0 bildirim" when
  * none have been resolved yet.
  */
 export function formatMemberAccuracy(reportsAccurate: number, reportsResolved: number): string {
@@ -72,8 +72,6 @@ export const REVOKE_COUNTS_CHANGED_TEXT =
 
 /** Accessible names carry the member, so a screen reader can tell the rows apart. */
 export const revokeTriggerName = (displayName: string) => `Katkılarını geri al: ${displayName}`;
-export const revokeCancelName = (displayName: string) => `Vazgeç: ${displayName}`;
-export const revokeConfirmationName = (displayName: string) => `Onay: ${displayName}`;
 
 export function revokeConfirmationHeading(displayName: string): string {
   return `${displayName} adlı üyenin katkıları geri alınsın mı?`;

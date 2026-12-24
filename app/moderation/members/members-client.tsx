@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import type { ManualLookQuestion } from "../../../lib/revoke-contributions";
 import type { MemberListResult } from "../../../lib/members";
 import type { MemberListThresholds } from "../../../lib/moderation-thresholds";
+import { useConfirmDialog } from "../confirm-dialog";
 import { MembersView } from "./members-view";
 import { INITIAL_REVOKE_FLOW_STATE, type RevokeFlowState } from "./revoke-flow";
 import { fetchRevokePreview, submitRevoke } from "./submit-revoke";
@@ -35,6 +36,8 @@ export function MembersClient({
     }),
   );
 
+  const dialogRef = useConfirmDialog(state.confirming !== null, wiring.flow.cancel);
+
   // Focus moves after the render that removed the control that had it.
   useEffect(() => {
     wiring.syncFocus(state);
@@ -48,6 +51,7 @@ export function MembersClient({
       flow={wiring.flow}
       focusRef={wiring.ref}
       manualByMember={manualByMember}
+      dialogRef={dialogRef}
     />
   );
 }
