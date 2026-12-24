@@ -6,26 +6,43 @@
 
 import type { SessionSummary } from "./session";
 
-export type LetterStatus = "idle" | "active" | "correct" | "wrong" | "passed";
+export type LetterStatus =
+  | "idle"
+  | "active"
+  | "active-passed"
+  | "correct"
+  | "wrong"
+  | "passed";
 export type RingState = Record<string, LetterStatus>;
 
 export function createRing(letters: string[]): RingState {
   return Object.fromEntries(letters.map((letter) => [letter, "idle"]));
 }
 
+export function isActiveStatus(status: LetterStatus | undefined): boolean {
+  return status === "active" || status === "active-passed";
+}
+
 function isTerminal(status: LetterStatus | undefined): boolean {
   return status === "correct" || status === "wrong";
 }
 
-/** Selected letter becomes "active"; the previous "active" letter returns to "idle". */
+/**
+ * Selected letter becomes active (`"active-passed"` if it was previously passed,
+ * otherwise `"active"`). Any previously active letter returns to its prior state
+ * so a passed letter stays yellow after a second look.
+ */
 export function selectLetter(ring: RingState, letter: string): RingState {
   if (isTerminal(ring[letter]) || ring[letter] === undefined) return ring;
 
   const next: RingState = {};
   for (const [l, status] of Object.entries(ring)) {
-    next[l] = status === "active" ? "idle" : status;
+    if (status === "active") next[l] = "idle";
+    else if (status === "active-passed") next[l] = "passed";
+    else next[l] = status;
   }
-  next[letter] = "active";
+  const target = ring[letter];
+  next[letter] = target === "passed" || target === "active-passed" ? "active-passed" : "active";
   return next;
 }
 

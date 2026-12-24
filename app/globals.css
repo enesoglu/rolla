@@ -1,36 +1,41 @@
 @import "tailwindcss";
 
 /*
- * Color and typography tokens inspired by enamel street and house-number
- * plates. Existing semantic names (background, surface, accent, success,
- * danger, muted...) are mapped to the new palette so other pages keep working;
- * text contrast is at least 4.5:1 in both themes.
+ * enesoglu palette and rolla enamel plate tokens.
+ *
+ * Legacy semantic aliases (--color-background, --color-foreground, --color-surface,
+ * --color-border, --color-cobalt, --color-enamel, --color-muted, --color-success,
+ * --color-danger, --color-warning...) are kept mapped here for existing views.
  */
-:root {
-  color-scheme: light dark;
-  --plate-edge: var(--color-ink);
+@theme {
+  --font-sans: 'Onest Variable', 'Onest', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+  --font-display: 'Onest Variable', 'Onest', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
 
-  --color-wall: #dce5e6;
-  --color-enamel: #fbfcfa;
-  --color-panel: #fbfcfa;
-  --color-ink: #13204d;
-  --color-cobalt: #1d3fa6;
-  --color-green: #17714a;
-  --color-red: #bf2430;
-  --color-yellow: #f4b81c;
+  --color-ink: #0e0e0e;
+  --color-paper: #ffffff;
+  --color-fixed: #8c8c8c; /* large type only (24px and up): 3.4:1 on white */
+  --color-quiet: #6b6b6b; /* small secondary text: 5.3:1 on white */
+  --color-line: #d9d9d9;
+  --color-edge: #8c8c8c; /* borders of inputs, switches, checkboxes: 3.4:1 on white */
+  --color-error: #c4122a; /* error text and destructive actions: 6:1 on white */
 
-  --color-background: var(--color-wall);
-  --color-foreground: var(--color-ink);
-  --color-surface: var(--color-panel);
-  --color-border: var(--color-ink);
+  --color-rolla: #1747ff;
+  --color-rolla-partner: #ffc71f;
 
-  --color-accent: var(--color-cobalt);
-  --color-accent-foreground: var(--color-enamel);
-  --color-success: var(--color-green);
-  --color-danger: var(--color-red);
-  --color-warning: #805900;
-  --color-muted: #3d4c73;
-  --color-focus: var(--color-cobalt);
+  --color-plate-green: #17714a;
+  --color-plate-red: #bf2430;
+  --color-plate-yellow: #ffc71f;
+  --color-plate-disabled-bg: #eeeeee;
+  --color-plate-disabled-border: #d9d9d9;
+  --color-plate-disabled-fg: #8c8c8c;
+
+  --radius-control: 0.875rem;
+  --radius-plate: 0.5rem;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+
+  --ease-brand: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-screen: cubic-bezier(0.6, 0, 0.2, 1);
 
   --spacing-xs: 0.25rem;
   --spacing-sm: 0.5rem;
@@ -38,124 +43,179 @@
   --spacing-lg: 1.5rem;
   --spacing-xl: 2.5rem;
 
-  --radius-sm: 0.25rem;
-  --radius-plate: 0.375rem;
-  --radius-md: 0.5rem;
-
-  /*
-   * NOTE — two separate collisions are resolved here at once:
-   * 1. Do NOT collide with --spacing-xs/sm/md/lg/xl: in Tailwind v4, w-/h-/
-   *    max-w-/min-w-/size- utilities also read the --spacing-* scale, which
-   *    takes precedence over the built-in --container-* default of the same
-   *    name — "max-w-md" would collapse to --spacing-md (1rem) instead of the
-   *    expected container width.
-   * 2. Do NOT collide with Tailwind's OWN reserved names either: "prose" is
-   *    one — max-w-prose, measured in the browser, ignores --container-prose
-   *    and emits a fixed 65ch. That is why names Tailwind does not know at all
-   *    ("field"/"text") are used.
-   */
+  /* Non-colliding container tokens (see tests/tailwind-size-collision.test.ts). */
   --container-field: 28rem;
   --container-text: 42rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-wall: #101a3a;
-    --color-panel: #1a2750;
-    /* Enamel plates keep their own colors in dark theme; their borders lighten,
-       otherwise the navy border would disappear against the navy wall. */
-    --plate-edge: #b3c0e6;
+:root {
+  color-scheme: light;
+  --color-background: var(--color-paper);
+  --color-foreground: var(--color-ink);
+  --color-surface: var(--color-paper);
+  --color-wall: var(--color-paper);
+  --color-panel: var(--color-paper);
+  --color-enamel: #ffffff;
+  --color-cobalt: var(--color-rolla);
+  --color-green: var(--color-plate-green);
+  --color-red: var(--color-plate-red);
+  --color-yellow: var(--color-plate-yellow);
+  --color-border: var(--color-edge);
+  --color-muted: var(--color-quiet);
+  --color-success: #17714a;
+  --color-danger: var(--color-error);
+  --color-warning: #805900;
+  --color-focus: var(--color-ink);
+  --color-accent-foreground: #ffffff;
+}
 
-    --color-foreground: var(--color-enamel);
-    --color-border: #6e82bd;
-    --color-accent: #7aa2ff;
-    --color-accent-foreground: #101a3a;
+/* Dark theme via explicit data-theme="dark" (set before paint by THEME_INIT_SCRIPT). */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --color-ink: #ffffff;
+  --color-paper: #0e0e0e;
+  --color-fixed: #787878;
+  --color-quiet: #a3a3a3;
+  --color-line: #303030;
+  --color-edge: #787878;
+  --color-error: #ff6b78;
+
+  --color-plate-disabled-bg: #222222;
+  --color-plate-disabled-border: #3a3a3a;
+  --color-plate-disabled-fg: #787878;
+
+  --color-success: #4fd195;
+  --color-danger: #ff6b78;
+  --color-warning: #ffc71f;
+  --color-focus: #ffffff;
+}
+
+/* No-JS fallback: respect OS dark mode when no explicit data-theme has been set. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --color-ink: #ffffff;
+    --color-paper: #0e0e0e;
+    --color-fixed: #787878;
+    --color-quiet: #a3a3a3;
+    --color-line: #303030;
+    --color-edge: #787878;
+    --color-error: #ff6b78;
+
+    --color-plate-disabled-bg: #222222;
+    --color-plate-disabled-border: #3a3a3a;
+    --color-plate-disabled-fg: #787878;
+
     --color-success: #4fd195;
-    --color-danger: #ff7a85;
-    --color-warning: var(--color-yellow);
-    --color-muted: #b3c0e6;
-    --color-focus: var(--color-yellow);
+    --color-danger: #ff6b78;
+    --color-warning: #ffc71f;
+    --color-focus: #ffffff;
+    --app-accent-text: #5478ff;
   }
 }
 
 @theme inline {
+  --color-accent: var(--app-accent, #0e0e0e);
+  --color-on-accent: var(--app-on-accent, var(--color-paper));
+  --color-accent-partner: var(--app-partner, #ffffff);
+  --color-accent-text: var(--app-accent-text, var(--color-ink));
+
+  /* Legacy aliases for review / moderation screens. */
   --color-wall: var(--color-wall);
   --color-enamel: var(--color-enamel);
   --color-panel: var(--color-panel);
-  --color-ink: var(--color-ink);
   --color-cobalt: var(--color-cobalt);
   --color-green: var(--color-green);
   --color-red: var(--color-red);
   --color-yellow: var(--color-yellow);
-
   --color-background: var(--color-background);
   --color-foreground: var(--color-foreground);
   --color-surface: var(--color-surface);
   --color-border: var(--color-border);
-  --color-accent: var(--color-accent);
   --color-accent-foreground: var(--color-accent-foreground);
   --color-success: var(--color-success);
   --color-danger: var(--color-danger);
   --color-warning: var(--color-warning);
   --color-muted: var(--color-muted);
+}
 
-  --font-sans: var(--font-sofia-sans), system-ui, sans-serif;
-  --font-display: var(--font-sofia-condensed), system-ui, sans-serif;
+[data-app='rolla'] {
+  --app-accent: #1747ff;
+  --app-on-accent: #ffffff;
+  --app-accent-text: #1747ff;
+  --app-partner: #ffc71f;
+}
 
-  --spacing-xs: var(--spacing-xs);
-  --spacing-sm: var(--spacing-sm);
-  --spacing-md: var(--spacing-md);
-  --spacing-lg: var(--spacing-lg);
-  --spacing-xl: var(--spacing-xl);
-
-  --radius-sm: var(--radius-sm);
-  --radius-plate: var(--radius-plate);
-  --radius-md: var(--radius-md);
-
-  --container-field: var(--container-field);
-  --container-text: var(--container-text);
+[data-theme='dark'] [data-app='rolla'],
+[data-theme='dark'][data-app='rolla'] {
+  --app-accent-text: #5478ff;
 }
 
 body {
-  background: var(--color-background);
-  color: var(--color-foreground);
+  background: var(--color-paper);
+  color: var(--color-ink);
   font-family: var(--font-sans);
+  overflow-x: hidden;
 }
 
-/* base layer: utility classes (font-semibold, outline-none) must be able to override these. */
+/* View Transitions circular theme reveal (520ms). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
 @layer base {
   h1,
   h2,
   h3 {
-    font-family: var(--font-display);
-    font-weight: 700;
+    font-family: var(--font-sans);
+    font-weight: 800;
+    letter-spacing: -0.03em;
   }
 
-  /* Keyboard focus is clearly visible on every interactive element. */
+  /* Focus: 3px outline, 2px offset, ink on paper. */
   :where(button, input, textarea, select, a, summary, [tabindex]):focus-visible {
-    outline: 2.5px solid var(--color-focus);
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  /* Headings only take focus from scripts; a frame there looks like a control. */
+  h1[tabindex="-1"]:focus-visible {
+    outline: none;
+  }
+
+  .bg-accent:focus-visible {
+    outline: 3px solid var(--color-ink);
     outline-offset: 2px;
   }
 }
 
+/* In a layer, so a plate can set its own size with a text utility. */
+@layer components {
+  .plate {
+    font-size: clamp(0.875rem, calc(var(--plate-size, var(--loop-cell, 44px)) * 0.44), 2.25rem);
+  }
+}
+
 /*
- * Enamel letter plate: 6px radius, pressed enamel inner rim line, and
- * a 160 ms color transition only in response to an action.
+ * Enamel letter plate.
+ * Flat colours, inner enamel rim via ::before, outer active blue halo via ::after.
+ * No shadows or gradients.
  */
 .plate {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-plate);
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: clamp(1.1875rem, calc(var(--loop-cell, 44px) * 0.42), 1.875rem);
+  border-radius: clamp(5px, 16%, 12px);
+  font-family: var(--font-sans);
+  font-weight: 800;
   line-height: 1;
   user-select: none;
   transition-property: background-color, color, border-color;
   transition-duration: 160ms;
-  transition-timing-function: ease-out;
+  transition-timing-function: var(--ease-brand);
 }
 
 .plate:focus-visible {
@@ -165,123 +225,190 @@ body {
 .plate::before {
   content: "";
   position: absolute;
-  inset: 2.5px;
-  border-radius: 3.5px;
-  border: 1px solid var(--plate-rim, transparent);
+  inset: 3px;
+  border-radius: clamp(3px, 13%, 8px);
+  border: 1.5px solid var(--plate-rim, transparent);
   pointer-events: none;
 }
 
+.plate--mini {
+  border-radius: 6px;
+}
+
+.plate--mini::before {
+  inset: 2px;
+  border-radius: 3.5px;
+  border-width: 1px;
+}
+
+.plate-mark {
+  position: absolute;
+  top: 11%;
+  right: 11%;
+  width: 16%;
+  height: 16%;
+  min-width: 7px;
+  min-height: 7px;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.plate-mark--mini {
+  width: 17%;
+  height: 17%;
+  min-width: 5px;
+  min-height: 5px;
+}
+
+.plate-mark-diagonal {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
 .plate--idle {
-  background-color: var(--color-enamel);
-  color: var(--color-ink);
-  border: 1.5px solid var(--plate-edge);
-  --plate-rim: rgba(19, 32, 77, 0.28);
+  background-color: #ffffff;
+  color: #0e0e0e;
+  border: 2px solid #0e0e0e;
+  --plate-rim: #0e0e0e;
+}
+
+[data-theme='dark'] .plate--idle {
+  border-color: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .plate--idle {
+    border-color: #ffffff;
+  }
 }
 
 .plate--current {
-  background-color: var(--color-cobalt);
-  color: var(--color-enamel);
-  border: 1.5px solid var(--plate-edge);
-  --plate-rim: rgba(251, 252, 250, 0.88);
+  background-color: var(--color-rolla);
+  color: #ffffff;
+  border: 2px solid var(--color-rolla);
+  --plate-rim: #ffffff;
 }
 
-.plate--current::before {
-  border-width: 1.5px;
+.plate--current,
+.plate--active-passed {
+  z-index: 5;
+}
+
+.plate--current::after,
+.plate--active-passed::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: clamp(8px, 21%, 15px);
+  border: 2px solid var(--color-rolla);
+  pointer-events: none;
 }
 
 .plate--correct {
-  background-color: var(--color-green);
-  color: var(--color-enamel);
-  border: 1.5px solid var(--plate-edge);
-  --plate-rim: rgba(251, 252, 250, 0.45);
+  background-color: var(--color-plate-green);
+  color: #ffffff;
+  border: 2px solid var(--color-plate-green);
+  --plate-rim: rgba(255, 255, 255, 0.72);
 }
 
 .plate--wrong {
-  background-color: var(--color-red);
-  color: var(--color-enamel);
-  border: 1.5px solid var(--plate-edge);
-  --plate-rim: rgba(251, 252, 250, 0.45);
-}
-
-/* Thin gap of plate red around the letter: the diagonal stroke does not touch
-   the letter, so it remains legible at the intersection despite sharing the color. */
-.plate--wrong > .plate-letter {
-  paint-order: stroke fill;
-  -webkit-text-stroke: 4px var(--color-red);
+  background-color: var(--color-plate-red);
+  color: #ffffff;
+  border: 2px solid var(--color-plate-red);
+  --plate-rim: rgba(255, 255, 255, 0.72);
 }
 
 .plate--passed {
-  background-color: var(--color-yellow);
-  color: var(--color-ink);
-  border: 1.5px solid var(--plate-edge);
-  --plate-rim: rgba(19, 32, 77, 0.38);
+  background-color: var(--color-plate-yellow);
+  color: #0e0e0e;
+  border: 2px solid var(--color-plate-yellow);
+  --plate-rim: #0e0e0e;
+}
+
+.plate--not-in-game,
+.plate--empty {
+  background-color: var(--color-plate-disabled-bg);
+  color: var(--color-plate-disabled-fg);
+  border: 2px solid var(--color-plate-disabled-bg);
+  --plate-rim: var(--color-plate-disabled-border);
 }
 
 .plate--not-in-game {
-  background-color: transparent;
-  color: var(--color-muted);
-  border: 1.5px dashed var(--color-border);
   cursor: not-allowed;
-}
-
-.plate--not-in-game::before {
-  display: none;
-}
-
-.plate--empty {
-  background-color: var(--color-enamel);
-  border: 1.5px solid var(--plate-edge);
-  --plate-rim: rgba(19, 32, 77, 0.2);
-  opacity: 0.55;
 }
 
 /*
  * 8 × 7 rectangular loop: 26 plates on the perimeter, clue in the center 6 × 5 area.
- * Cell is 44px on phones (8 × 44 = 352px, fits 360px screen without horizontal
- * scroll); grows up to 76px when both width and height allow.
+ * Phone loop draws 40px plates (348px wide with 4px gap, fits 360px & 390px cleanly);
+ * desktop grows up to 88px plates and places both clue (36–40px) and answer form inside.
  */
 .game-screen {
-  --loop-gap: 0px;
+  --loop-gap: 4px;
   --loop-cell: clamp(
-    44px,
+    40px,
     min(
-      calc((100vw - 8px - 7 * var(--loop-gap)) / 8),
-      calc((100dvh - 220px - 6 * var(--loop-gap)) / 7)
+      calc((100vw - 40px - 7 * var(--loop-gap)) / 8),
+      calc((100dvh - 340px - 6 * var(--loop-gap)) / 7)
     ),
-    76px
+    44px
   );
-  /* Top row and answer form match the loop width so edges stay aligned. */
   --loop-width: calc(8 * var(--loop-cell) + 7 * var(--loop-gap));
-}
-
-.loop-width {
-  max-width: var(--loop-width);
 }
 
 .plate-loop {
   display: grid;
   grid-template-columns: repeat(8, var(--loop-cell));
-  grid-template-rows: repeat(7, var(--loop-cell));
+  grid-template-rows: repeat(7, var(--loop-cell)) auto;
   gap: var(--loop-gap);
   justify-content: center;
 }
 
-@media (min-width: 400px) and (min-height: 600px) {
-  .game-screen {
-    --loop-gap: 4px;
+@media (max-width: 419px) {
+  .game-screen:not([data-compact]) .plate-loop-slot {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* Absolute positioning starts at the inside of the 2px plate border. */
+  .game-screen:not([data-compact]) .plate-loop-slot:not(:disabled) > .plate-hit-area {
+    display: block;
+    inset: -4px;
   }
 }
 
 @media (min-width: 640px) {
   .game-screen {
+    --loop-gap: 6px;
     --loop-cell: clamp(
-      44px,
+      56px,
       min(
-        calc((100vw - 48px - 7 * var(--loop-gap)) / 8),
-        calc((100dvh - 236px - 6 * var(--loop-gap)) / 7)
+        calc((100vw - 96px - 7 * var(--loop-gap)) / 8),
+        calc((100dvh - 320px - 6 * var(--loop-gap)) / 7)
       ),
-      76px
+      74px
     );
+  }
+}
+
+@media (min-width: 1024px) {
+  .game-screen {
+    --loop-gap: 8px;
+    --loop-cell: clamp(
+      64px,
+      min(
+        calc((min(100vw, 1440px) - 580px - 7 * var(--loop-gap)) / 8),
+        calc((100dvh - 200px - 6 * var(--loop-gap)) / 7)
+      ),
+      88px
+    );
+  }
+
+  .plate-loop {
+    grid-template-rows: repeat(7, var(--loop-cell));
   }
 }
 
@@ -306,34 +433,82 @@ body {
   overflow-y: auto;
   overflow-x: hidden;
   display: flex;
-  padding: var(--spacing-sm) var(--spacing-md);
-  text-align: center;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 12px 14px;
+  text-align: left;
+}
+
+.plate-loop-form {
+  grid-column: 1 / -1;
+  grid-row: 8;
+  width: 100%;
+  padding-top: 20px;
+}
+
+@media (min-width: 1024px) {
+  .plate-loop-clue {
+    grid-column: 2 / 8;
+    grid-row: 2 / 5;
+    padding: 24px 36px 8px;
+  }
+
+  .plate-loop-form {
+    grid-column: 2 / 8;
+    grid-row: 4 / 7;
+    align-self: end;
+    padding: 8px 36px 24px;
+  }
 }
 
 .plate-loop-clue-text {
-  margin: auto;
   max-width: 100%;
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: clamp(1.25rem, calc(var(--loop-cell) * 0.58), 2.75rem);
-  line-height: 1.15;
+  font-family: var(--font-sans);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  font-size: 1.5rem;
+  line-height: 1.16;
   overflow-wrap: anywhere;
-  color: var(--color-foreground);
+  color: var(--color-ink);
+}
+
+@media (min-width: 1024px) {
+  .plate-loop-clue-text {
+    font-size: clamp(2.25rem, calc(var(--loop-cell) * 0.45), 2.5rem);
+    line-height: 1.14;
+  }
+}
+
+/* Decorative home loop. */
+.home-loop {
+  --loop-gap: 4px;
+  --loop-cell: clamp(38px, calc((100vw - 40px - 7 * var(--loop-gap)) / 8), 42px);
+  display: grid;
+  grid-template-columns: repeat(8, var(--loop-cell));
+  grid-template-rows: repeat(7, var(--loop-cell));
+  gap: var(--loop-gap);
+  justify-content: center;
+}
+
+@media (min-width: 1024px) {
+  .home-loop {
+    --loop-gap: 8px;
+    --loop-cell: clamp(60px, calc((min(100vw, 1440px) - 740px - 7 * var(--loop-gap)) / 8), 76px);
+  }
 }
 
 /*
- * When visible height shrinks (on-screen keyboard open on a small phone), the
- * loop turns into a single horizontal strip with the clue below it.
- * play-client sets data-compact (see compact-view.ts): media queries cannot see
- * the keyboard. The strip order rotates so the active letter stays visible and
- * all letters remain reachable by scrolling.
+ * Compact view when the phone keyboard is open (visualViewport <= 520px).
+ * Single horizontal scrollable strip of 44px plates with active letter 3rd,
+ * clue directly below, answer underline + progress + Pas at bottom.
  * NO scroll-snap: on turn changes the browser followed the previously snapped
- * letter and scrolled the strip to the end, hiding the active letter (measured in Chromium).
+ * letter and scrolled the strip away from the active letter.
  */
 .game-screen[data-compact] {
-  padding-top: var(--spacing-xs);
-  padding-bottom: var(--spacing-xs);
-  gap: var(--spacing-xs);
+  padding-top: 8px;
+  padding-bottom: 8px;
+  gap: 8px;
   --loop-cell: 44px;
   --loop-width: var(--container-field);
 }
@@ -344,7 +519,7 @@ body {
   align-items: stretch;
   width: 100%;
   max-width: var(--container-field);
-  gap: var(--spacing-xs);
+  gap: 10px;
 }
 
 .game-screen[data-compact] .plate-loop-track {
@@ -353,16 +528,17 @@ body {
   flex-wrap: nowrap;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  gap: var(--spacing-xs);
-  /* Prevent clipping of the focus ring (2.5px + 2px offset). */
-  padding: 5px;
-  scrollbar-width: thin;
+  gap: 6px;
+  padding: 6px;
+  scrollbar-width: none;
 }
 
 .game-screen[data-compact] .plate-loop-slot {
   flex: 0 0 44px;
   width: 44px;
   height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   order: var(--strip-order, 0);
 }
 
@@ -375,41 +551,100 @@ body {
   grid-row: auto;
   overflow: visible;
   max-height: none;
-  padding: var(--spacing-xs) var(--spacing-sm);
+  padding: 4px 2px;
 }
 
 .game-screen[data-compact] .plate-loop-clue-text {
-  font-size: 1.0625rem;
-  line-height: 1.25;
+  font-size: 1.5rem;
+  line-height: 1.18;
+}
+
+.game-screen[data-compact] .plate-loop-form {
+  grid-column: auto;
+  grid-row: auto;
+  padding: 8px 0 0;
 }
 
 /*
- * Radio options in the report form: the input itself carries the 44×44 touch
- * target while the visible circle stays 18px centered.
+ * Radio options in the report form:
+ * 44×44 touch target carrying a 20px circle with accent fill and inner dot.
  */
 .report-radio {
   appearance: none;
   display: inline-grid;
-  /* The visible circle aligns to the LEFT edge of the 44px touch target:
-     the form opens in the row's text column, so the circle aligns with that edge. */
-  place-content: center start;
+  grid-template-columns: 1.25rem;
+  grid-template-rows: 1.25rem;
+  align-content: center;
+  justify-content: start;
+  place-items: center;
   margin: 0;
   cursor: pointer;
 }
 
 .report-radio::before {
   content: "";
-  width: 1.125rem;
-  height: 1.125rem;
+  grid-area: 1 / 1;
+  width: 1.25rem;
+  height: 1.25rem;
   border-radius: 9999px;
-  border: 2px solid var(--color-border);
-  background-color: var(--color-surface);
+  border: 2px solid var(--color-edge);
+  background-color: var(--color-paper);
 }
 
 .report-radio:checked::before {
   border-color: var(--color-accent);
   background-color: var(--color-accent);
-  box-shadow: inset 0 0 0 3px var(--color-surface);
+}
+
+.report-radio:checked::after {
+  content: "";
+  grid-area: 1 / 1;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 9999px;
+  background-color: var(--color-on-accent);
+}
+
+/*
+ * Brand radio control:
+ * 24×24px ring inside the mode button; the pressed state uses an accent-text ring and inner dot
+ * over paper so contrast holds in both light (#1747FF) and dark (#5478FF) themes.
+ */
+.brand-radio {
+  display: inline-grid;
+  width: 44px;
+  height: 44px;
+  grid-template-columns: 1.5rem;
+  grid-template-rows: 1.5rem;
+  align-content: center;
+  justify-content: center;
+  place-items: center;
+  margin: 0;
+  cursor: pointer;
+}
+
+.brand-radio::before {
+  content: "";
+  grid-area: 1 / 1;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  border: 2px solid var(--color-edge);
+  background-color: var(--color-paper);
+  transition: border-color 140ms var(--ease-brand);
+}
+
+[aria-pressed="true"] > .brand-radio::before {
+  border-color: var(--color-accent-text);
+}
+
+[aria-pressed="true"] > .brand-radio::after {
+  content: "";
+  grid-area: 1 / 1;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 9999px;
+  background-color: var(--color-accent-text);
 }
 
 @media (prefers-reduced-motion: reduce) {

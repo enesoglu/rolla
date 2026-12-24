@@ -1,7 +1,7 @@
 /**
- * All UI copy for the game, results screen, and report form, typed across both
- * locales. `TEXTS: Record<Locale, Texts>` ensures the build fails if any
- * English string is missing.
+ * All UI copy for the home, login, maintenance, game, results screen, and report
+ * form, typed across both locales. `TEXTS: Record<Locale, Texts>` ensures the
+ * build fails if any English string is missing.
  *
  * Uppercasing is locale-dependent: Turkish "i" -> "İ", English "i" -> "I".
  * Always use `upperCase(...)`; bare `toUpperCase()` is forbidden
@@ -19,6 +19,18 @@ export function parseLocale(raw: unknown): Locale {
   return raw === "en" ? "en" : DEFAULT_LOCALE;
 }
 
+/** Internal routes that preserve `?lang=en` across navigation and redirects. */
+export type LocalizedRoute = "/" | "/play" | "/login";
+
+/**
+ * Appends `?lang=en` for English sessions and leaves Turkish (default) bare.
+ * Only accepts fixed internal routes and `Locale` values; never accepts free
+ * redirect targets from user input.
+ */
+export function localePath(route: LocalizedRoute, locale: Locale = DEFAULT_LOCALE): string {
+  return locale === "en" ? `${route}?lang=en` : route;
+}
+
 /** BCP 47 tag for `toLocaleUpperCase`. */
 const UPPER_CASE_TAGS: Record<Locale, string> = { tr: "tr-TR", en: "en-US" };
 
@@ -34,15 +46,65 @@ type OutcomeKey = "correct" | "wrong" | "passed" | "unanswered";
 export type Texts = {
   /** HTML `lang` attribute value. */
   lang: string;
+  header: {
+    homeLabel: string;
+    toggleTheme: string;
+  };
   home: {
-    /** Play button label for that locale on the home page. */
+    headlineTop: string;
+    headlineBottom: string;
+    body: string;
+    signInBody: string;
+    /** Play button label when both languages are offered. */
     play: string;
+    /** Single play button label when only one language is shown. */
+    playSingle: string;
+    signIn: string;
+    signInGoogle: string;
+    reviewClues: string;
+    moderation: string;
+    signOut: string;
+    privacy: string;
+  };
+  login: {
+    heading: string;
+    body: string;
+    action: string;
+    playWithoutSignIn: string;
+    refusedHeading: string;
+    refusedBody: string;
+    refusedAction: string;
+    devSignIn: string;
+    privacy: string;
+  };
+  maintenance: {
+    heading: string;
+    body: string;
+    retry: string;
+    privacy: string;
   };
   game: {
     ringLabel: string;
     noLettersLeft: string;
     muteOn: string;
     muteOff: string;
+    timeLeft: string;
+    lastSeconds: string;
+    letterHeading: (letter: string) => string;
+    progressDesktop: (current: number, total: number) => string;
+    progressCompact: (current: number, total: number) => string;
+    keyboardHint: string;
+    finishGame: string;
+    finishConfirmTitle: string;
+    finishConfirmBody: (unseen: number) => string;
+    finishConfirmStay: string;
+    finishConfirmEnd: string;
+    feedbackCorrect: (nextLetter: string | null) => string;
+    feedbackWrong: string;
+    feedbackWrongCompact: string;
+    scoreLabelCorrect: string;
+    scoreLabelWrong: string;
+    scoreLabelPass: string;
     scoreCorrect: (n: number) => string;
     scoreWrong: (n: number) => string;
     scorePass: (n: number) => string;
@@ -57,6 +119,7 @@ export type Texts = {
   };
   start: {
     loading: string;
+    loadingNote: string;
     errorTitle: string;
     errorBody: string;
     retry: string;
@@ -67,6 +130,11 @@ export type Texts = {
     summary: (wrong: number, pass: number, duration: string) => string;
     playAgain: string;
     home: string;
+    filterGroupLabel: string;
+    filterWrongAndPassed: string;
+    filterCorrect: string;
+    filterAll: string;
+    filterEmpty: string;
     outcomeWords: Record<OutcomeKey, string>;
     youWrote: (answer: string) => string;
     passedNote: string;
@@ -77,6 +145,8 @@ export type Texts = {
     signInToReport: string;
   };
   report: {
+    heading: string;
+    noteLabel: string;
     labels: Record<ReportTypeKey, string>;
     notePlaceholders: Record<ReportTypeKey, string>;
     done: string;
@@ -88,12 +158,67 @@ export type Texts = {
 
 const tr: Texts = {
   lang: "tr",
-  home: { play: "Türkçe oyna" },
+  header: {
+    homeLabel: "rolla ana sayfa",
+    toggleTheme: "Temayı değiştir",
+  },
+  home: {
+    headlineTop: "26 harf,",
+    headlineBottom: "5 dakika",
+    body: "Her harf için bir tanım. Bildiğini yaz, bilmediğini pas geç, süre bitmeden geri dön.",
+    signInBody: "Oynamak için Google hesabınla giriş yap.",
+    play: "Türkçe oyna",
+    playSingle: "Oyna",
+    signIn: "Giriş yap",
+    signInGoogle: "Google ile giriş yap",
+    reviewClues: "Soruları kontrol et",
+    moderation: "Moderasyon",
+    signOut: "Çıkış yap",
+    privacy: "Gizlilik politikası",
+  },
+  login: {
+    heading: "Skorların hesabında kalsın",
+    body: "Google hesabınla giriş yap. Yanlış bulduğun soruları da bildirebilirsin.",
+    action: "Google ile giriş yap",
+    playWithoutSignIn: "Girişsiz oyna",
+    refusedHeading: "Giriş yapılamadı",
+    refusedBody: "Bu hesapla giriş yapılamadı. Başka bir Google hesabıyla yeniden dene.",
+    refusedAction: "Başka hesapla giriş yap",
+    devSignIn: "Yerel geliştirici girişi (yalnızca localhost)",
+    privacy: "Gizlilik politikası",
+  },
+  maintenance: {
+    heading: "Kısa bir aradayız",
+    body: "rolla şu an bakımda. Biraz sonra tekrar dene.",
+    retry: "Yeniden dene",
+    privacy: "Gizlilik politikası",
+  },
   game: {
     ringLabel: "Harf halkası",
     noLettersLeft: "Sıradaki harf yok.",
     muteOn: "Sesi kapat",
     muteOff: "Sesi aç",
+    timeLeft: "Kalan süre",
+    lastSeconds: "Son saniyeler",
+    letterHeading: (letter) => `${letter} harfi`,
+    progressDesktop: (current, total) => `${current}. harf, ${total} harften`,
+    progressCompact: (current, total) => `${current} / ${total}`,
+    keyboardHint: "Enter gönderir, Tab pas geçer",
+    finishGame: "Oyunu bitir",
+    finishConfirmTitle: "Oyunu bitirelim mi?",
+    finishConfirmBody: (unseen) =>
+      unseen > 0
+        ? `${unseen} harfe daha bakmadın. Bitirirsen boş kalan harfler cevapsız sayılır.`
+        : "Bitirirsen boş kalan harfler cevapsız sayılır.",
+    finishConfirmStay: "Oynamaya dön",
+    finishConfirmEnd: "Bitir",
+    feedbackCorrect: (nextLetter) =>
+      nextLetter ? `Doğru. Sıradaki harf ${nextLetter}.` : "Doğru.",
+    feedbackWrong: "Yanlış. Doğrusunu oyunun sonunda görürsün.",
+    feedbackWrongCompact: "Yanlış. Doğrusu oyunun sonunda.",
+    scoreLabelCorrect: "doğru",
+    scoreLabelWrong: "yanlış",
+    scoreLabelPass: "pas",
     scoreCorrect: (n) => `${n} doğru`,
     scoreWrong: (n) => `${n} yanlış`,
     scorePass: (n) => `${n} pas`,
@@ -115,8 +240,9 @@ const tr: Texts = {
   },
   start: {
     loading: "Harfler diziliyor",
+    loadingNote: "Süre, sorular gelince başlar.",
     errorTitle: "Oyun başlamadı",
-    errorBody: "Bağlantını kontrol edip yeniden dene.",
+    errorBody: "Bağlantını kontrol edip yeniden dene. Süren bir oyunun yoksa hiçbir şey kaybolmaz.",
     retry: "Yeniden dene",
     home: "Ana sayfa",
   },
@@ -125,6 +251,11 @@ const tr: Texts = {
     summary: (wrong, pass, duration) => `${wrong} yanlış, ${pass} pas. Süre ${duration}.`,
     playAgain: "Yeniden oyna",
     home: "Ana sayfa",
+    filterGroupLabel: "Sonuçları filtrele",
+    filterWrongAndPassed: "Yanlış ve pas",
+    filterCorrect: "Doğru",
+    filterAll: "Hepsi",
+    filterEmpty: "Bu filtrede soru yok.",
     outcomeWords: {
       correct: "doğru",
       wrong: "yanlış",
@@ -139,10 +270,12 @@ const tr: Texts = {
     signInToReport: "Bildirmek için giriş yap",
   },
   report: {
+    heading: "Bu soruda ne yanlış?",
+    noteLabel: "Kısaca açıkla (isteğe bağlı)",
     labels: {
       alt_answer_valid: "Yazdığım da doğruydu",
       wrong_answer: "Kabul edilen cevap yanlış",
-      bad_clue: "Soru bozuk veya anlaşılmıyor",
+      bad_clue: "Tanım bozuk ya da anlaşılmıyor",
       inappropriate: "Uygunsuz içerik",
     },
     // Note is optional for every type. For "alt_answer_valid", the player's
@@ -155,19 +288,74 @@ const tr: Texts = {
     },
     done: "Bildirildi, teşekkürler.",
     failed: "Gönderilemedi, tekrar dener misin?",
-    send: "Gönder",
+    send: "Bildir",
     cancel: "Vazgeç",
   },
 };
 
 const en: Texts = {
   lang: "en",
-  home: { play: "Play in English" },
+  header: {
+    homeLabel: "rolla home",
+    toggleTheme: "Switch theme",
+  },
+  home: {
+    headlineTop: "25 letters,",
+    headlineBottom: "5 minutes",
+    body: "One clue per letter. Type what you know, pass what you don't, come back before time runs out.",
+    signInBody: "Sign in with your Google account to play.",
+    play: "Play in English",
+    playSingle: "Play",
+    signIn: "Sign in",
+    signInGoogle: "Sign in with Google",
+    reviewClues: "Review clues",
+    moderation: "Moderation",
+    signOut: "Sign out",
+    privacy: "Privacy policy",
+  },
+  login: {
+    heading: "Keep your scores",
+    body: "Sign in with your Google account. You can also report clues you think are wrong.",
+    action: "Sign in with Google",
+    playWithoutSignIn: "Play as guest",
+    refusedHeading: "Could not sign in",
+    refusedBody: "Could not sign in with this account. Try again with another Google account.",
+    refusedAction: "Sign in with another account",
+    devSignIn: "Local developer sign-in (localhost only)",
+    privacy: "Privacy policy",
+  },
+  maintenance: {
+    heading: "Back in a moment",
+    body: "rolla is under maintenance right now. Try again shortly.",
+    retry: "Try again",
+    privacy: "Privacy policy",
+  },
   game: {
     ringLabel: "Letter ring",
     noLettersLeft: "No letters left.",
     muteOn: "Mute",
     muteOff: "Unmute",
+    timeLeft: "Time left",
+    lastSeconds: "Last seconds",
+    letterHeading: (letter) => `Letter ${letter}`,
+    progressDesktop: (current, total) => `Letter ${current} of ${total}`,
+    progressCompact: (current, total) => `${current} / ${total}`,
+    keyboardHint: "Enter submits, Tab passes",
+    finishGame: "Finish game",
+    finishConfirmTitle: "Finish the game?",
+    finishConfirmBody: (unseen) =>
+      unseen > 0
+        ? `You haven't looked at ${unseen} ${unseen === 1 ? "letter" : "letters"} yet. Unanswered letters will count as unanswered.`
+        : "Unanswered letters will count as unanswered.",
+    finishConfirmStay: "Keep playing",
+    finishConfirmEnd: "Finish",
+    feedbackCorrect: (nextLetter) =>
+      nextLetter ? `Correct. Next letter ${nextLetter}.` : "Correct.",
+    feedbackWrong: "Wrong. You'll see the answer at the end.",
+    feedbackWrongCompact: "Wrong. Answer at the end.",
+    scoreLabelCorrect: "correct",
+    scoreLabelWrong: "wrong",
+    scoreLabelPass: "pass",
     scoreCorrect: (n) => `${n} correct`,
     scoreWrong: (n) => `${n} wrong`,
     scorePass: (n) => `${n} pass`,
@@ -190,8 +378,9 @@ const en: Texts = {
   },
   start: {
     loading: "Setting up the letters",
+    loadingNote: "The timer starts once the clues arrive.",
     errorTitle: "The game did not start",
-    errorBody: "Check your connection and try again.",
+    errorBody: "Check your connection and try again. Nothing is lost if no game is running.",
     retry: "Try again",
     home: "Home",
   },
@@ -200,6 +389,11 @@ const en: Texts = {
     summary: (wrong, pass, duration) => `${wrong} wrong, ${pass} passed. Time ${duration}.`,
     playAgain: "Play again",
     home: "Home",
+    filterGroupLabel: "Filter results",
+    filterWrongAndPassed: "Wrong and passed",
+    filterCorrect: "Correct",
+    filterAll: "All",
+    filterEmpty: "No clues in this filter.",
     outcomeWords: {
       correct: "correct",
       wrong: "wrong",
@@ -214,6 +408,8 @@ const en: Texts = {
     signInToReport: "Sign in to report a clue",
   },
   report: {
+    heading: "What is wrong with this clue?",
+    noteLabel: "Explain briefly (optional)",
     labels: {
       alt_answer_valid: "My answer was correct too",
       wrong_answer: "The accepted answer is wrong",
@@ -228,7 +424,7 @@ const en: Texts = {
     },
     done: "Reported, thank you.",
     failed: "Could not send, try again?",
-    send: "Submit",
+    send: "Report",
     cancel: "Cancel",
   },
 };

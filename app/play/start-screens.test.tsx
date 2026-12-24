@@ -44,7 +44,7 @@ describe("LoadingScreen", () => {
     const loop = findOne(tree, (el) => classesOf(el).includes("plate-loop"));
     expect(loop).toBeDefined();
 
-    const plates = findAll(tree, (el) => classesOf(el).includes("plate"));
+    const plates = findAll(loop, (el) => classesOf(el).includes("plate"));
     expect(plates).toHaveLength(LOOP_CAPACITY);
     for (const plate of plates) {
       expect(plate.type).not.toBe("button");
@@ -52,7 +52,8 @@ describe("LoadingScreen", () => {
       expect(plate.props.onClick).toBeUndefined();
     }
 
-    expect(findAll(tree, byTag("button"), { expand: true })).toEqual([]);
+    expect(findAll(loop, byTag("button"), { expand: true })).toEqual([]);
+    expect(belowTouchFloor(tree)).toEqual([]);
   });
 
   it("uses the single-row strip layout on short screens: carries data-compact", () => {
@@ -65,10 +66,11 @@ describe("LoadingScreen", () => {
     expect(full.props["data-compact"]).toBeUndefined();
   });
 
-  it("carries visual-only text: PlayLiveRegion announces, LoadingScreen is not a live region", () => {
+  it("carries visual-only text and note: PlayLiveRegion announces, LoadingScreen is not a live region", () => {
     const tree = LoadingScreen();
 
     expect(textOf(tree)).toContain("Harfler diziliyor");
+    expect(textOf(tree)).toContain("Süre, sorular gelince başlar.");
     expect(findAll(tree, (el) => el.props.role === "status")).toEqual([]);
   });
 });
@@ -84,14 +86,13 @@ describe("PlayLiveRegion", () => {
       expect(classesOf(region)).toContain("sr-only");
     }
 
-    // Announces nothing when empty; announces a single string while loading.
     expect(textOf(idle)).toBe("");
     expect(textOf(loading)).toBe("Harfler diziliyor");
   });
 });
 
 describe("StartErrorScreen", () => {
-  it("renders error copy, 'Yeniden dene' button and 'Ana sayfa' link", () => {
+  it("renders warning wordmark, error copy, 'Yeniden dene' button and 'Ana sayfa' link", () => {
     const onRetry = vi.fn();
     const tree = StartErrorScreen({ onRetry });
     const text = textOf(tree);
@@ -99,8 +100,19 @@ describe("StartErrorScreen", () => {
     const [h1] = findAll(tree, byTag("h1"), { expand: true });
     expect(h1.props["aria-label"]).toBe("rolla");
 
+    const plates = findAll(h1, (el) => el.props["data-state"] !== undefined, { expand: true });
+    expect(plates.map((p) => p.props["data-state"])).toEqual([
+      "passed",
+      "not-in-game",
+      "not-in-game",
+      "not-in-game",
+      "not-in-game",
+    ]);
+
     expect(text).toContain("Oyun başlamadı");
-    expect(text).toContain("Bağlantını kontrol edip yeniden dene.");
+    expect(text).toContain(
+      "Bağlantını kontrol edip yeniden dene. Süren bir oyunun yoksa hiçbir şey kaybolmaz.",
+    );
 
     const retryButtons = findAll(tree, buttonLabelled("Yeniden dene"), { expand: true });
     expect(retryButtons).toHaveLength(1);
@@ -111,9 +123,12 @@ describe("StartErrorScreen", () => {
     handler(retryButtons[0], "onClick")();
     expect(onRetry).toHaveBeenCalledTimes(1);
 
-    const homeLinks = findAll(tree, (el) => el.props.href === "/", { expand: true });
+    const homeLinks = findAll(
+      tree,
+      (el) => el.props.href === "/" && textOf(el).trim() === "Ana sayfa",
+      { expand: true },
+    );
     expect(homeLinks).toHaveLength(1);
-    expect(textOf(homeLinks[0])).toBe("Ana sayfa");
 
     expect(belowTouchFloor(tree)).toEqual([]);
   });
@@ -138,5 +153,11 @@ describe("StartErrorScreen", () => {
     expect(text).toContain("Oyun başlamadı");
     expect(text).toContain("Çok hızlı gittin. 17 saniye sonra tekrar dene.");
     expect(text).not.toContain("Bağlantını kontrol edip yeniden dene.");
+  });
+
+  it("preserves ?lang=en on home and header links in English games", () => {
+    const tree = StartErrorScreen({ onRetry: vi.fn(), locale: "en" });
+    const links = findAll(tree, (el) => el.props.href === "/?lang=en", { expand: true });
+    expect(links.length).toBeGreaterThanOrEqual(2);
   });
 });

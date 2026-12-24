@@ -130,6 +130,24 @@ describe("HomeScreen", () => {
     expect(findAll(tree, buttonLabelled("Çıkış yap"), { expand: true })).toHaveLength(1);
     expect(belowTouchFloor(tree)).toEqual([]);
   });
+
+  it("renders English home copy and preserves ?lang=en on play, login, and header links", () => {
+    const tree = HomeScreen({ signedIn: false, guestCanPlay: true, locale: "en" });
+    const text = textOf(tree);
+
+    expect(tree.props.lang).toBe("en");
+    expect(text).toContain("25 letters, 5 minutes");
+    expect(text).toContain("Play");
+    expect(text).toContain("Sign in with Google");
+    expect(text).toContain("Privacy policy");
+    expect(findAll(tree, (el) => el.props.href === "/play?lang=en", { expand: true })).toHaveLength(1);
+    expect(findAll(tree, (el) => el.props.href === "/login?lang=en", { expand: true })).toHaveLength(1);
+    expect(findAll(tree, (el) => el.props.href === "/?lang=en", { expand: true })).toHaveLength(1);
+    expect(belowTouchFloor(tree)).toEqual([]);
+
+    const loginOnly = HomeScreen({ signedIn: false, guestCanPlay: false, locale: "en" });
+    expect(findAll(loginOnly, (el) => el.props.href === "/login?lang=en", { expand: true })).toHaveLength(1);
+  });
 });
 
 describe("homeScreenPropsForSession — session and moderation access", () => {

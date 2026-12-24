@@ -144,9 +144,10 @@ describe("lang and copy", () => {
     });
     expect(findOne(form, byTag("input")).props["aria-label"]).toBe("Your answer");
     expect(textOf(MuteToggle({ muted: true, onToggle: vi.fn(), locale: "en" }))).toBe("Unmute");
-    expect(
-      textOf(ScoreLine({ correctCount: 2, wrongCount: 1, passCount: 3, locale: "en" })),
-    ).toBe("2 correct 1 wrong 3 pass");
+    const scoreText = textOf(ScoreLine({ correctCount: 2, wrongCount: 1, passCount: 3, locale: "en" }));
+    expect(scoreText).toContain("2 correct");
+    expect(scoreText).toContain("1 wrong");
+    expect(scoreText).toContain("3 pass");
   });
 
   it("loading, error and live region screens carry lang=en", () => {
@@ -209,7 +210,7 @@ describe("report form", () => {
     tr: [
       "Yazdığım da doğruydu",
       "Kabul edilen cevap yanlış",
-      "Soru bozuk veya anlaşılmıyor",
+      "Tanım bozuk ya da anlaşılmıyor",
       "Uygunsuz içerik",
     ],
     en: [
@@ -219,7 +220,7 @@ describe("report form", () => {
       "Inappropriate content",
     ],
   } as const;
-  const SEND = { tr: "Gönder", en: "Submit" } as const;
+  const SEND = { tr: "Bildir", en: "Report" } as const;
   const WRONG_ROW: AnswerKeyItem = {
     letter: "c",
     questionId: 7,
