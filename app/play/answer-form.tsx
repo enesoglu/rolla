@@ -89,6 +89,11 @@ export function AnswerForm({
     primeAudioContext();
     e.preventDefault();
     if (showingFeedback) return Promise.resolve();
+    // Only Pas and Tab pass: Enter on an empty box is a slip.
+    if (answerText.trim() === "") {
+      inputRef.current?.focus();
+      return Promise.resolve();
+    }
     return resolveKeepingFocus(answerText);
   }
 

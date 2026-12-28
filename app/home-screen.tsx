@@ -60,7 +60,7 @@ type HomeLoopSlotStyle = CSSProperties & {
   "--loop-col": number;
 };
 
-function DecorativeHomeLoop({ locale }: { locale: Locale }) {
+export function DecorativeHomeLoop({ locale }: { locale: Locale }) {
   const alphabet = ALPHABETS[locale];
   const empties = emptyLoopCells(alphabet.length);
 
@@ -99,6 +99,8 @@ function DecorativeHomeLoop({ locale }: { locale: Locale }) {
 export function HomeScreen(props: HomeScreenProps) {
   const locale = props.locale ?? DEFAULT_LOCALE;
   const t = TEXTS[locale].home;
+  /** The page's own language comes first; the other game is the second button. */
+  const otherLocale: Locale = locale === "en" ? "tr" : "en";
   const playHref = localePath("/play", locale);
   const loginHref = localePath("/login", locale);
 
@@ -125,18 +127,18 @@ export function HomeScreen(props: HomeScreenProps) {
                 </p>
                 <div className="mt-auto flex w-full flex-col-reverse gap-3 pt-4 sm:w-auto sm:flex-row sm:items-center lg:mt-0 lg:gap-4 lg:pt-3">
                   <Link
-                    href={props.englishReady ? "/play" : playHref}
+                    href={playHref}
                     className={`${PRIMARY_BUTTON_CLASS} h-[60px] w-full text-[18px] sm:w-auto sm:min-w-[200px]`}
                   >
-                    {props.englishReady ? TEXTS.tr.home.play : t.playSingle}
+                    {props.englishReady ? t.play : t.playSingle}
                   </Link>
                   {props.englishReady ? (
                     <Link
-                      href="/play?lang=en"
-                      lang={TEXTS.en.lang}
+                      href={localePath("/play", otherLocale)}
+                      lang={TEXTS[otherLocale].lang}
                       className={`${SECONDARY_BUTTON_CLASS} h-[60px] w-full text-[18px] sm:w-auto sm:min-w-[200px]`}
                     >
-                      {TEXTS.en.home.play}
+                      {TEXTS[otherLocale].home.play}
                     </Link>
                   ) : null}
                 </div>

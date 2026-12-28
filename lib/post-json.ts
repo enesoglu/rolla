@@ -36,6 +36,8 @@ export const REQUEST_TIMEOUT_MS = 10_000;
 export type RequestOptions = {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** `GET` sends no body. */
+  method?: "GET" | "POST";
 };
 
 /**
@@ -45,16 +47,17 @@ export async function postJson<T>(
   url: string,
   body: unknown,
   parse: (json: unknown) => T | null,
-  { fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS }: RequestOptions = {},
+  { fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS, method = "POST" }: RequestOptions = {},
 ): Promise<RequestResult<T>> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetchImpl(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      method,
+      ...(method === "POST"
+        ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+        : {}),
       signal: controller.signal,
     });
 

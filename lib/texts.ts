@@ -118,6 +118,10 @@ export type Texts = {
     rateLimited: (seconds: number) => string;
   };
   start: {
+    readyTitle: string;
+    /** Rules on the get-ready screen, in the order of its plates. */
+    readyRules: { type: string; pass: string; order: string; time: string };
+    begin: string;
     loading: string;
     loadingNote: string;
     errorTitle: string;
@@ -177,8 +181,8 @@ const tr: Texts = {
     privacy: "Gizlilik politikası",
   },
   login: {
-    heading: "Skorların hesabında kalsın",
-    body: "Google hesabınla giriş yap. Yanlış bulduğun soruları da bildirebilirsin.",
+    heading: "Giriş yap",
+    body: "Google hesabınla giriş yapınca yanlış bulduğun soruları bildirebilirsin.",
     action: "Google ile giriş yap",
     playWithoutSignIn: "Girişsiz oyna",
     refusedHeading: "Giriş yapılamadı",
@@ -239,6 +243,14 @@ const tr: Texts = {
     rateLimited: (seconds) => `Çok hızlı gittin. ${seconds} saniye sonra tekrar dene.`,
   },
   start: {
+    readyTitle: "Hazır mısın?",
+    readyRules: {
+      type: "Her harf için bir tanım görürsün. Cevabını yaz ve gönder.",
+      pass: "Bilmediğini pas geç. Son harften sonra pas geçtiklerin sırayla geri gelir.",
+      order: "Harfler sırayla gelir. Gönderdiğin cevabı değiştiremezsin.",
+      time: "5 dakikan var. Sayfadan çıksan da süre işler.",
+    },
+    begin: "Başlat",
     loading: "Harfler diziliyor",
     loadingNote: "Süre, sorular gelince başlar.",
     errorTitle: "Oyun başlamadı",
@@ -314,8 +326,8 @@ const en: Texts = {
     privacy: "Privacy policy",
   },
   login: {
-    heading: "Keep your scores",
-    body: "Sign in with your Google account. You can also report clues you think are wrong.",
+    heading: "Sign in",
+    body: "With your Google account you can report clues you think are wrong.",
     action: "Sign in with Google",
     playWithoutSignIn: "Play as guest",
     refusedHeading: "Could not sign in",
@@ -377,6 +389,14 @@ const en: Texts = {
       `You are going too fast. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`,
   },
   start: {
+    readyTitle: "Ready?",
+    readyRules: {
+      type: "You get one clue per letter. Type your answer and submit it.",
+      pass: "Pass what you don't know. After the last letter, the ones you passed come back in order.",
+      order: "Letters come in order. You can't change an answer you sent.",
+      time: "You have 5 minutes. The clock keeps running if you leave the page.",
+    },
+    begin: "Start",
     loading: "Setting up the letters",
     loadingNote: "The timer starts once the clues arrive.",
     errorTitle: "The game did not start",

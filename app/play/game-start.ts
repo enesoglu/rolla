@@ -6,16 +6,31 @@
 import { TURKISH_ALPHABET as ALPHABET } from "../../lib/alphabet";
 import type { FinishState } from "../../lib/finish-flow";
 import { postJson, type RequestOptions } from "../../lib/post-json";
-import { createRing, pickNextLetter, selectLetter, type RingState } from "../../lib/ring";
+import { createRing, markOutcome, pickNextLetter, selectLetter, type RingState } from "../../lib/ring";
 import { createSingleFlight } from "../../lib/single-flight";
 import type { FinishResult } from "../../lib/submit-finish";
 import { DEFAULT_LOCALE, type Locale } from "../../lib/texts";
 import type { RowReportState } from "./report-controls";
 
-export type PlayPhase = "loading" | "playing" | "finished" | "error";
+/**
+ * `loading` -> `ready` (rules and Start) -> `countdown` (3-2-1) -> `loading` ->
+ * `playing` -> `finished`. A game that was left running skips straight to `playing`.
+ */
+export type PlayPhase = "loading" | "ready" | "countdown" | "playing" | "finished" | "error";
 export type GameQuestion = { questionId: number; letter: string; clue: string };
 export type QuestionInfo = { questionId: number; clue: string };
 export type StartedGame = { sessionId: number; questions: GameQuestion[] };
+/** A game left without finishing: what was already answered and the time used so far. */
+export type ResumedGame = {
+  sessionId: number;
+  elapsedMs: number;
+  lastLetter: string | null;
+  questions: (GameQuestion & { outcome: ResumedOutcome })[];
+};
+type ResumedOutcome = "correct" | "wrong" | "passed" | "unanswered";
+export type ResumeGameResult =
+  | { ok: true; game: ResumedGame | null }
+  | { ok: false; unauthorized: boolean; retryAfterSeconds?: number };
 export type StartGameResult =
   | { ok: true; game: StartedGame }
   | { ok: false; unauthorized: boolean; retryAfterSeconds?: number };
@@ -59,6 +74,40 @@ export async function fetchNewGame(
   if (result.ok) {
     return { ok: true, game: result.value };
   }
+  return {
+    ok: false,
+    unauthorized: result.status === 401,
+    ...(result.retryAfterSeconds !== undefined
+      ? { retryAfterSeconds: result.retryAfterSeconds }
+      : {}),
+  };
+}
+
+const RESUMED_OUTCOMES: readonly unknown[] = ["correct", "wrong", "passed", "unanswered"];
+
+function parseResumedGame(json: unknown): { game: ResumedGame | null } | null {
+  const game = (json as { game?: unknown } | null)?.game;
+  if (game === null) return { game: null };
+  const started = parseStartedGame(game);
+  if (!started) return null;
+  const { elapsedMs, lastLetter } = game as Record<string, unknown>;
+  if (typeof elapsedMs !== "number" || !Number.isFinite(elapsedMs)) return null;
+  if (lastLetter !== null && typeof lastLetter !== "string") return null;
+  const questions = started.questions as ResumedGame["questions"];
+  if (!questions.every((q) => RESUMED_OUTCOMES.includes(q.outcome))) return null;
+  return { game: { sessionId: started.sessionId, elapsedMs, lastLetter, questions } };
+}
+
+/** Asks the server for a running game in this locale (app/api/game/route.ts GET). */
+export async function fetchRunningGame(
+  fetchImpl: typeof fetch = fetch,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<ResumeGameResult> {
+  const result = await postJson(`/api/game?locale=${locale}`, null, parseResumedGame, {
+    fetchImpl,
+    method: "GET",
+  });
+  if (result.ok) return { ok: true, game: result.value.game };
   return {
     ok: false,
     unauthorized: result.status === 401,
@@ -117,6 +166,10 @@ export type GameStartActions = {
   now?: () => number;
   isMounted?: () => boolean;
   fetchGame: () => Promise<StartGameResult>;
+  /** Looks for a game that was left running. */
+  fetchRunningGame: () => Promise<ResumeGameResult>;
+  /** The resumed game has no letter left: only finishing it is missing. */
+  onNothingLeft: () => void;
   onUnauthorized: () => void;
   resetForNewGame: () => void;
   setPhase: (phase: PlayPhase) => void;
@@ -130,11 +183,14 @@ export type GameStartActions = {
 
 export type GameStarter = {
   readonly busy: boolean;
+  /** Page opened or start failed: go back into a running game, otherwise show the ready screen. */
+  open: () => Promise<void>;
+  /** Deals a new game; the clock starts when the questions arrive. */
   start: () => Promise<void>;
 };
 
 /**
- * Start / retry / play-again flow. Holds a single-flight lock so a double tap
+ * Open / start flow. Holds a single-flight lock so a double tap
  * never starts a second request.
  */
 export function createGameStarter(
@@ -146,9 +202,52 @@ export function createGameStarter(
   const now = actions.now ?? Date.now;
   const isMounted = actions.isMounted ?? (() => true);
 
+  function fail(unauthorized: boolean) {
+    if (unauthorized) actions.onUnauthorized();
+    else actions.setPhase("error");
+  }
+
+  function play(
+    game: StartedGame,
+    ring: RingState,
+    lastLetter: string | null,
+    elapsedMs: number,
+  ): string | null {
+    const letter = pickNextLetter(ring, alphabet, lastLetter);
+    const tick = now();
+    actions.setSessionId(game.sessionId);
+    actions.setQuestionsByLetter(
+      new Map(game.questions.map((q) => [q.letter, { questionId: q.questionId, clue: q.clue }])),
+    );
+    actions.setRing(letter ? selectLetter(ring, letter) : ring);
+    actions.setSelectedLetter(letter);
+    actions.setStartedAt(tick - elapsedMs);
+    actions.setNow(tick);
+    actions.setPhase("playing");
+    return letter;
+  }
+
   return {
     get busy() {
       return flight.busy;
+    },
+    open() {
+      return flight.run(async () => {
+        actions.resetForNewGame();
+        actions.setPhase("loading");
+
+        const result = await actions.fetchRunningGame();
+        if (!isMounted()) return;
+        if (!result.ok) return fail(result.unauthorized);
+        if (result.game === null) return actions.setPhase("ready");
+
+        let ring = createRing(result.game.questions.map((q) => q.letter));
+        for (const { letter, outcome } of result.game.questions) {
+          if (outcome !== "unanswered") ring = markOutcome(ring, letter, outcome);
+        }
+        const { lastLetter, elapsedMs } = result.game;
+        if (play(result.game, ring, lastLetter, elapsedMs) === null) actions.onNothingLeft();
+      });
     },
     start() {
       return flight.run(async () => {
@@ -158,32 +257,8 @@ export function createGameStarter(
         const result = await actions.fetchGame();
         if (!isMounted()) return;
 
-        if (!result.ok) {
-          if (result.unauthorized) {
-            actions.onUnauthorized();
-            return;
-          }
-          actions.setPhase("error");
-          return;
-        }
-
-        const map = new Map<string, QuestionInfo>(
-          result.game.questions.map((q) => [
-            q.letter,
-            { questionId: q.questionId, clue: q.clue },
-          ]),
-        );
-        const initialRing = createRing(result.game.questions.map((q) => q.letter));
-        const firstLetter = pickNextLetter(initialRing, alphabet, null);
-        const startTick = now();
-
-        actions.setSessionId(result.game.sessionId);
-        actions.setQuestionsByLetter(map);
-        actions.setRing(firstLetter ? selectLetter(initialRing, firstLetter) : initialRing);
-        actions.setSelectedLetter(firstLetter);
-        actions.setStartedAt(startTick);
-        actions.setNow(startTick);
-        actions.setPhase("playing");
+        if (!result.ok) return fail(result.unauthorized);
+        play(result.game, createRing(result.game.questions.map((q) => q.letter)), null, 0);
       });
     },
   };

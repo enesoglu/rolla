@@ -293,13 +293,11 @@ body {
   --plate-rim: #ffffff;
 }
 
-.plate--current,
-.plate--active-passed {
+.plate--current {
   z-index: 5;
 }
 
-.plate--current::after,
-.plate--active-passed::after {
+.plate--current::after {
   content: "";
   position: absolute;
   inset: -5px;
@@ -337,10 +335,6 @@ body {
   --plate-rim: var(--color-plate-disabled-border);
 }
 
-.plate--not-in-game {
-  cursor: not-allowed;
-}
-
 /*
  * 8 × 7 rectangular loop: 26 plates on the perimeter, clue in the center 6 × 5 area.
  * Phone loop draws 40px plates (348px wide with 4px gap, fits 360px & 390px cleanly);
@@ -371,12 +365,6 @@ body {
   .game-screen:not([data-compact]) .plate-loop-slot {
     min-width: 0;
     min-height: 0;
-  }
-
-  /* Absolute positioning starts at the inside of the 2px plate border. */
-  .game-screen:not([data-compact]) .plate-loop-slot:not(:disabled) > .plate-hit-area {
-    display: block;
-    inset: -4px;
   }
 }
 

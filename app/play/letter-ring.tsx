@@ -11,7 +11,6 @@ export const CLUE_ID = "ipucu";
 
 type LetterRingProps = {
   ring: RingState;
-  onSelectLetter: (letter: string) => void;
   /** Clue shown in the center of the loop (below the strip at short viewport heights). */
   clue?: string | null;
   /** Letter whose clue is currently shown (may be the just-answered letter during a feedback beat). */
@@ -47,7 +46,6 @@ function slotStyle(cell: LoopCell, order: number): LoopSlotStyle {
  */
 export function LetterRing({
   ring,
-  onSelectLetter,
   clue = null,
   clueLetter = null,
   locale = DEFAULT_LOCALE,
@@ -75,7 +73,6 @@ export function LetterRing({
             plateKey: letter,
             letter,
             state: ringStatusToPlateState(ring[letter]),
-            onSelect: onSelectLetter,
             locale,
             className: "plate-loop-slot",
             style: slotStyle(cell, order),

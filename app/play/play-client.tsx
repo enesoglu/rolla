@@ -12,14 +12,19 @@ import {
   trapFocusKeyDown,
 } from "../../lib/focus-trap";
 import type { RingState } from "../../lib/ring";
-import { isMuted, playCorrect, playPass, playWrong, setMuted } from "../../lib/sound";
+import { isMuted, playCorrect, playPass, playWrong, primeAudioContext, setMuted } from "../../lib/sound";
 import type { AnswerOutcome } from "../../lib/submit-answer";
 import { submitAnswer } from "../../lib/submit-answer";
 import { submitFinish, type FinishResult } from "../../lib/submit-finish";
 import { DEFAULT_LOCALE, localePath, type Locale } from "../../lib/texts";
 import type { AnswerFeedback } from "./answer-form";
 import { readCompactView, subscribeCompactView } from "./compact-view";
-import { fetchGameFor, type PlayPhase, type QuestionInfo } from "./game-start";
+import {
+  fetchGameFor,
+  fetchRunningGame,
+  type PlayPhase,
+  type QuestionInfo,
+} from "./game-start";
 import { GameScreen } from "./game-screen";
 import { createPlayWiring, finishFailureMessage } from "./play-wiring";
 import type { RowReportState } from "./report-controls";
@@ -28,11 +33,12 @@ import {
   ResultsScreen,
   type ResultsFilter,
 } from "./results-screen";
-import { LoadingScreen, PlayLiveRegion, StartErrorScreen } from "./start-screens";
+import { LoadingScreen, PlayLiveRegion, ReadyScreen, StartErrorScreen } from "./start-screens";
 
 const GAME_DURATION_SECONDS = GAME_DURATION_MS / 1000;
 const LAST_SECONDS_THRESHOLD = 15;
 const FEEDBACK_DURATION_MS = 950;
+const COUNTDOWN_FROM = 3;
 
 /**
  * `locale` stays fixed for the entire game ("Yeniden oyna" starts in the same
@@ -58,6 +64,7 @@ export default function PlayClient({
   const [answerFeedback, setAnswerFeedback] = useState<AnswerFeedback | null>(null);
   const [finishConfirmOpen, setFinishConfirmOpen] = useState(false);
   const [resultsFilter, setResultsFilter] = useState<ResultsFilter>("wrong-and-passed");
+  const [countdown, setCountdown] = useState(COUNTDOWN_FROM);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [finishResult, setFinishResult] = useState<FinishResult | null>(null);
@@ -68,8 +75,7 @@ export default function PlayClient({
   const resultHeadingRef = useRef<HTMLHeadingElement>(null);
   const finishDialogRef = useRef<HTMLDivElement>(null);
   const stayButtonRef = useRef<HTMLButtonElement>(null);
-  const finishTriggerRef = useRef<HTMLButtonElement>(null);
-  const restoreFinishFocus = useRef(false);
+  const startButtonRef = useRef<HTMLButtonElement>(null);
   const reportDialogRef = useRef<HTMLDivElement>(null);
   const reportPanelRef = useRef<HTMLElement>(null);
   const resultsFilterRef = useRef<HTMLButtonElement>(null);
@@ -104,6 +110,7 @@ export default function PlayClient({
       isMounted: () => mountedRef.current,
       onUnauthorized: () => router.replace(localePath("/login", locale)),
       fetchGame: fetchGameFor(locale),
+      fetchRunningGame: () => fetchRunningGame(undefined, locale),
       submitAnswer,
       submitFinish,
       playOutcomeSound: playOutcome,
@@ -143,8 +150,21 @@ export default function PlayClient({
 
   useEffect(() => {
     setLiveRegionReady(true);
-    void wiring.starter.start();
+    void wiring.starter.open();
   }, [wiring]);
+
+  useEffect(() => {
+    if (phase === "ready") startButtonRef.current?.focus();
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase !== "countdown") return;
+    const id = setTimeout(() => {
+      if (countdown > 1) setCountdown(countdown - 1);
+      else void wiring.starter.start();
+    }, 1000);
+    return () => clearTimeout(id);
+  }, [phase, countdown, wiring]);
 
   useEffect(() => {
     if (phase !== "playing" || startedAt === null) return;
@@ -153,16 +173,8 @@ export default function PlayClient({
   }, [phase, startedAt, sessionId, wiring]);
 
   useLayoutEffect(() => {
-    if (phase !== "playing") {
-      restoreFinishFocus.current = false;
-      return;
-    }
-    if (finishConfirmOpen) return;
-    if (restoreFinishFocus.current) {
-      restoreFinishFocus.current = false;
-      finishTriggerRef.current?.focus();
-      return;
-    }
+    // Closing the finish dialog comes back here too: the player goes on typing.
+    if (phase !== "playing" || finishConfirmOpen) return;
     inputRef.current?.focus();
     // Strip places the active letter 3rd from the start; reset any manual scroll.
     trackRef.current?.scrollTo({ left: 0 });
@@ -176,11 +188,10 @@ export default function PlayClient({
   }, [answerFeedback]);
 
   function stayInGame() {
-    restoreFinishFocus.current = true;
     setFinishConfirmOpen(false);
   }
 
-  // Early-finish confirmation modal: focus primary button, trap Tab, Escape closes & returns focus.
+  // Early-finish confirmation modal: focus primary button, trap Tab, Escape closes.
   useEffect(() => {
     if (!finishConfirmOpen) return;
     stayButtonRef.current?.focus();
@@ -226,6 +237,14 @@ export default function PlayClient({
     wiring.syncReportsFocus(reports, resultsFilterRef.current);
   }, [reports, wiring]);
 
+  // Opening the desktop side panel reflows the list: keep the reported row in sight.
+  const openReportId = Object.entries(reports).find(([, r]) => r.open && !r.done)?.[0];
+  useLayoutEffect(() => {
+    if (openReportId && readDesktopLayout()) {
+      document.getElementById(`result-${openReportId}`)?.scrollIntoView({ block: "center" });
+    }
+  }, [openReportId]);
+
   useLayoutEffect(() => {
     if (focusReportAfterResize.current) {
       const panel = reportDialogRef.current ?? reportPanelRef.current;
@@ -250,11 +269,23 @@ export default function PlayClient({
   const screen =
     phase === "loading" ? (
       <LoadingScreen compact={compact} locale={locale} />
+    ) : phase === "ready" ? (
+      <ReadyScreen
+        locale={locale}
+        startButtonRef={startButtonRef}
+        onStart={() => {
+          primeAudioContext();
+          setCountdown(COUNTDOWN_FROM);
+          wiring.beginCountdown();
+        }}
+      />
+    ) : phase === "countdown" ? (
+      <LoadingScreen compact={compact} countdown={countdown} locale={locale} />
     ) : phase === "error" ? (
       <StartErrorScreen
         busy={starting}
         locale={locale}
-        onRetry={() => void wiring.starter.start()}
+        onRetry={() => void wiring.starter.open()}
         rateLimitSeconds={wiring.startRateLimitSeconds ?? undefined}
       />
     ) : phase === "finished" && finishResult ? (
@@ -264,7 +295,7 @@ export default function PlayClient({
         passCount={finishResult.passCount}
         durationSeconds={elapsedSeconds}
         answerKey={finishResult.answerKey}
-        onPlayAgain={() => void wiring.starter.start()}
+        onPlayAgain={wiring.showReady}
         playAgainBusy={starting}
         headingRef={resultHeadingRef}
         reports={reports}
@@ -293,12 +324,10 @@ export default function PlayClient({
           setMutedState(next);
         }}
         ring={ring}
-        onSelectLetter={wiring.handleSelectLetter}
         compact={compact}
         trackRef={trackRef}
         answerFeedback={answerFeedback}
         onRequestFinish={() => setFinishConfirmOpen(true)}
-        finishTriggerRef={finishTriggerRef}
         finishConfirm={{
           open: finishConfirmOpen,
           unseenCount,
@@ -339,7 +368,11 @@ export default function PlayClient({
 
   return (
     <>
-      <PlayLiveRegion loading={liveRegionReady && phase === "loading"} locale={locale} />
+      <PlayLiveRegion
+        loading={liveRegionReady && phase === "loading"}
+        countdown={phase === "countdown" ? countdown : null}
+        locale={locale}
+      />
       {screen}
     </>
   );
