@@ -3,12 +3,11 @@ import { describe, expect, it } from "vitest";
 import { REPORT_TYPES } from "../../lib/moderation-types";
 import type { QueueGroup } from "../../lib/queue-grouping";
 import { findAll, textOf } from "../../tests/support/element-tree";
-import { REPORT_TYPE_LABELS } from "./labels";
-import { QueueSection } from "./queue-section";
+import { QUEUE_FILTER_LABELS, QUEUE_FILTER_ORDER, QueueSection } from "./queue-section";
 
 const group: QueueGroup = {
   questionId: 5,
-  letter: "i",
+  locale: "tr", letter: "i",
   clue: "Soğuk mevsim",
   canonicalAnswer: "ilkbahar",
   reports: [
@@ -45,6 +44,16 @@ describe("QueueSection", () => {
     expect(text).toContain("ilkbahar");
   });
 
+  it("gives an English question the English capital, on the plate and for screen readers", () => {
+    const tree = QueueSection({ groups: [{ ...group, locale: "en", clue: "Frozen water" }] });
+
+    const plates = findAll(tree, (el) => el.props["data-state"] === "idle", { expand: true });
+    expect(plates.map((el) => textOf(el))).toEqual(["I"]);
+    expect(findAll(tree, (el) => el.props.className === "sr-only").map((el) => textOf(el))).toEqual([
+      "I harfi",
+    ]);
+  });
+
   it("heads the list with the number of waiting questions", () => {
     expect(textOf(QueueSection({ groups: [group] }))).toContain("1 soru bekliyor");
     expect(textOf(QueueSection({ groups: [group, { ...group, questionId: 6 }] }))).toContain(
@@ -68,6 +77,19 @@ describe("QueueSection", () => {
     const detailLinks = findAll(tree, (el) => el.props.href === "/moderation/questions/5");
     expect(detailLinks).toHaveLength(1);
     expect(textOf(detailLinks[0])).toBe("İncele");
+    expect(detailLinks[0].props["aria-label"]).toBe("İncele: Soğuk mevsim");
+  });
+
+  it("makes the whole row the link on phones, and only the button on desktop", () => {
+    const tree = QueueSection({ groups: [group] });
+
+    const [link] = findAll(tree, (el) => el.props.href === "/moderation/questions/5");
+    const classes = String(link.props.className).split(/\s+/);
+    expect(classes).toEqual(
+      expect.arrayContaining(["after:absolute", "after:inset-0", "lg:after:content-none"]),
+    );
+    const [row] = findAll(tree, (el) => el.type === "li");
+    expect(String(row.props.className).split(/\s+/)).toContain("relative");
   });
 
   it("has no resolve actions in the queue and one row per question", () => {
@@ -110,12 +132,13 @@ describe("QueueSection — type filter", () => {
   it("links to 'all' and to every report type", () => {
     expect(links().map((el) => el.props.href)).toEqual([
       "/moderation",
-      ...REPORT_TYPES.map((type) => `/moderation?type=${type}`),
+      ...QUEUE_FILTER_ORDER.map((type) => `/moderation?type=${type}`),
     ]);
     expect(links().map((el) => textOf(el))).toEqual([
-      "Tümü",
-      ...REPORT_TYPES.map((type) => REPORT_TYPE_LABELS[type]),
+      "Hepsi",
+      ...QUEUE_FILTER_ORDER.map((type) => QUEUE_FILTER_LABELS[type]),
     ]);
+    expect([...QUEUE_FILTER_ORDER].sort()).toEqual([...REPORT_TYPES].sort());
   });
 
   it("marks 'all' as current when no type is selected", () => {

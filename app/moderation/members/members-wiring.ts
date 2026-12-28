@@ -7,7 +7,7 @@
  *
  * Focus rules, because the control that had focus is removed from the page at
  * each step and the keyboard user would otherwise land on the document start:
- *   - the confirmation opens (or opens again with new counts): its heading
+ *   - the confirmation opens (or opens again with new counts): "Vazgeç"
  *   - cancel: back to that member's trigger
  *   - submit: the progress text, then the result when it arrives
  *   - a preview that fails or finds the member already revoked: the result

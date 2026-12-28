@@ -33,12 +33,15 @@ import {
   REVIEW_CONSENSUS,
   type ReviewConsensusThresholds,
 } from "./moderation-thresholds";
+import type { Locale } from "./texts";
 
 /** The three verdicts a member can submit; `"unsure"` carries no penalty. */
 export type Verdict = "sound" | "broken" | "unsure";
 
 export type ReviewQuestion = {
   questionId: number;
+  /** Pool the clue belongs to: its letters take that language's capitals. */
+  locale: Locale;
   letter: string;
   clue: string;
   /** Canonical answer shown to the reviewer. */
@@ -96,6 +99,7 @@ export async function pickReviewQuestion(userId: string): Promise<ReviewQuestion
   const candidates = await db
     .select({
       questionId: questions.id,
+      locale: questions.locale,
       letter: questions.letter,
       clue: questions.clue,
     })
@@ -130,6 +134,7 @@ export async function pickReviewQuestion(userId: string): Promise<ReviewQuestion
 
   return {
     questionId: chosen.questionId,
+    locale: chosen.locale,
     letter: chosen.letter,
     clue: chosen.clue,
     answer: answer?.answerText ?? null,

@@ -1,28 +1,40 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { auth, signIn } from "../../auth";
+import { signIn } from "../../auth";
 import { createDevSession, DEV_SESSION_COOKIE, isDevLoginEnabled } from "../../lib/dev-login";
+import { localePath, parseLocale, type Locale } from "../../lib/texts";
+import { getViewer } from "../../lib/viewer";
 import { buildSignInScreenProps, SignInScreen } from "./sign-in-screen";
 
-async function signInWithGoogle() {
+const SIGN_IN_LOCALE_COOKIE = "rolla-sign-in-locale";
+
+async function signInWithGoogle(rawLocale: Locale, selectAccount: boolean) {
   "use server";
-  await signIn("google", { redirectTo: "/play" });
+  const locale = parseLocale(rawLocale);
+  // Auth.js sends failures to the fixed login page without the play URL's locale.
+  (await cookies()).set(SIGN_IN_LOCALE_COOKIE, locale, {
+    path: "/login",
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 15 * 60,
+  });
+  await signIn(
+    "google",
+    { redirectTo: localePath("/play", locale) },
+    selectAccount ? { prompt: "select_account" } : undefined,
+  );
 }
 
-async function signInWithAnotherGoogleAccount() {
-  "use server";
-  await signIn("google", { redirectTo: "/play" }, { prompt: "select_account" });
-}
-
-async function signInAsDeveloper() {
+async function signInAsDeveloper(rawLocale: Locale) {
   "use server";
   const { sessionToken, expires } = await createDevSession();
   (await cookies()).set(DEV_SESSION_COOKIE.name, sessionToken, {
     ...DEV_SESSION_COOKIE.options,
     expires,
   });
-  redirect("/play");
+  redirect(localePath("/play", parseLocale(rawLocale)));
 }
 
 /**
@@ -33,23 +45,29 @@ async function signInAsDeveloper() {
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; lang?: string | string[] }>;
 }) {
-  const session = await auth();
-  if (session?.user) {
-    redirect("/play");
+  const { error, lang } = await searchParams;
+  if (typeof error === "string" && lang === undefined &&
+      parseLocale((await cookies()).get(SIGN_IN_LOCALE_COOKIE)?.value) === "en") {
+    redirect(`/login?${new URLSearchParams({ error, lang: "en" })}`);
   }
-
-  const { error } = await searchParams;
+  const locale = parseLocale(lang);
+  const { session, mode } = await getViewer();
+  if (session?.user) {
+    redirect(localePath("/play", locale));
+  }
 
   return (
     <SignInScreen
       {...buildSignInScreenProps({
         error,
         devLoginEnabled: isDevLoginEnabled(),
-        signInWithGoogle,
-        signInWithAnotherAccount: signInWithAnotherGoogleAccount,
-        signInAsDeveloper,
+        guestCanPlay: mode.mode === "open",
+        locale,
+        signInWithGoogle: signInWithGoogle.bind(null, locale, false),
+        signInWithAnotherAccount: signInWithGoogle.bind(null, locale, true),
+        signInAsDeveloper: signInAsDeveloper.bind(null, locale),
       })}
     />
   );

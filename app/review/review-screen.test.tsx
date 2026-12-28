@@ -7,6 +7,7 @@ import { ReviewScreen, type ReviewScreenProps } from "./review-screen";
 
 const QUESTION: ReviewQuestionPayload = {
   questionId: 7,
+  locale: "tr",
   letter: "z",
   clue: "Kabuğundan yağı çıkarılan meyve",
   answer: "zeytin",
@@ -58,16 +59,19 @@ describe("ReviewScreen — question view", () => {
     expect(text).toContain(QUESTION.clue);
   });
 
-  it("renders the answer as small cobalt plates; long answers wrap", () => {
+  it("renders the answer as white idle enamel plates; long answers wrap", () => {
     const tree = questionScreen();
-    const plates = findAll(tree, (el) => classesOf(el).includes("plate--current"), {
+    const plates = findAll(tree, (el) => classesOf(el).includes("plate--idle"), {
       expand: true,
     });
 
     expect(plates.map((el) => textOf(el))).toEqual(["Z", "E", "Y", "T", "İ", "N"]);
     for (const plate of plates) {
-      expect(classesOf(plate)).toContain("h-9");
-      expect(classesOf(plate)).toContain("w-9");
+      expect(classesOf(plate)).toContain("h-16");
+      expect(classesOf(plate)).toContain("w-16");
+      // Below 388 px five 64 px plates no longer fit: they shrink to 56 px.
+      expect(classesOf(plate)).toContain("max-[387px]:h-14");
+      expect(classesOf(plate)).toContain("max-[387px]:w-14");
     }
     // Line wrapping: the plate row carries flex-wrap.
     const rows = findAll(tree, (el) => classesOf(el).includes("flex-wrap"), { expand: true });
@@ -84,14 +88,14 @@ describe("ReviewScreen — question view", () => {
       { expand: true },
     );
     expect(plateRow).toHaveLength(1);
-    expect(findAll(plateRow[0], (el) => classesOf(el).includes("plate--current"))).toHaveLength(6);
+    expect(findAll(plateRow[0], (el) => classesOf(el).includes("plate--idle"), { expand: true })).toHaveLength(6);
 
     // Answer sits in a single paragraph as one word.
     const srTexts = findAll(tree, (el) => classesOf(el).includes("sr-only"), { expand: true });
     expect(srTexts.map((el) => textOf(el))).toEqual(["Cevap: zeytin"]);
   });
 
-  it('renders three full-width buttons: "Doğru" (cobalt), "Hatalı" (red), "Emin değilim" (plain)', () => {
+  it('renders three verdict buttons ("Doğru" primary, "Hatalı" and "Emin değilim" secondary) and keyboard hint', () => {
     const tree = questionScreen();
     const labels = ["Doğru", "Hatalı", "Emin değilim"];
 
@@ -101,12 +105,48 @@ describe("ReviewScreen — question view", () => {
     }
 
     const [dogru] = findAll(tree, buttonLabelled("Doğru"), { expand: true });
-    expect(classesOf(dogru)).toContain("bg-cobalt");
+    expect(classesOf(dogru)).toContain("bg-accent");
     const [hatali] = findAll(tree, buttonLabelled("Hatalı"), { expand: true });
-    expect(classesOf(hatali)).toContain("bg-red");
+    expect(classesOf(hatali)).toContain("border-ink");
+    expect(classesOf(hatali)).not.toContain("bg-accent");
     const [emin] = findAll(tree, buttonLabelled("Emin değilim"), { expand: true });
-    expect(classesOf(emin)).toContain("bg-surface");
-    expect(classesOf(emin)).not.toContain("bg-cobalt");
+    expect(classesOf(emin)).toContain("border-ink");
+    expect(classesOf(emin)).not.toContain("bg-accent");
+
+    expect(textOf(tree)).toContain("Klavyeden D, H ve E ile de seçebilirsin.");
+  });
+
+  it("keeps the DOM button order while CSS puts Doğru below the other two on phones", () => {
+    const tree = questionScreen();
+
+    // DOM (and tab) order stays Doğru, Hatalı, Emin değilim.
+    const labels = findAll(tree, byTag("button"), { expand: true })
+      .map((el) => textOf(el).trim())
+      .filter((label) => ["Doğru", "Hatalı", "Emin değilim"].includes(label));
+    expect(labels).toEqual(["Doğru", "Hatalı", "Emin değilim"]);
+
+    // Phones: a two-column grid; "Doğru" spans row 2, the others share row 1.
+    const [dogru] = findAll(tree, buttonLabelled("Doğru"), { expand: true });
+    expect(classesOf(dogru)).toContain("row-start-2");
+    expect(classesOf(dogru)).toContain("col-span-2");
+    const containers = findAll(
+      tree,
+      (el) => classesOf(el).includes("grid-cols-2") && classesOf(el).includes("mt-auto"),
+      { expand: true },
+    );
+    expect(containers).toHaveLength(1);
+  });
+
+  it("hides the keyboard hint below lg: phones have no keys", () => {
+    const tree = questionScreen();
+    const hints = findAll(
+      tree,
+      (el) => textOf(el).trim() === "Klavyeden D, H ve E ile de seçebilirsin.",
+      { expand: true },
+    );
+
+    expect(hints).toHaveLength(1);
+    expect(classesOf(hints[0])).toContain("max-lg:hidden");
   });
 
   it("passes the matching verdict when a button is clicked", () => {
@@ -194,14 +234,15 @@ describe("ReviewScreen — empty queue, error and revoked member", () => {
 
   it("revoked member reads the reason for refusal and gets a link home", () => {
     const tree = ReviewScreen({ phase: "revoked", judgedToday: 0 });
+    const [main] = findAll(tree, byTag("main"), { expand: true });
 
-    const headings = findAll(tree, byTag("h1"), { expand: true });
+    const headings = findAll(main, byTag("h1"), { expand: true });
     expect(headings).toHaveLength(1);
     expect(textOf(headings[0])).toBe(REVOKED_MEMBER_MESSAGE);
-    // No verdict buttons and no retry: member cannot participate.
-    expect(findAll(tree, byTag("button"), { expand: true })).toEqual([]);
+    // No verdict buttons and no retry in main: member cannot participate.
+    expect(findAll(main, byTag("button"), { expand: true })).toEqual([]);
     // Avoid a dead end: link back home is present.
-    const home = findAll(tree, (el) => el.props?.href === "/", { expand: true });
+    const home = findAll(main, (el) => el.props?.href === "/", { expand: true });
     expect(home).toHaveLength(1);
     expect(textOf(home[0])).toBe("Ana sayfa");
   });
@@ -269,5 +310,22 @@ describe("ReviewScreen — touch targets", () => {
     for (const tree of trees) {
       expect(belowTouchFloor(tree)).toEqual([]);
     }
+  });
+});
+
+describe("ReviewScreen capitals follow the clue's pool", () => {
+  it.each([
+    ["en", "junior", "JUNIOR"],
+    ["tr", "incir", "İNCİR"],
+  ] as const)("writes a %s answer %s as %s", (locale, answer, plates) => {
+    const tree = ReviewScreen({
+      phase: "question",
+      judgedToday: 0,
+      question: { ...QUESTION, locale, letter: answer[0], answer },
+    });
+    const shown = findAll(tree, (el) => classesOf(el).includes("plate-letter"), { expand: true })
+      .map((el) => textOf(el))
+      .join("");
+    expect(shown).toBe(plates);
   });
 });

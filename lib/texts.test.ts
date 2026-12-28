@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ALPHABETS } from "./alphabet";
-import { parseLocale, TEXTS, upperCase, type Locale } from "./texts";
+import { localePath, parseLocale, TEXTS, upperCase, type Locale } from "./texts";
 
 /** Lists every leaf path of an object (e.g. "game.plateStates.idle"). */
 function leafPaths(value: unknown, prefix = ""): string[] {
@@ -19,6 +19,17 @@ describe("parseLocale", () => {
     expect(parseLocale("EN")).toBe("tr");
     expect(parseLocale("de")).toBe("tr");
     expect(parseLocale(["en", "tr"])).toBe("tr");
+  });
+});
+
+describe("localePath", () => {
+  it("keeps Turkish paths bare and appends ?lang=en for English routes", () => {
+    expect(localePath("/", "tr")).toBe("/");
+    expect(localePath("/play", "tr")).toBe("/play");
+    expect(localePath("/login", "tr")).toBe("/login");
+    expect(localePath("/", "en")).toBe("/?lang=en");
+    expect(localePath("/play", "en")).toBe("/play?lang=en");
+    expect(localePath("/login", "en")).toBe("/login?lang=en");
   });
 });
 

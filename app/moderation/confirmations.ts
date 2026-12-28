@@ -5,6 +5,7 @@
  */
 import type { PullTarget } from "../../lib/resolve-report";
 import { formatLetter, QUESTION_STATUS_LABELS } from "./labels";
+import type { Locale } from "../../lib/texts";
 
 /**
  * Pulling a question: which question, which status, and how many pending
@@ -12,15 +13,16 @@ import { formatLetter, QUESTION_STATUS_LABELS } from "./labels";
  * şikâyet kapanacak" are different decisions.
  */
 export function pullConfirmation(input: {
+  locale: Locale;
   letter: string;
   clue: string;
   target: PullTarget;
   closeCount: number;
 }): string {
-  const { letter, clue, target, closeCount } = input;
+  const { locale, letter, clue, target, closeCount } = input;
 
   return (
-    `“${formatLetter(letter)} — ${clue}” sorusu “${QUESTION_STATUS_LABELS[target]}” durumuna ` +
+    `“${formatLetter(letter, locale)} — ${clue}” sorusu “${QUESTION_STATUS_LABELS[target]}” durumuna ` +
     `çekilecek ve ${closeCount} bekleyen şikâyet kapanacak. Bu işlem şimdilik geri alınamaz.`
   );
 }

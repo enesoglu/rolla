@@ -62,7 +62,6 @@ describe("/moderation/questions/[id] page", () => {
       expect(page.type).not.toBe(NoAccess);
       expect(findAll(page, (el) => el.type === QuestionDetailView)).toHaveLength(1);
       expect(textOf(page)).toContain("Şikâyetler");
-      expect(textOf(page)).toContain("Oyuna dön");
       if (role === "admin") {
         expect(textOf(page)).toContain("Üyeler");
       } else {

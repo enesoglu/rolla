@@ -16,9 +16,13 @@ import {
 
 describe("formatLetter", () => {
   it("uppercases with Turkish rules: i becomes İ, not I", () => {
-    expect(formatLetter("i")).toBe("İ");
-    expect(formatLetter("ç")).toBe("Ç");
-    expect(formatLetter("ş")).toBe("Ş");
+    expect(formatLetter("i", "tr")).toBe("İ");
+    expect(formatLetter("ç", "tr")).toBe("Ç");
+    expect(formatLetter("ş", "tr")).toBe("Ş");
+  });
+
+  it("uppercases an English question with English rules", () => {
+    expect(formatLetter("i", "en")).toBe("I");
   });
 });
 
@@ -44,7 +48,7 @@ describe("describeTriageReason", () => {
     shown: 42,
     correct: 3,
     instantPass: 15,
-    hotRejected: { normalizedAnswer: "yaz", count: 14 },
+    hotRejected: { displayText: "yaz", count: 14 },
     brokenVerdicts: 5,
   };
 

@@ -59,6 +59,7 @@ export async function GET() {
     // Chosen by the server; queue logic lives in lib/review-queue.ts. null = empty.
     question: question && {
       questionId: question.questionId,
+      locale: question.locale,
       letter: question.letter,
       clue: question.clue,
       answer: question.answer,

@@ -17,9 +17,11 @@ vi.mock("../../lib/moderation-triage", () => ({ getSuspiciousQuestions: vi.fn(as
 import { auth } from "../../auth";
 import { getPendingQueue } from "../../lib/moderation-queue";
 import { getSuspiciousQuestions } from "../../lib/moderation-triage";
-import { textOf } from "../../tests/support/element-tree";
+import { findAll, textOf } from "../../tests/support/element-tree";
 import { NoAccess } from "./no-access";
 import ModerationPage from "./page";
+import { QueueSection } from "./queue-section";
+import { TriageSection } from "./triage-section";
 
 const authMock = vi.mocked(auth) as unknown as ReturnType<typeof vi.fn>;
 const queueMock = vi.mocked(getPendingQueue);
@@ -62,9 +64,9 @@ describe("/moderation page", () => {
     const page = await render();
 
     expect(page.type).not.toBe(NoAccess);
-    expect(textOf(page)).toContain("Moderasyon");
+    expect(findAll(page, (el) => el.type === QueueSection)).toHaveLength(1);
+    expect(findAll(page, (el) => el.type === TriageSection)).toHaveLength(1);
     expect(textOf(page)).toContain("Şikâyetler");
-    expect(textOf(page)).toContain("Oyuna dön");
     expect(textOf(page)).not.toContain("Üyeler");
     expect(queueMock).toHaveBeenCalledTimes(1);
     expect(triageMock).toHaveBeenCalledTimes(1);
@@ -76,10 +78,10 @@ describe("/moderation page", () => {
     const page = await render();
 
     expect(page.type).not.toBe(NoAccess);
-    expect(textOf(page)).toContain("Moderasyon");
+    expect(findAll(page, (el) => el.type === QueueSection)).toHaveLength(1);
+    expect(findAll(page, (el) => el.type === TriageSection)).toHaveLength(1);
     expect(textOf(page)).toContain("Şikâyetler");
     expect(textOf(page)).toContain("Üyeler");
-    expect(textOf(page)).toContain("Oyuna dön");
     expect(queueMock).toHaveBeenCalledTimes(1);
     expect(triageMock).toHaveBeenCalledTimes(1);
   });

@@ -14,11 +14,14 @@ import { questionStats, questions, rejectedAnswers } from "../db/schema";
 import { db } from "./db";
 import { TRIAGE_THRESHOLDS, type TriageThresholds } from "./moderation-thresholds";
 import type { QuestionStatus } from "./moderation-types";
+import { findRawFormsByQuestion } from "./raw-answer-forms";
 import { liveVerdictTallies } from "./review-queue";
 import { compareTriageRows, triageReasons, type TriageReason } from "./triage-rules";
+import type { Locale } from "./texts";
 
 export type TriageRow = {
   questionId: number;
+  locale: Locale;
   letter: string;
   clue: string;
   difficulty: number;
@@ -26,8 +29,12 @@ export type TriageRow = {
   shown: number;
   correct: number;
   instantPass: number;
-  /** The most repeated rejected answer at or above the threshold; null when there is none. */
-  hotRejected: { normalizedAnswer: string; count: number } | null;
+  /**
+   * The most repeated rejected answer at or above the threshold; null when there
+   * is none. `displayText` is what players typed when any did, the stored form
+   * otherwise — the same rule as the question page's rejected answers.
+   */
+  hotRejected: { normalizedAnswer: string; displayText: string; count: number } | null;
   /** Live `broken` verdicts from members; 0 when there is none. */
   brokenVerdicts: number;
   /** At least one. */
@@ -62,8 +69,12 @@ export async function getSuspiciousQuestions(
   // Live member verdicts over the triage threshold — the only candidate arm
   // that needs no play telemetry at all. Both broken and sound counts come
   // along: the reason below is "below the consensus", and that is a rule,
-  // not a count.
-  const verdictTallies = await liveVerdictTallies();
+  // not a count. The raw spellings of the hot answers come along in the same
+  // round trip: one query for the whole list, none per row.
+  const [verdictTallies, rawForms] = await Promise.all([
+    liveVerdictTallies(),
+    findRawFormsByQuestion(hotQuestionIds),
+  ]);
   const brokenQuestionIds = [...verdictTallies.entries()]
     .filter(([, tally]) => tally.broken >= thresholds.brokenVerdicts)
     .map(([questionId]) => questionId);
@@ -75,6 +86,7 @@ export async function getSuspiciousQuestions(
   const candidates = await db
     .select({
       questionId: questions.id,
+      locale: questions.locale,
       letter: questions.letter,
       clue: questions.clue,
       difficulty: questions.difficulty,
@@ -107,7 +119,14 @@ export async function getSuspiciousQuestions(
     const shown = candidate.shown ?? 0;
     const correct = candidate.correct ?? 0;
     const instantPass = candidate.instantPass ?? 0;
-    const hotRejected = hottest.get(candidate.questionId) ?? null;
+    const hot = hottest.get(candidate.questionId) ?? null;
+    const hotRejected = hot
+      ? {
+          ...hot,
+          displayText:
+            rawForms.get(candidate.questionId)?.get(hot.normalizedAnswer) ?? hot.normalizedAnswer,
+        }
+      : null;
 
     const reasons = triageReasons(
       {
@@ -124,6 +143,7 @@ export async function getSuspiciousQuestions(
 
     rows.push({
       questionId: candidate.questionId,
+      locale: candidate.locale,
       letter: candidate.letter,
       clue: candidate.clue,
       difficulty: candidate.difficulty,

@@ -4,12 +4,13 @@ import type { LetterStatus } from "../../lib/ring";
 import { DEFAULT_LOCALE, TEXTS, upperCase, type Locale } from "../../lib/texts";
 import { TOUCH_TARGET_CLASS } from "./touch-target";
 
-export type PlateState = "idle" | "current" | "correct" | "wrong" | "passed" | "not-in-game";
+export type PlateState = StaticPlateState | "active-passed";
 
 export function ringStatusToPlateState(status: LetterStatus | undefined): PlateState {
   switch (status) {
     case "active":
       return "current";
+    case "active-passed":
     case "idle":
     case "correct":
     case "wrong":
@@ -34,12 +35,12 @@ export type PlateProps = {
 /**
  * Enamel letter plate. Hook-free; can also be called as a plain function.
  *
- * State is never conveyed by color alone:
- * - correct: top-right tick mark
- * - wrong: diagonal stroke behind the letter
- * - passed: top-right hollow dot
- * - current: double enamel rim + bottom underline and aria-current
- * - not-in-game: dashed border and disabled
+ * State is never conveyed by colour alone:
+ * - correct: small top-right checkmark (`data-mark="tick"`)
+ * - wrong: two corner diagonal segments that never cross the letter (`data-mark="diagonal"`)
+ * - passed: small top-right hollow circle (`data-mark="hollow-dot"`)
+ * - current: outer blue halo ring + `aria-current="true"` (`data-mark="current"`)
+ * - not-in-game: muted flat surface and `disabled`
  */
 export function Plate({
   letter,
@@ -52,9 +53,12 @@ export function Plate({
 }: PlateProps) {
   const displayLetter = upperCase(letter, locale);
   const isNotInGame = state === "not-in-game";
+  const passedAndCurrent = state === "active-passed";
+  const appearance = passedAndCurrent ? "passed" : state;
   const classes = [
     "plate",
-    `plate--${state}`,
+    `plate--${appearance}`,
+    passedAndCurrent ? "plate--active-passed" : "",
     TOUCH_TARGET_CLASS,
     className ?? "",
   ]
@@ -66,20 +70,21 @@ export function Plate({
       key={plateKey}
       type="button"
       disabled={isNotInGame}
-      aria-current={state === "current"}
-      aria-label={`${displayLetter}, ${TEXTS[locale].game.plateStates[state]}`}
+      aria-current={state === "current" || passedAndCurrent}
+      aria-label={`${displayLetter}, ${TEXTS[locale].game.plateStates[appearance]}`}
       data-state={state}
       onClick={() => onSelect(letter)}
       style={style}
       className={classes}
     >
-      {renderStateMark(state)}
+      <span aria-hidden="true" className="plate-hit-area absolute hidden" />
+      {renderStateMark(appearance)}
       <span className="plate-letter relative z-10">{displayLetter}</span>
     </button>
   );
 }
 
-export type StaticPlateState = "idle" | "current" | "correct" | "wrong" | "passed";
+export type StaticPlateState = "idle" | "current" | "correct" | "wrong" | "passed" | "not-in-game";
 
 export type StaticPlateProps = {
   letter: string;
@@ -91,63 +96,67 @@ export type StaticPlateProps = {
   srOutcome?: string;
   /** Locale for uppercase; defaults to Turkish. */
   locale?: Locale;
+  /** Compact 24–44 px variant (result strip / score badges) with tighter inner rim & corner signs. */
+  mini?: boolean;
   className?: string;
+  style?: CSSProperties;
   plateKey?: string;
 };
 
 /**
- * Non-button enamel letter plate (for wordmark and result rows): draws the same
- * state marks as Plate, except it is not clickable. Hook-free; callable as a
- * plain function.
+ * Non-button enamel letter plate (wordmark, score counters, feedback banner,
+ * result strip and result rows). Hook-free; callable as a plain function.
  */
 export function StaticPlate({
   letter,
   state,
   srOutcome,
   locale = DEFAULT_LOCALE,
+  mini = false,
   className,
+  style,
   plateKey,
 }: StaticPlateProps) {
   const displayLetter = upperCase(letter, locale);
-  const classes = ["plate", `plate--${state}`, "h-11 w-11 shrink-0", className ?? ""]
+  const classes = [
+    "plate",
+    `plate--${state}`,
+    mini ? "plate--mini" : "h-11 w-11",
+    "shrink-0",
+    className ?? "",
+  ]
     .filter(Boolean)
     .join(" ");
 
   if (!srOutcome) {
     return (
-      <span key={plateKey} aria-hidden="true" data-state={state} className={classes}>
-        {renderStateMark(state)}
+      <span key={plateKey} aria-hidden="true" data-state={state} style={style} className={classes}>
+        {renderStateMark(state, mini)}
         <span className="plate-letter relative z-10">{displayLetter}</span>
       </span>
     );
   }
 
   return (
-    <span key={plateKey} data-state={state} className={classes}>
-      {renderStateMark(state)}
+    <span key={plateKey} data-state={state} style={style} className={classes}>
+      {renderStateMark(state, mini)}
       <span className="plate-letter relative z-10">{displayLetter}</span>
       <span className="sr-only">{`, ${srOutcome}`}</span>
     </span>
   );
 }
 
-function renderStateMark(state: PlateState) {
+function renderStateMark(state: StaticPlateState, mini = false) {
+  const cornerMarkClass = mini ? "plate-mark plate-mark--mini" : "plate-mark";
   switch (state) {
     case "correct":
       return (
-        <svg
-          width="11"
-          height="11"
-          viewBox="0 0 12 12"
-          aria-hidden="true"
-          data-mark="tick"
-          className="pointer-events-none absolute top-1 right-1 z-10"
-        >
+        <svg viewBox="0 0 12 12" aria-hidden="true" data-mark="tick" className={cornerMarkClass}>
           <path
-            d="M2 6.5L4.8 9.2L10 3"
+            d="M1.8 6.5L4.7 9.4L10.2 2.8"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2"
+            strokeWidth="2.3"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -159,19 +168,28 @@ function renderStateMark(state: PlateState) {
           viewBox="0 0 24 24"
           aria-hidden="true"
           data-mark="diagonal"
-          className="pointer-events-none absolute inset-1 z-0"
+          className="plate-mark-diagonal"
         >
+          {/*
+            Two short corner segments strictly inside the inner rim:
+            keeps the central letter/number completely clear at every plate size.
+          */}
           <line
-            x1="4"
-            y1="20"
-            x2="20"
-            y2="4"
+            x1="3.4"
+            y1="20.6"
+            x2="6.6"
+            y2="17.4"
             stroke="currentColor"
-            // At least 3:1 measured against the red background (in both themes: plate
-            // colors do not vary by theme). At 35% it stayed ~2.5:1 so the mark
-            // relied on color alone. The letter (z-10, full opacity) stays legible.
-            strokeOpacity="0.7"
-            strokeWidth="2.25"
+            strokeWidth={mini ? "1.9" : "1.75"}
+            strokeLinecap="round"
+          />
+          <line
+            x1="17.4"
+            y1="6.6"
+            x2="20.6"
+            y2="3.4"
+            stroke="currentColor"
+            strokeWidth={mini ? "1.9" : "1.75"}
             strokeLinecap="round"
           />
         </svg>
@@ -179,38 +197,18 @@ function renderStateMark(state: PlateState) {
     case "passed":
       return (
         <svg
-          width="10"
-          height="10"
           viewBox="0 0 12 12"
           aria-hidden="true"
           data-mark="hollow-dot"
-          className="pointer-events-none absolute top-1 right-1 z-10"
+          className={cornerMarkClass}
         >
-          <circle cx="6" cy="6" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.75" />
+          <circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" strokeWidth="2.1" />
         </svg>
       );
     case "current":
       return (
-        <svg
-          width="14"
-          height="4"
-          viewBox="0 0 14 4"
-          aria-hidden="true"
-          data-mark="current"
-          className="pointer-events-none absolute bottom-1 z-10"
-        >
-          <line
-            x1="2"
-            y1="2"
-            x2="12"
-            y2="2"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-        </svg>
+        <span aria-hidden="true" data-mark="current" className="pointer-events-none sr-only" />
       );
-    // Dashed border and empty plate are marks in themselves.
     case "not-in-game":
     case "idle":
       return null;
@@ -226,5 +224,7 @@ export type EmptyPlateProps = {
 /** Empty enamel plate filling trailing perimeter slots for alphabets under 26 letters. */
 export function EmptyPlate({ className, style, plateKey }: EmptyPlateProps) {
   const classes = ["plate", "plate--empty", className ?? ""].filter(Boolean).join(" ");
-  return <div key={plateKey} aria-hidden="true" data-state="empty" style={style} className={classes} />;
+  return (
+    <div key={plateKey} aria-hidden="true" data-state="empty" style={style} className={classes} />
+  );
 }

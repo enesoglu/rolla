@@ -55,6 +55,7 @@ describe("getQuestionDetail", () => {
 
     expect(detail?.question).toEqual({
       id: q,
+      locale: "tr",
       letter: "ş",
       clue: "test ipucu",
       status: "draft",

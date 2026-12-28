@@ -90,14 +90,14 @@ function fakeEvent(key?: string, calls?: string[]) {
 }
 
 describe("AnswerForm — Gönder and Pas buttons", () => {
-  it("keeps both buttons inside the form after the input in Pas -> Gönder order", () => {
+  it("keeps both buttons inside the form after the input in Gönder -> Pas order", () => {
     const { tree } = setup();
 
     const order = findAll(tree, (el) => ["input", "button"].includes(String(el.type))).map(
       (el) => (el.type === "input" ? "input" : (el.props.type ?? "button")),
     );
 
-    expect(order).toEqual(["input", "button", "submit"]);
+    expect(order).toEqual(["input", "submit", "button"]);
   });
 
   it("makes Gönder a submit button and Pas a non-submit button", () => {
@@ -342,14 +342,19 @@ describe("AnswerForm — narrow screen (~400px) layout", () => {
     expect(order).toEqual(["input", "button", "button"]);
   });
 
-  it("lays buttons out in one full-width row: yellow Pas left, wider cobalt Gönder right", () => {
+  it("lays buttons out in one full-width row: wider blue Gönder left, outlined Pas right", () => {
     const { tree, gonder, pas } = setup();
-    const row = findOne(tree, (el) => el.type === "div");
+    const row = findOne(
+      tree,
+      (el) => el.type === "div" && classesOf(el).includes("flex") && classesOf(el).includes("w-full"),
+    );
 
     expect(classesOf(row)).toEqual(expect.arrayContaining(["flex", "w-full"]));
-    expect(classesOf(pas)).toEqual(expect.arrayContaining(["flex-1", "bg-yellow", "text-ink"]));
     expect(classesOf(gonder)).toEqual(
-      expect.arrayContaining(["flex-[2]", "bg-cobalt", "text-enamel"]),
+      expect.arrayContaining(["flex-[2]", "bg-accent", "text-on-accent"]),
+    );
+    expect(classesOf(pas)).toEqual(
+      expect.arrayContaining(["flex-1", "bg-paper", "text-ink", "border-ink"]),
     );
   });
 
@@ -603,7 +608,7 @@ describe("AnswerForm — failed request message", () => {
     expect(rest).toHaveLength(0);
     expect(alert.type).toBe("p");
     expect(textOf(alert.props.children)).toBe(MESSAGE);
-    expect(classesOf(alert)).toContain("text-danger");
+    expect(classesOf(alert)).toContain("text-error");
   });
 
   it("places the message below the buttons inside the form", () => {
@@ -625,5 +630,147 @@ describe("AnswerForm — failed request message", () => {
 
     await handler(form, "onSubmit")(fakeEvent());
     expect(onResolve).toHaveBeenCalledWith("kedi");
+  });
+});
+
+describe("AnswerForm — compact view and visual answer feedback", () => {
+  it("in compact keyboard view shows progress text and Pas button with enterKeyHint='send'", () => {
+    const tree = AnswerForm({
+      clue: "Miyavlayan evcil hayvan",
+      answerText: "ke",
+      onAnswerChange: vi.fn(),
+      onResolve: vi.fn(async () => true),
+      inputRef: { current: null },
+      flight: createSingleFlight(),
+      pending: false,
+      error: null,
+      compact: true,
+      progressText: "10 / 26",
+    });
+
+    const input = findOne(tree, byTag("input"));
+    expect(input.props.enterKeyHint).toBe("send");
+    expect(textOf(tree)).toContain("10 / 26");
+    expect(findAll(tree, buttonLabelled("Pas"))).toHaveLength(1);
+    expect(findAll(tree, buttonLabelled("Gönder"))).toEqual([]);
+  });
+
+  it("shows visual right and wrong answer feedback without unmounting the input", () => {
+    const correctTree = AnswerForm({
+      clue: "Kumaş dikmeye yarayan araç",
+      answerText: "",
+      onAnswerChange: vi.fn(),
+      onResolve: vi.fn(async () => true),
+      inputRef: { current: null },
+      flight: createSingleFlight(),
+      pending: false,
+      error: null,
+      feedback: {
+        letter: "i",
+        clue: "Kumaş dikmeye yarayan araç",
+        typedAnswer: "iğne",
+        outcome: "correct",
+        nextLetter: "k",
+      },
+    });
+
+    expect(findAll(correctTree, byTag("input"))).toHaveLength(1);
+    expect(textOf(correctTree)).toContain("iğne");
+    expect(textOf(correctTree)).toContain("Doğru. Sıradaki harf K.");
+    expect(findOne(correctTree, (el) => el.props["data-state"] === "correct")).toBeTruthy();
+
+    const wrongTree = AnswerForm({
+      clue: "Gemiye yön veren düzenek",
+      answerText: "",
+      onAnswerChange: vi.fn(),
+      onResolve: vi.fn(async () => true),
+      inputRef: { current: null },
+      flight: createSingleFlight(),
+      pending: false,
+      error: null,
+      feedback: {
+        letter: "d",
+        clue: "Gemiye yön veren düzenek",
+        typedAnswer: "direksiyon",
+        outcome: "wrong",
+        nextLetter: "e",
+      },
+    });
+
+    expect(findAll(wrongTree, byTag("input"))).toHaveLength(1);
+    expect(textOf(wrongTree)).toContain("direksiyon");
+    expect(textOf(wrongTree)).toContain("Yanlış. Doğrusunu oyunun sonunda görürsün.");
+    expect(findOne(wrongTree, (el) => el.props["data-state"] === "wrong")).toBeTruthy();
+  });
+
+  it("keeps a persistent role='status' live region mounted when idle and updates its text on feedback", () => {
+    const idleTree = setup("kedi").tree;
+    const idleStatus = findOne(idleTree, (el) => el.props.role === "status");
+    expect(textOf(idleStatus)).toBe("");
+
+    const feedbackTree = AnswerForm({
+      clue: "Kumaş dikmeye yarayan araç",
+      answerText: "",
+      onAnswerChange: vi.fn(),
+      onResolve: vi.fn(async () => true),
+      inputRef: { current: null },
+      flight: createSingleFlight(),
+      pending: false,
+      error: null,
+      feedback: {
+        letter: "i",
+        clue: "Kumaş dikmeye yarayan araç",
+        typedAnswer: "iğne",
+        outcome: "correct",
+        nextLetter: "k",
+      },
+    });
+    const activeStatus = findOne(feedbackTree, (el) => el.props.role === "status");
+    expect(textOf(activeStatus)).toBe("iğne. Doğru. Sıradaki harf K.");
+  });
+
+  it("blocks submit, pass, Enter, and Tab while answer feedback is shown (Tab still prevents default)", async () => {
+    const onResolve = vi.fn(async () => true);
+    const tree = AnswerForm({
+      clue: "Gemiye yön veren düzenek",
+      answerText: "",
+      onAnswerChange: vi.fn(),
+      onResolve,
+      inputRef: { current: null },
+      flight: createSingleFlight(),
+      pending: false,
+      error: null,
+      feedback: {
+        letter: "d",
+        clue: "Gemiye yön veren düzenek",
+        typedAnswer: "direksiyon",
+        outcome: "wrong",
+        nextLetter: "e",
+      },
+    });
+
+    const form = findOne(tree, byTag("form"));
+    const input = findOne(tree, byTag("input"));
+    const pas = findOne(tree, buttonLabelled("Pas"));
+
+    // 1. Submit button / form submission
+    const submitEvent = fakeEvent();
+    await handler(form, "onSubmit")(submitEvent);
+    expect(submitEvent.preventDefault).toHaveBeenCalledTimes(1);
+
+    // 2. Pass button click
+    await handler(pas, "onClick")(fakeEvent());
+
+    // 3. Enter keydown
+    const enterEvent = fakeEvent("Enter");
+    handler(input, "onKeyDown")(enterEvent);
+    expect(enterEvent.preventDefault).toHaveBeenCalledTimes(1);
+
+    // 4. Tab keydown: keeps focus in place via preventDefault without passing
+    const tabEvent = fakeEvent("Tab");
+    handler(input, "onKeyDown")(tabEvent);
+    expect(tabEvent.preventDefault).toHaveBeenCalledTimes(1);
+
+    expect(onResolve).not.toHaveBeenCalled();
   });
 });

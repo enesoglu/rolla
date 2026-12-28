@@ -583,6 +583,15 @@ describe("createPlayWiring — report focus transitions", () => {
     ...patch,
   });
 
+  it.each([false, true])("focuses a surviving control if the row disappeared (submitted=%s)", (submitted) => {
+    const { wiring } = createWiringHarness();
+    const focus = vi.fn();
+    const next: Record<number, RowReportState> = submitted ? { 1: row({ done: true }) } : {};
+    wiring.syncReportsFocus({ 1: row({ open: true }) });
+    wiring.syncReportsFocus(next, { focus } as unknown as HTMLElement);
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
   it("focuses first radio on open, report button on cancel, thank-you text on submit", () => {
     const h = createWiringHarness();
     const questionId = 1;
@@ -683,5 +692,77 @@ describe("finishFailureMessage", () => {
     expect(finishFailureMessage({ busy: false, failed: true, retryAfterSeconds: null })).toBe(
       "Oyun bitirilemedi.",
     );
+  });
+});
+
+describe("createPlayWiring — visual answer feedback and passed letter retention", () => {
+  it("emits answer feedback on correct/wrong and clears on pass or manual letter selection", async () => {
+    const outcomes: SubmitResult[] = [
+      { ok: true, outcome: "correct" },
+      { ok: true, outcome: "passed" },
+    ];
+    const feedback = vi.fn();
+    let ring: RingState = {};
+    let selectedLetter: string | null = null;
+    const noop = () => {};
+    const wiring = createPlayWiring({
+      fetchGame: async () => ({ ok: true, game: GAME_ONE }),
+      submitAnswer: async () => outcomes.shift()!,
+      submitFinish: async () => ({ ok: true, result: SAMPLE_FINISH }),
+      playOutcomeSound: noop,
+      onAnswerFeedback: feedback,
+      onUnauthorized: noop,
+      setPhase: noop,
+      setSessionId: noop,
+      setQuestionsByLetter: noop,
+      setRing: (next) => {
+        ring = next;
+      },
+      setSelectedLetter: (next) => {
+        selectedLetter = next;
+      },
+      setAnswerText: noop,
+      setErrorMessage: noop,
+      setStartedAt: noop,
+      setNow: noop,
+      setPending: noop,
+      setFinishResult: noop,
+      setElapsedSeconds: noop,
+      setFinishState: noop,
+      setReports: noop,
+      setStarting: noop,
+    });
+
+    await wiring.starter.start();
+    await wiring.resolveCurrent("elma", ring);
+    expect(feedback).toHaveBeenLastCalledWith({
+      letter: "a",
+      clue: "İlk harf ipucu",
+      typedAnswer: "elma",
+      outcome: "correct",
+      nextLetter: "b",
+    });
+
+    await wiring.resolveCurrent("", ring);
+    expect(feedback).toHaveBeenLastCalledWith(null);
+    expect(selectedLetter).toBe("b");
+  });
+
+  it("keeps a passed letter yellow (passed) after looking at it again and selecting another letter", async () => {
+    const h = createWiringHarness({
+      submitAnswer: async () => ({ ok: true, outcome: "passed" }),
+    });
+    await h.wiring.starter.start();
+
+    // Pass "a" -> advances to "b", "a" is passed
+    await h.wiring.resolveCurrent("", h.state.ring);
+    expect(h.state.ring.a).toBe("passed");
+    expect(h.state.selectedLetter).toBe("b");
+
+    // Take a second look at "a", then click back to "b"
+    h.wiring.handleSelectLetter("a");
+    expect(h.state.ring.a).toBe("active-passed");
+    h.wiring.handleSelectLetter("b");
+    expect(h.state.ring.a).toBe("passed");
   });
 });

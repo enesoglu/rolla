@@ -57,6 +57,7 @@ import type {
 } from "./moderation-types";
 import { PULL_VINDICATES } from "./report-credit";
 import type { Verdict } from "./review-queue";
+import type { Locale } from "./texts";
 
 /** How many times the lock set may grow before a revocation gives up. */
 export const MAX_LOCK_ROUNDS = 5;
@@ -67,6 +68,7 @@ const ANSWER_ORIGIN_VALUES: readonly AnswerOrigin[] = answerOrigin.enumValues;
 
 export type ManualLookQuestion = {
   questionId: number;
+  locale: Locale;
   letter: string;
   clue: string;
 };
@@ -118,6 +120,7 @@ export type RevokeContributionsResult =
 
 type QuestionSnapshot = {
   id: number;
+  locale: Locale;
   letter: string;
   clue: string;
   status: QuestionStatus;
@@ -283,7 +286,7 @@ function toManualQuestions(
   return [...ids]
     .map((id) => snapshots.get(id))
     .filter((q): q is QuestionSnapshot => q !== undefined)
-    .map((q) => ({ questionId: q.id, letter: q.letter, clue: q.clue }))
+    .map((q) => ({ questionId: q.id, locale: q.locale, letter: q.letter, clue: q.clue }))
     .sort((a, b) => compareByAlphabet(a.letter, b.letter) || a.questionId - b.questionId);
 }
 
@@ -760,6 +763,7 @@ async function loadQuestionSnapshots(
   const rows = await executor
     .select({
       id: questions.id,
+      locale: questions.locale,
       letter: questions.letter,
       clue: questions.clue,
       status: questions.status,
@@ -998,6 +1002,7 @@ async function revokeLocked(
     const lockedQuestions = await tx
       .select({
         id: questions.id,
+        locale: questions.locale,
         letter: questions.letter,
         clue: questions.clue,
         status: questions.status,

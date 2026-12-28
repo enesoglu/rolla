@@ -32,24 +32,40 @@ function belowTouchFloor(tree: Parameters<typeof findAll>[0]): string[] {
 }
 
 describe("SignInScreen", () => {
-  it("shows wordmark, '26 harf, 5 dakika', sign-in copy and Google button on the normal sign-in screen", () => {
+  it("shows wordmark, 'Skorların hesabında kalsın', sign-in copy and Google button on the normal sign-in screen", () => {
     const googleSignInAction = vi.fn(async () => {});
     const tree = SignInScreen({ refused: false, googleSignInAction });
     const text = textOf(tree);
 
     const [h1] = findAll(tree, byTag("h1"), { expand: true });
     expect(h1.props["aria-label"]).toBe("rolla");
-    expect(text).toContain("26 harf, 5 dakika");
-    expect(text).toContain("Google hesabınla giriş yap. Skorların ve bildirimlerin hesabına kaydolur.");
+    expect(text).toContain("Skorların hesabında kalsın");
+    expect(text).toContain(
+      "Google hesabınla giriş yap. Yanlış bulduğun soruları da bildirebilirsin.",
+    );
     expect(text).not.toContain("davet");
 
     const googleButtons = findAll(tree, buttonLabelled("Google ile giriş yap"), { expand: true });
     expect(googleButtons).toHaveLength(1);
+    expect(findAll(tree, (el) => el.props.href === "/play", { expand: true })).toEqual([]);
     expect(
       findAll(tree, buttonLabelled("Yerel geliştirici girişi (yalnızca localhost)"), {
         expand: true,
       }),
     ).toEqual([]);
+    expect(belowTouchFloor(tree)).toEqual([]);
+  });
+
+  it("shows 'Girişsiz oyna' linking to /play when guestCanPlay is true", () => {
+    const tree = SignInScreen({
+      refused: false,
+      guestCanPlay: true,
+      googleSignInAction: vi.fn(async () => {}),
+    });
+
+    const playLinks = findAll(tree, (el) => el.props.href === "/play", { expand: true });
+    expect(playLinks).toHaveLength(1);
+    expect(textOf(playLinks[0])).toBe("Girişsiz oyna");
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
@@ -91,9 +107,27 @@ describe("SignInScreen", () => {
       buttonLabelled("Yerel geliştirici girişi (yalnızca localhost)"),
       { expand: true },
     );
-    expect(classesOf(googleButton)).toContain("bg-cobalt");
+    expect(classesOf(googleButton)).toContain("bg-accent");
     expect(classesOf(devButton)).toContain("border-dashed");
-    expect(classesOf(devButton)).not.toContain("bg-cobalt");
+    expect(classesOf(devButton)).not.toContain("bg-accent");
+    expect(belowTouchFloor(tree)).toEqual([]);
+  });
+
+  it("renders English sign-in copy and preserves ?lang=en on guest play and header links", () => {
+    const tree = SignInScreen({
+      refused: false,
+      guestCanPlay: true,
+      locale: "en",
+      googleSignInAction: vi.fn(async () => {}),
+    });
+    const text = textOf(tree);
+
+    expect(tree.props.lang).toBe("en");
+    expect(text).toContain("Keep your scores");
+    expect(text).toContain("Sign in with Google");
+    expect(text).toContain("Play as guest");
+    expect(findAll(tree, (el) => el.props.href === "/play?lang=en", { expand: true })).toHaveLength(1);
+    expect(findAll(tree, (el) => el.props.href === "/?lang=en", { expand: true })).toHaveLength(1);
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 });

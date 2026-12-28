@@ -2,10 +2,11 @@ import { describe, expect, it, vi, type Mock } from "vitest";
 
 import type { ReviewQuestionPayload, ReviewRequestResult } from "../../lib/submit-review";
 import type { ReviewActions, ReviewState } from "./review-flow";
-import { createReviewWiring } from "./review-wiring";
+import { createReviewWiring, reviewShortcutVerdict } from "./review-wiring";
 
 const QUESTION: ReviewQuestionPayload = {
   questionId: 7,
+  locale: "tr",
   letter: "z",
   clue: "test ipucu",
   answer: "zeytin",
@@ -13,6 +14,7 @@ const QUESTION: ReviewQuestionPayload = {
 
 const NEXT: ReviewQuestionPayload = {
   questionId: 8,
+  locale: "tr",
   letter: "y",
   clue: "sıradaki",
   answer: "yaba",
@@ -192,5 +194,49 @@ describe("createReviewWiring — focus", () => {
 
     expect(h.focusHeading).toHaveBeenCalledTimes(1);
     expect(h.focusNextQuestion).not.toHaveBeenCalled();
+  });
+});
+
+describe("reviewShortcutVerdict", () => {
+  const press = (key: string, extra: object = {}) =>
+    reviewShortcutVerdict({
+      key,
+      repeat: false,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      shiftKey: false,
+      target: null,
+      ...extra,
+    });
+
+  it.each([
+    ["d", "sound"],
+    ["D", "sound"],
+    ["h", "broken"],
+    ["H", "broken"],
+    ["e", "unsure"],
+    ["E", "unsure"],
+    ["Enter", null],
+    ["a", null],
+  ])("maps %s to %s", (key, verdict) => {
+    expect(press(key)).toBe(verdict);
+  });
+
+  it.each(["repeat", "ctrlKey", "metaKey", "altKey", "shiftKey"])("ignores D with %s", (flag) => {
+    expect(press("D", { [flag]: true })).toBeNull();
+  });
+
+  it.each([
+    { tagName: "INPUT" },
+    { tagName: "TEXTAREA" },
+    { tagName: "SELECT" },
+    { tagName: "DIV", isContentEditable: true },
+  ])("ignores D while typing in $tagName", (target) => {
+    expect(press("d", { target })).toBeNull();
+  });
+
+  it("works while a button has the focus", () => {
+    expect(press("d", { target: { tagName: "BUTTON" } })).toBe("sound");
   });
 });

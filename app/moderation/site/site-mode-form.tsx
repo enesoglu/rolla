@@ -5,10 +5,10 @@ import { useState } from "react";
 
 import { postJson } from "../../../lib/post-json";
 import { isSiteMode, SITE_MODES, type SiteMode } from "../../../lib/site-mode-values";
-import { TOUCH_TARGET_CLASS } from "../../play/touch-target";
-import { SITE_MODE_LABELS } from "./site-mode-view";
+import { AlertIcon } from "../icons";
+import { SITE_MODE_OPTIONS } from "./site-mode-view";
 
-/** Three buttons, one per mode; the current one is pressed. */
+/** Three mode buttons styled as selection rows; activation saves immediately. */
 export function SiteModeForm({ current }: { current: SiteMode }) {
   const router = useRouter();
   const [sending, setSending] = useState<SiteMode | null>(null);
@@ -26,25 +26,69 @@ export function SiteModeForm({ current }: { current: SiteMode }) {
     else setFailed(true);
   }
 
+  const busy = sending !== null;
+
   return (
-    <div className="flex flex-col items-start gap-sm">
-      <div className="flex flex-wrap gap-sm" role="group" aria-label="Site modunu seç">
-        {SITE_MODES.map((mode) => (
-          <button
-            key={mode}
-            type="button"
-            aria-pressed={mode === current}
-            aria-disabled={sending !== null}
-            onClick={() => void choose(mode)}
-            className={`inline-flex cursor-pointer items-center justify-center rounded-plate border border-border px-md py-sm font-semibold aria-disabled:opacity-40 aria-pressed:bg-cobalt aria-pressed:text-enamel ${TOUCH_TARGET_CLASS}`}
-          >
-            {sending === mode ? "Kaydediliyor…" : SITE_MODE_LABELS[mode]}
-          </button>
-        ))}
-      </div>
+    <div className="flex w-full flex-col items-start gap-6">
+      <fieldset
+        aria-describedby={failed ? "site-mode-error" : undefined}
+        className="w-full border-0 p-0"
+      >
+        <legend className="sr-only">Site modunu seç</legend>
+        <div className="flex w-full flex-col divide-y divide-line border-y border-line">
+          {SITE_MODES.map((mode) => {
+            const option = SITE_MODE_OPTIONS[mode];
+            const checked = mode === current;
+            return (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={checked}
+                aria-disabled={busy}
+                onClick={() => void choose(mode)}
+                className={`flex min-h-[76px] w-full cursor-pointer items-center gap-4 py-5 text-left transition-opacity sm:gap-6 sm:py-6 ${
+                  busy ? "opacity-60" : ""
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 bg-paper transition-colors duration-140 ease-brand ${
+                    checked ? "border-accent-text" : "border-edge"
+                  }`}
+                >
+                  {checked ? <span className="h-3.5 w-3.5 rounded-full bg-accent-text" /> : null}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-[20px] font-bold leading-[1.2] text-ink">
+                    {option.title}
+                    {sending === mode ? (
+                      <span className="ml-2 text-[14px] font-medium text-quiet">
+                        Kaydediliyor…
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="text-[16px] leading-snug text-quiet">
+                    {option.description}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      <p className="text-[16px] leading-snug text-quiet">
+        Değişiklik hemen geçerli olur. Süren oyunlar tamamlanabilir.
+      </p>
+
       {failed ? (
-        <p role="alert" className="text-sm font-bold text-danger">
-          Mod değiştirilemedi. Yeniden dene.
+        <p
+          id="site-mode-error"
+          role="alert"
+          className="flex items-center gap-2 text-[15px] font-bold text-error"
+        >
+          <AlertIcon />
+          <span>Mod değiştirilemedi. Yeniden dene.</span>
         </p>
       ) : null}
     </div>

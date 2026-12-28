@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { getViewer } from "../../lib/viewer";
-import { parseLocale } from "../../lib/texts";
+import { localePath, parseLocale } from "../../lib/texts";
 import { MaintenanceScreen } from "../maintenance-screen";
 import PlayClient from "./play-client";
 
@@ -22,15 +22,15 @@ export default async function PlayPage({
   searchParams: Promise<{ lang?: string | string[] }>;
 }) {
   const { lang } = await searchParams;
+  const locale = parseLocale(lang);
   const { session, mode, closedToViewer } = await getViewer();
-  if (closedToViewer) return <MaintenanceScreen />;
+  if (closedToViewer) return <MaintenanceScreen locale={locale} />;
   // Guests play only while the site is open; otherwise sign-in comes first.
   const signedIn = Boolean(session?.user);
   if (!signedIn && mode.mode !== "open") {
-    redirect("/login");
+    redirect(localePath("/login", locale));
   }
 
-  const locale = parseLocale(lang);
   // key: reset client state and wiring from scratch when locale changes across navigations.
   return <PlayClient key={locale} locale={locale} signedIn={signedIn} />;
 }

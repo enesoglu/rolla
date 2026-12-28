@@ -31,7 +31,7 @@ describe("Wordmark", () => {
     expect(findAll(tree, byTag("button"))).toEqual([]);
   });
 
-  it("gives the first plate (R) the cobalt 'current' mark while the rest stay idle", () => {
+  it("gives the first plate (R) the active 'current' mark while the rest stay idle by default", () => {
     const tree = Wordmark();
     const plates = findAll(tree, (el) => el.props["data-state"] !== undefined);
 
@@ -43,15 +43,39 @@ describe("Wordmark", () => {
       expect(findAll(idlePlate, (el) => el.props["data-mark"] !== undefined)).toEqual([]);
     }
   });
+
+  it("supports idle (home loop), muted (maintenance) and warning (start error) variants", () => {
+    const statesOf = (variant: "idle" | "muted" | "warning") =>
+      findAll(Wordmark({ variant }), (el) => el.props["data-state"] !== undefined).map(
+        (p) => p.props["data-state"],
+      );
+
+    expect(statesOf("idle")).toEqual(["idle", "idle", "idle", "idle", "idle"]);
+    expect(statesOf("muted")).toEqual([
+      "not-in-game",
+      "not-in-game",
+      "not-in-game",
+      "not-in-game",
+      "not-in-game",
+    ]);
+    expect(statesOf("warning")).toEqual([
+      "passed",
+      "not-in-game",
+      "not-in-game",
+      "not-in-game",
+      "not-in-game",
+    ]);
+  });
 });
 
 describe("app/icon.svg", () => {
   const svg = readFileSync(join(process.cwd(), "app", "icon.svg"), "utf-8");
 
-  it("draws a white R letter on a cobalt plate as a path without any font", () => {
+  it("draws the rolla brand mark (blue tile, white question hook, yellow dot) as paths without any font", () => {
     expect(svg).toContain("<svg");
-    expect(svg.toLocaleLowerCase("tr-TR")).toContain("#1d3fa6");
-    expect(svg.toLocaleLowerCase("tr-TR")).toContain("#fbfcfa");
+    expect(svg.toLocaleLowerCase("tr-TR")).toContain("#1747ff");
+    expect(svg.toLocaleLowerCase("tr-TR")).toContain("#ffffff");
+    expect(svg.toLocaleLowerCase("tr-TR")).toContain("#ffc71f");
     expect(svg).toContain("<path");
     expect(svg).not.toMatch(/<text\b/i);
     expect(svg).not.toMatch(/<tspan\b/i);

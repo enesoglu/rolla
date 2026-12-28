@@ -1,8 +1,8 @@
-import type { CSSProperties, Ref } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 
 import { ALPHABETS } from "../../lib/alphabet";
-import type { RingState } from "../../lib/ring";
-import { DEFAULT_LOCALE, TEXTS, type Locale } from "../../lib/texts";
+import { isActiveStatus, type RingState } from "../../lib/ring";
+import { DEFAULT_LOCALE, TEXTS, upperCase, type Locale } from "../../lib/texts";
 import { emptyLoopCells, loopCell, stripOrder, type LoopCell } from "./loop-layout";
 import { EmptyPlate, Plate, ringStatusToPlateState } from "./plate";
 
@@ -14,12 +14,16 @@ type LetterRingProps = {
   onSelectLetter: (letter: string) => void;
   /** Clue shown in the center of the loop (below the strip at short viewport heights). */
   clue?: string | null;
+  /** Letter whose clue is currently shown (may be the just-answered letter during a feedback beat). */
+  clueLetter?: string | null;
   /** Loop locale: determines letters and labels; defaults to Turkish. */
   locale?: Locale;
   /** Defaults to `locale`'s alphabet. */
   alphabet?: readonly string[];
   /** Scrollable element in strip view; reset to start on letter change. */
   trackRef?: Ref<HTMLDivElement>;
+  /** Answer form rendered inside the loop on desktop and directly below on phones. */
+  children?: ReactNode;
 };
 
 type LoopSlotStyle = CSSProperties & {
@@ -45,17 +49,25 @@ export function LetterRing({
   ring,
   onSelectLetter,
   clue = null,
+  clueLetter = null,
   locale = DEFAULT_LOCALE,
   alphabet = ALPHABETS[locale],
   trackRef,
+  children,
 }: LetterRingProps) {
   const count = alphabet.length;
-  const activeIndex = alphabet.findIndex((letter) => ring[letter] === "active");
+  const activeIndex = alphabet.findIndex((letter) => isActiveStatus(ring[letter]));
+  const headingLetter = clueLetter ?? (activeIndex >= 0 ? alphabet[activeIndex] : null);
   const empties = emptyLoopCells(count);
 
   return (
     <div className="plate-loop">
-      <div className="plate-loop-track" ref={trackRef} role="group" aria-label={TEXTS[locale].game.ringLabel}>
+      <div
+        className="plate-loop-track"
+        ref={trackRef}
+        role="group"
+        aria-label={TEXTS[locale].game.ringLabel}
+      >
         {alphabet.map((letter, index) => {
           const cell = loopCell(index, count);
           const order = stripOrder(index, count, activeIndex);
@@ -79,9 +91,17 @@ export function LetterRing({
       </div>
       {clue ? (
         <div className="plate-loop-clue">
-          <p id={CLUE_ID} className="plate-loop-clue-text">{clue}</p>
+          {headingLetter ? (
+            <p className="mb-1.5 text-[15px] font-bold text-accent-text lg:mb-2 lg:text-[18px]">
+              {TEXTS[locale].game.letterHeading(upperCase(headingLetter, locale))}
+            </p>
+          ) : null}
+          <p id={CLUE_ID} className="plate-loop-clue-text">
+            {clue}
+          </p>
         </div>
       ) : null}
+      {children ? <div className="plate-loop-form">{children}</div> : null}
     </div>
   );
 }

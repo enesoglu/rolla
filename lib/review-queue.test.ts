@@ -91,10 +91,19 @@ describe("pickReviewQuestion — gate: own finished game, active, not yet judged
 
     await expect(pickReviewQuestion(userId)).resolves.toEqual({
       questionId,
+      locale: "tr",
       letter: "z",
       clue: "test ipucu",
       answer: "zeytin",
     });
+  });
+
+  it("carries the pool language of an English question", async () => {
+    const userId = await createUser();
+    const questionId = await createQuestion("j", { status: "active", locale: "en" });
+    await finishedSession(userId, questionId);
+
+    await expect(pickReviewQuestion(userId)).resolves.toMatchObject({ locale: "en" });
   });
 
   it("returns null when no reviewable questions remain", async () => {

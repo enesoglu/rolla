@@ -9,13 +9,12 @@ vi.mock("../auth", () => ({ auth: vi.fn() }));
 import { POST as addAnswerRoute } from "../app/api/moderation/reports/[id]/add-answer/route";
 import { POST as pullRoute } from "../app/api/moderation/reports/[id]/pull/route";
 import { QuestionDetailView } from "../app/moderation/questions/[id]/question-detail";
-import { ReportActions } from "../app/moderation/questions/[id]/report-actions";
-import { ReportActionsView, type ReportActionsViewProps } from "../app/moderation/questions/[id]/report-actions-view";
+import { QuestionReports } from "../app/moderation/questions/[id]/question-reports";
+import type { QuestionReportsProps } from "../app/moderation/questions/[id]/question-reports-view";
 import { auth } from "../auth";
 import { acceptedAnswers, questionReports } from "../db/schema";
 import { db } from "../lib/db";
 import { getQuestionDetail } from "../lib/moderation-question";
-import { createResolveFlow, type ResolveFlowState } from "../lib/resolve-flow";
 import type { ResolveAction, SubmitResolveResult } from "../lib/submit-resolve";
 import {
   addRejectedAnswer,
@@ -26,7 +25,8 @@ import {
   createWrongAnswer,
   warmPool,
 } from "./support/db-fixtures";
-import { buttonLabelled, byTag, findAll, findOne, handler, textOf } from "./support/element-tree";
+import { findOne } from "./support/element-tree";
+import { reportsScreen } from "./support/reports-screen";
 
 /**
  * What the confirmation says is what happens. Over the real data path: the
@@ -50,35 +50,19 @@ async function viaRoute(reportId: number, action: ResolveAction, body: unknown):
     : { ok: false, reason: "http", status: response.status };
 }
 
-/** The panel for one report exactly as the detail screen builds it from the database. */
+/** The reports exactly as the detail screen builds them from the database, with one report open. */
 async function realPanel(questionId: number, reportId: number) {
   const detail = await getQuestionDetail(questionId);
   const tree = QuestionDetailView({ detail: detail! });
-  const [actions] = findAll(tree, (el) => el.type === ReportActions && el.props.reportId === reportId);
-  const props = actions.props as unknown as Pick<
-    ReportActionsViewProps,
-    "question" | "pendingCount" | "typedAnswer" | "rejectedAnswers"
-  >;
+  const props = findOne(tree, (el) => el.type === QuestionReports).props as unknown as QuestionReportsProps;
 
-  let state: ResolveFlowState = { busy: false, confirming: null, lastResult: null };
   const submitted: { action: ResolveAction; body: unknown }[] = [];
-  const flow = createResolveFlow(
-    {
-      submit: (action, body) => {
-        submitted.push({ action, body });
-        return viaRoute(reportId, action, body);
-      },
-    },
-    (next) => {
-      state = next;
-    },
-  );
-  const render = () => ReportActionsView({ state, flow, ...props });
-  const click = (label: string) => handler(findOne(render(), buttonLabelled(label)), "onClick")();
-  const confirm = () => handler(findOne(render(), buttonLabelled("Onayla")), "onClick")();
-  const panelText = () => textOf(findAll(render(), (el) => el.props["aria-label"] === "Onay")[0]);
-  const exactText = () => textOf(findAll(render(), byTag("code"))[0]);
-  return { props, click, confirm, panelText, exactText, submitted };
+  const screen = reportsScreen(props, (id, action, body) => {
+    submitted.push({ action, body });
+    return viaRoute(id, action, body);
+  });
+  if (screen.state().openReportId !== reportId) screen.flow.toggle(reportId);
+  return { ...screen, panelText: screen.dialogText, submitted };
 }
 
 const TYPES = ["bad_clue", "wrong_answer", "inappropriate", "alt_answer_valid"] as const;

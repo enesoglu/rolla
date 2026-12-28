@@ -25,7 +25,7 @@ describe("fetchRevokePreview", () => {
       reviewsCount: 9,
       changesUndone: 2,
       changesManual: 1,
-      manualQuestions: [{ questionId: 12, letter: "k", clue: "Kitap rafı" }],
+      manualQuestions: [{ questionId: 12, locale: "tr" as const, letter: "k", clue: "Kitap rafı" }],
     };
 
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify(payload), { status: 200 }));
@@ -87,7 +87,7 @@ describe("submitRevoke", () => {
       reviewsReverted: 5,
       changesUndone: 1,
       changesManual: 1,
-      manualQuestions: [{ questionId: 7, letter: "ş", clue: "Yağmur siperi" }],
+      manualQuestions: [{ questionId: 7, locale: "tr" as const, letter: "ş", clue: "Yağmur siperi" }],
     };
 
     const expected = { reportsCount: 3, reviewsCount: 5, changesUndone: 1, changesManual: 1 };

@@ -71,7 +71,9 @@ describe("LetterRing — touch targets", () => {
     expect(list.props["aria-label"]).toBe("Harf halkası");
 
     const clueBox = findOne(tree, (el) => classesOf(el).includes("plate-loop-clue"));
-    expect(textOf(clueBox)).toBe(longClue);
+    expect(textOf(clueBox)).toContain("Ç harfi");
+    const clueText = findOne(clueBox, (el) => el.props.id === "ipucu");
+    expect(textOf(clueText)).toBe(longClue);
   });
 
   it("renders 25 letter buttons and one empty plate in the last slot for a 25-letter alphabet", () => {

@@ -15,14 +15,14 @@ const thresholds: TriageThresholds = {
 
 const row: TriageRow = {
   questionId: 4,
-  letter: "i",
+  locale: "tr", letter: "i",
   clue: "Soğuk mevsim",
   difficulty: 2,
   status: "active",
   shown: 12,
   correct: 3,
   instantPass: 6,
-  hotRejected: { normalizedAnswer: "yaz", count: 14 },
+  hotRejected: { normalizedAnswer: "yaz", displayText: "yaz", count: 14 },
   brokenVerdicts: 5,
   reasons: ["low_correct_rate", "high_instant_pass", "hot_rejected_answer"],
 };

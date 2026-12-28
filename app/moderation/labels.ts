@@ -7,6 +7,7 @@ import type {
   ReportType,
   RevisionType,
 } from "../../lib/moderation-types";
+import { upperCase, type Locale } from "../../lib/texts";
 
 export const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   wrong_answer: "Kabul edilen cevap tanımla uyuşmuyor",
@@ -48,7 +49,8 @@ export type TriageReasonFacts = {
   shown: number;
   correct: number;
   instantPass: number;
-  hotRejected: { normalizedAnswer: string; count: number } | null;
+  /** The hot answer as its display text: typed when a player did, stored otherwise. */
+  hotRejected: { displayText: string; count: number } | null;
   brokenVerdicts: number;
 };
 
@@ -64,7 +66,7 @@ export function describeTriageReason(
       return `${facts.shown} oyunda ${facts.instantPass} anında pas`;
     case "hot_rejected_answer":
       return facts.hotRejected
-        ? `“${facts.hotRejected.normalizedAnswer}” cevabı ${facts.hotRejected.count} kez reddedildi`
+        ? `“${facts.hotRejected.displayText}” cevabı ${facts.hotRejected.count} kez reddedildi`
         : "Bir cevap sık sık reddedildi";
     case "broken_verdicts":
       return `${facts.brokenVerdicts} üye “hatalı” dedi`;
@@ -120,9 +122,9 @@ export function formatPercent(part: number, whole: number): string {
   return whole > 0 ? `%${Math.round((part / whole) * 100)}` : "—";
 }
 
-/** "i" → "İ": plain toUpperCase() would give a dotless "I". */
-export function formatLetter(letter: string): string {
-  return letter.toLocaleUpperCase("tr-TR");
+/** Turkish "i" → "İ", English "i" → "I": the capital follows the question's own pool. */
+export function formatLetter(letter: string, locale: Locale): string {
+  return upperCase(letter, locale);
 }
 
 /**

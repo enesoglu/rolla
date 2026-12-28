@@ -14,13 +14,14 @@ import {
 const classesOf = (el: { props: { className?: string } }) =>
   (el.props.className ?? "").split(/\s+/);
 
-describe("Plate — six states, marks and Turkish screen-reader labels", () => {
+describe("Plate — six states, non-color marks and Turkish screen-reader labels", () => {
   const ALL_STATES: PlateState[] = [
     "idle",
     "current",
     "correct",
     "wrong",
     "passed",
+    "active-passed",
     "not-in-game",
   ];
 
@@ -28,19 +29,14 @@ describe("Plate — six states, marks and Turkish screen-reader labels", () => {
     for (const state of ALL_STATES) {
       const button = Plate({ letter: "a", state, onSelect: vi.fn() });
       expect(classesOf(button), state).toEqual(
-        expect.arrayContaining([
-          "plate",
-          `plate--${state}`,
-          "min-h-11",
-          "min-w-11",
-        ]),
+        expect.arrayContaining(["plate", `plate--${state}`, "min-h-11", "min-w-11"]),
       );
     }
   });
 
-  it("has a non-color mark for every state", () => {
+  it("has a distinct non-color mark for every state", () => {
     const markOf = (state: PlateState) => {
-      const button = Plate({ letter: "k", state, onSelect: vi.fn() });
+      const button = Plate({ letter: "ğ", state, onSelect: vi.fn() });
       const marks = findAll(button, (el) => el.props["data-mark"] !== undefined);
       expect(marks, state).toHaveLength(1);
       return { button, mark: marks[0] };
@@ -48,17 +44,23 @@ describe("Plate — six states, marks and Turkish screen-reader labels", () => {
 
     expect(markOf("correct").mark.props["data-mark"]).toBe("tick");
     expect(markOf("passed").mark.props["data-mark"]).toBe("hollow-dot");
+    expect(markOf("active-passed").mark.props["data-mark"]).toBe("hollow-dot");
     expect(markOf("current").mark.props["data-mark"]).toBe("current");
 
-    // In wrong state, the diagonal stroke sits BEHIND the letter (z-0 vs z-10).
+    // In wrong state, two short corner diagonal segments keep the center letter completely clear.
     const wrong = markOf("wrong");
     expect(wrong.mark.props["data-mark"]).toBe("diagonal");
-    expect(classesOf(wrong.mark)).toContain("z-0");
-    const letterSpan = findOne(wrong.button, (el) => el.type === "span");
+    const lines = findAll(wrong.mark, (el) => el.type === "line");
+    expect(lines).toHaveLength(2);
+    expect(Number(lines[0].props.x2)).toBeLessThanOrEqual(7);
+    expect(Number(lines[0].props.y2)).toBeGreaterThanOrEqual(17);
+    expect(Number(lines[1].props.x1)).toBeGreaterThanOrEqual(17);
+    expect(Number(lines[1].props.y1)).toBeLessThanOrEqual(7);
+    const letterSpan = findOne(wrong.button, (el) => classesOf(el).includes("plate-letter"));
     expect(classesOf(letterSpan)).toContain("z-10");
 
-    // Not-in-game plate has a dashed border and is disabled.
-    const unused = Plate({ letter: "k", state: "not-in-game", onSelect: vi.fn() });
+    // Not-in-game plate is muted and disabled.
+    const unused = Plate({ letter: "ğ", state: "not-in-game", onSelect: vi.fn() });
     expect(classesOf(unused)).toContain("plate--not-in-game");
     expect(unused.props.disabled).toBe(true);
   });
@@ -70,6 +72,7 @@ describe("Plate — six states, marks and Turkish screen-reader labels", () => {
       ["a", "correct", "A", "A, doğru"],
       ["b", "wrong", "B", "B, yanlış"],
       ["c", "passed", "C", "C, pas geçildi"],
+      ["c", "active-passed", "C", "C, pas geçildi"],
       ["ş", "not-in-game", "Ş", "Ş, oyunda değil"],
     ];
 
@@ -77,12 +80,12 @@ describe("Plate — six states, marks and Turkish screen-reader labels", () => {
       const button = Plate({ letter, state, onSelect: vi.fn() });
       expect(textOf(button)).toBe(visible);
       expect(button.props["aria-label"]).toBe(label);
-      expect(button.props["aria-current"]).toBe(state === "current");
+      expect(button.props["aria-current"]).toBe(state === "current" || state === "active-passed");
       expect(button.props.disabled).toBe(state === "not-in-game");
     }
   });
 
-  it("passes the letter to onSelect on click and ringStatusToPlateState maps all states", () => {
+  it("passes the letter to onSelect on click and ringStatusToPlateState maps all states including active-passed", () => {
     const onSelect = vi.fn();
     const button = Plate({ letter: "ö", state: "idle", onSelect });
 
@@ -91,6 +94,7 @@ describe("Plate — six states, marks and Turkish screen-reader labels", () => {
 
     expect(ringStatusToPlateState("idle")).toBe("idle");
     expect(ringStatusToPlateState("active")).toBe("current");
+    expect(ringStatusToPlateState("active-passed")).toBe("active-passed");
     expect(ringStatusToPlateState("correct")).toBe("correct");
     expect(ringStatusToPlateState("wrong")).toBe("wrong");
     expect(ringStatusToPlateState("passed")).toBe("passed");
@@ -160,114 +164,87 @@ function contrastRatio(a: string, b: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-/** Alpha composite: paints `fg` over `bg` at opacity `alpha` (sRGB). */
-function mixHex(fg: string, bg: string, alpha: number): string {
-  const parse = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
-  const [fr, fgn, fbl] = parse(fg);
-  const [br, bgn, bbl] = parse(bg);
-  const mix = (a: number, b: number) => Math.round(a * alpha + b * (1 - alpha));
-  return `#${[mix(fr, br), mix(fgn, bgn), mix(fbl, bbl)]
-    .map((c) => c.toString(16).padStart(2, "0"))
-    .join("")}`;
-}
-
-describe("globals.css — color tokens, 4.5:1 contrast and motion rules", () => {
+describe("globals.css — enesoglu brand tokens, 4.5:1 contrast and flat design rules", () => {
   const css = readFileSync(join(process.cwd(), "app", "globals.css"), "utf-8");
 
-  // Colors are read from globals.css so changing a token is measured by tests.
   const block = (from: number) => css.slice(css.indexOf("{", from) + 1, css.indexOf("}", from));
   const declared = (text: string) =>
-    Object.fromEntries([...text.matchAll(/--color-([\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
-  const light = declared(block(css.indexOf(":root {")));
-  const dark = {
-    ...light,
-    ...declared(block(css.indexOf(":root {", css.indexOf("prefers-color-scheme: dark")))),
-  };
+    Object.fromEntries(
+      [...text.matchAll(/--(?:color|app)-([\w-]+):\s*([^;]+);/g)].map((m) => [
+        m[1],
+        m[2].trim().replace(/\/\*.*?\*\//g, "").trim(),
+      ]),
+    );
+
+  const themeTokens = declared(block(css.indexOf("@theme {")));
+  const rootTokens = declared(block(css.indexOf(":root {")));
+  const rollaLight = declared(block(css.indexOf("[data-app='rolla'] {")));
+  const darkTokens = declared(block(css.indexOf("[data-theme='dark'] {")));
+  const rollaDark = declared(block(css.indexOf("[data-theme='dark'] [data-app='rolla']")));
+
+  const light = { ...themeTokens, ...rootTokens, ...rollaLight };
+  const dark = { ...light, ...darkTokens, ...rollaDark };
+
   const resolve = (theme: Record<string, string>, name: string): string => {
     const value = theme[name];
-    const ref = value?.match(/^var\(--color-([\w-]+)\)$/);
+    const ref = value?.match(/^var\(--(?:color|app)-([\w-]+)\)$/);
     return ref ? resolve(theme, ref[1]) : value;
   };
 
-  // With scroll-snap on the strip, the browser followed the previously snapped
-  // letter on turn change and hid the active letter off-screen.
-  it("does not use scroll-snap on the keyboard-open strip", () => {
+  it("does not use scroll-snap on the keyboard-open strip, gradients, or box-shadows", () => {
     expect(css).not.toMatch(/scroll-snap-(type|align)\s*:/);
+    expect(css).not.toMatch(/gradient\s*\(/i);
+    expect(css).not.toMatch(/box-shadow\s*:/i);
   });
 
-  it("defines the design palette, existing semantic token names, 160ms transition and compact strip", () => {
+  it("defines enesoglu brand tokens, dark theme, Onest font, compact strip and reduced motion", () => {
     for (const token of [
-      "--color-wall: #dce5e6",
-      "--color-enamel: #fbfcfa",
-      "--color-ink: #13204d",
-      "--color-cobalt: #1d3fa6",
-      "--color-green: #17714a",
-      "--color-red: #bf2430",
-      "--color-yellow: #f4b81c",
-      "--color-wall: #101a3a",
-      "--color-panel: #1a2750",
-      "--color-background:",
-      "--color-foreground:",
-      "--color-surface:",
-      "--color-border:",
-      "--color-accent:",
-      "--color-accent-foreground:",
-      "--color-success:",
-      "--color-danger:",
-      "--color-muted:",
+      "'Onest Variable'",
+      "--color-ink: #0e0e0e",
+      "--color-paper: #ffffff",
+      "--color-quiet: #6b6b6b",
+      "--color-line: #d9d9d9",
+      "--color-edge: #8c8c8c",
+      "--color-error: #c4122a",
+      "--color-rolla: #1747ff",
+      "--color-rolla-partner: #ffc71f",
+      "--color-plate-green: #17714a",
+      "--color-plate-red: #bf2430",
+      "[data-theme='dark']",
+      "--color-paper: #0e0e0e",
+      "--color-quiet: #a3a3a3",
+      "--color-error: #ff6b78",
+      "--app-accent-text: #5478ff",
       "prefers-color-scheme: dark",
       "prefers-reduced-motion: reduce",
       ".game-screen[data-compact]",
-      "transition-duration: 160ms",
+      ".plate--current::after",
     ]) {
       expect(css).toContain(token);
     }
   });
 
-  it("maintains at least 4.5:1 contrast for all text/surface pairs in light and dark themes", () => {
-    const onPage = ["foreground", "muted", "accent", "success", "danger", "warning"];
+  it("maintains at least 4.5:1 contrast for all text/plate pairs and 3:1 for edges in both themes", () => {
+    const pageText = ["ink", "quiet", "error", "accent-text", "success", "danger", "warning"];
     const pairs: [string, string][] = [
-      ["ink", "enamel"],
-      ["enamel", "cobalt"],
-      ["enamel", "green"],
-      ["enamel", "red"],
-      ["ink", "yellow"],
-      ["accent-foreground", "accent"],
-      ...onPage.flatMap((fg): [string, string][] => [[fg, "background"], [fg, "surface"]]),
+      ["on-accent", "accent"],
+      ["enamel", "plate-green"],
+      ["enamel", "plate-red"],
+      ...pageText.map((fg): [string, string] => [fg, "paper"]),
     ];
 
-    for (const [themeName, theme] of [["light", light], ["dark", dark]] as const) {
+    for (const [themeName, theme] of [
+      ["light", light],
+      ["dark", dark],
+    ] as const) {
       for (const [fg, bg] of pairs) {
         const ratio = contrastRatio(resolve(theme, fg), resolve(theme, bg));
         expect(ratio, `${themeName} theme: ${fg} / ${bg}`).toBeGreaterThanOrEqual(4.5);
       }
-      // Borders are not text: 3:1 is enough.
-      expect(contrastRatio(resolve(theme, "border"), resolve(theme, "background"))).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio("#0e0e0e", resolve(theme, "plate-yellow"))).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(resolve(theme, "edge"), resolve(theme, "paper"))).toBeGreaterThanOrEqual(
+        3,
+      );
     }
-  });
-
-  it("wrong plate's diagonal stroke achieves at least 3:1 over red; letter stays legible", () => {
-    // Plate colors do not vary by theme (see globals.css): a single check
-    // covers both themes; we still assert both explicitly.
-    expect(resolve(dark, "red")).toBe(resolve(light, "red"));
-    expect(resolve(dark, "enamel")).toBe(resolve(light, "enamel"));
-
-    const wrong = Plate({ letter: "k", state: "wrong", onSelect: vi.fn() });
-    const diagonal = findOne(wrong, (el) => el.type === "line");
-    const alpha = Number(diagonal.props.strokeOpacity);
-
-    const red = resolve(light, "red");
-    const enamel = resolve(light, "enamel");
-    const effective = mixHex(enamel, red, alpha);
-
-    // Do not rely on color alone: the stroke must stand out from its background.
-    expect(alpha, "stroke opacity defined").toBeGreaterThan(0);
-    expect(contrastRatio(effective, red), `${effective} vs ${red}`).toBeGreaterThanOrEqual(3);
-    expect(contrastRatio(enamel, red)).toBeGreaterThanOrEqual(4.5);
-    // Letter and stroke share the same color: a red halo around the letter
-    // separates them at the intersection. Rule is in CSS, class on the letter.
-    expect(css).toMatch(/\.plate--wrong > \.plate-letter \{[^}]*paint-order: stroke fill;[^}]*-webkit-text-stroke: 4px var\(--color-red\);/);
-    const letter = findOne(wrong, (el) => el.type === "span");
-    expect(letter.props.className).toContain("plate-letter");
   });
 });

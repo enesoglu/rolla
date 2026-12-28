@@ -154,10 +154,11 @@ describe("focus through the members wiring", () => {
     handler(trigger, "onClick")();
     await new Promise((resolve) => setTimeout(resolve, 0));
     const open = h.render();
-    const heading = findAll(open, (el) => el.type === "h2");
-    expect(heading).toHaveLength(1);
-    expect(heading[0].props.ref).toBe(h.wiring.ref("u1", "confirmation"));
-    expect(heading[0].props.tabIndex).toBe(-1);
+    const cancel = findOne(open, buttonLabelled("Vazgeç"));
+    expect(cancel.props.ref).toBe(h.wiring.ref("u1", "confirmation"));
+    // The trigger stays on the page behind the dialog, so focus can go back to it.
+    const triggers = findAll(open, (el) => el.props.ref === h.wiring.ref("u1", "trigger"));
+    expect(triggers).toHaveLength(1);
   });
 });
 

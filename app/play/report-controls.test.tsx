@@ -217,7 +217,7 @@ describe("ReportForm — the rest of the form still works", () => {
 
   it("uses aria-disabled and handler guards instead of disabled before a type is chosen and while sending", () => {
     const untyped = form({ type: null });
-    const untypedSend = findOne(untyped.tree, buttonLabelled("Gönder"));
+    const untypedSend = findOne(untyped.tree, buttonLabelled("Bildir"));
     const untypedCancel = findOne(untyped.tree, buttonLabelled("Vazgeç"));
     expect(untypedSend.props["aria-disabled"]).toBe(true);
     expect(untypedSend.props.disabled).toBeUndefined();
@@ -227,12 +227,12 @@ describe("ReportForm — the rest of the form still works", () => {
     expect(untyped.props.onSend).not.toHaveBeenCalled();
 
     const ready = form({ type: "bad_clue" });
-    const readySend = findOne(ready.tree, buttonLabelled("Gönder"));
+    const readySend = findOne(ready.tree, buttonLabelled("Bildir"));
     expect(readySend.props["aria-disabled"]).toBe(false);
     expect(readySend.props.disabled).toBeUndefined();
 
     const inflight = form({ type: "bad_clue", sending: true });
-    const inflightSend = findOne(inflight.tree, buttonLabelled("Gönder"));
+    const inflightSend = findOne(inflight.tree, buttonLabelled("Bildir"));
     const inflightCancel = findOne(inflight.tree, buttonLabelled("Vazgeç"));
     expect(inflightSend.props["aria-disabled"]).toBe(true);
     expect(inflightSend.props.disabled).toBeUndefined();
@@ -248,11 +248,17 @@ describe("ReportForm — the rest of the form still works", () => {
   it("sends and cancels through its buttons", () => {
     const { props, tree } = form({ type: "bad_clue" });
 
-    handler(findOne(tree, buttonLabelled("Gönder")), "onClick")();
+    handler(findOne(tree, buttonLabelled("Bildir")), "onClick")();
     handler(findOne(tree, buttonLabelled("Vazgeç")), "onClick")();
 
     expect(props.onSend).toHaveBeenCalledTimes(1);
     expect(props.onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders the letter plate and heading when letter and plateState are supplied", () => {
+    const { tree } = form({ type: "alt_answer_valid", letter: "d", plateState: "wrong" });
+    expect(textOf(tree)).toContain("Bu soruda ne yanlış?");
+    expect(findOne(tree, (el) => el.props["data-state"] === "wrong")).toBeTruthy();
   });
 
   it("says so when sending failed", () => {
