@@ -2,7 +2,6 @@ import type { CSSProperties } from "react";
 
 import type { LetterStatus } from "../../lib/ring";
 import { DEFAULT_LOCALE, TEXTS, upperCase, type Locale } from "../../lib/texts";
-import { TOUCH_TARGET_CLASS } from "./touch-target";
 
 export type PlateState = StaticPlateState | "active-passed";
 
@@ -24,7 +23,6 @@ export function ringStatusToPlateState(status: LetterStatus | undefined): PlateS
 export type PlateProps = {
   letter: string;
   state: PlateState;
-  onSelect: (letter: string) => void;
   /** Locale for uppercase and screen-reader label; defaults to Turkish. */
   locale?: Locale;
   className?: string;
@@ -33,54 +31,48 @@ export type PlateProps = {
 };
 
 /**
- * Enamel letter plate. Hook-free; can also be called as a plain function.
+ * Enamel letter plate of the running game. It shows a state and cannot be
+ * pressed: play goes in order. Hook-free; can also be called as a plain function.
  *
  * State is never conveyed by colour alone:
  * - correct: small top-right checkmark (`data-mark="tick"`)
  * - wrong: two corner diagonal segments that never cross the letter (`data-mark="diagonal"`)
  * - passed: small top-right hollow circle (`data-mark="hollow-dot"`)
- * - current: outer blue halo ring + `aria-current="true"` (`data-mark="current"`)
- * - not-in-game: muted flat surface and `disabled`
+ * - current: blue with an outer halo ring + `aria-current="true"` (`data-mark="current"`);
+ *   a letter that comes round again looks the same and keeps its hollow circle
+ * - not-in-game: muted flat surface
  */
 export function Plate({
   letter,
   state,
-  onSelect,
   locale = DEFAULT_LOCALE,
   className,
   style,
   plateKey,
 }: PlateProps) {
   const displayLetter = upperCase(letter, locale);
-  const isNotInGame = state === "not-in-game";
-  const passedAndCurrent = state === "active-passed";
-  const appearance = passedAndCurrent ? "passed" : state;
+  const appearance = state === "active-passed" ? "current" : state;
   const classes = [
     "plate",
     `plate--${appearance}`,
-    passedAndCurrent ? "plate--active-passed" : "",
-    TOUCH_TARGET_CLASS,
     className ?? "",
   ]
     .filter(Boolean)
     .join(" ");
 
   return (
-    <button
+    <span
       key={plateKey}
-      type="button"
-      disabled={isNotInGame}
-      aria-current={state === "current" || passedAndCurrent}
+      role="img"
+      aria-current={appearance === "current"}
       aria-label={`${displayLetter}, ${TEXTS[locale].game.plateStates[appearance]}`}
       data-state={state}
-      onClick={() => onSelect(letter)}
       style={style}
       className={classes}
     >
-      <span aria-hidden="true" className="plate-hit-area absolute hidden" />
-      {renderStateMark(appearance)}
+      {renderStateMark(state === "active-passed" ? "passed" : state)}
       <span className="plate-letter relative z-10">{displayLetter}</span>
-    </button>
+    </span>
   );
 }
 

@@ -2,7 +2,7 @@
 import "./support/require-local-database";
 import { randomUUID } from "node:crypto";
 
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../auth", () => ({ auth: vi.fn() }));
@@ -36,7 +36,7 @@ vi.mock("../lib/guest-fuse", () => ({
 }));
 
 import { POST as answerRoute } from "../app/api/answer/route";
-import { POST as startGame } from "../app/api/game/route";
+import { GET as runningGame, POST as startGame } from "../app/api/game/route";
 import { POST as finishRoute } from "../app/api/game/finish/route";
 import { POST as reportRoute } from "../app/api/report/route";
 import { GET as reviewGet, POST as reviewPost } from "../app/api/review/route";
@@ -88,6 +88,85 @@ async function guestStarts(cookie?: string) {
   if (response.status === 200) trackSession(body.sessionId);
   return { response, body };
 }
+
+async function resume(cookie?: string, locale = "tr") {
+  const headers: Record<string, string> = { "x-rolla-client-ip": ip };
+  if (cookie) headers.cookie = cookie;
+  const response = await runningGame(
+    new Request(`http://localhost/api/game?locale=${locale}`, { headers }),
+  );
+  return { response, body: await response.json() };
+}
+
+describe("resuming a running game", () => {
+  it("gives the owner the same game back; the clock is the server's and keeps running", async () => {
+    const { response, body } = await guestStarts();
+    const cookie = guestCookieFrom(response);
+    await db
+      .update(gameSessions)
+      .set({ startedAt: sql`now() - interval '100 seconds'` })
+      .where(eq(gameSessions.id, body.sessionId));
+
+    const again = await resume(cookie);
+    expect(again.response.headers.get("cache-control")).toBe("no-store");
+    expect(again.body.game).toMatchObject({
+      sessionId: body.sessionId,
+      lastLetter: null,
+      questions: [{ letter: "z", clue: "test ipucu", outcome: "unanswered" }],
+    });
+    expect(again.body.game.elapsedMs).toBeGreaterThanOrEqual(100_000);
+    expect(again.body.game.elapsedMs).toBeLessThan(130_000);
+    // The answer must never leave the server before the game ends.
+    expect(Object.keys(again.body.game.questions[0]).sort()).toEqual([
+      "clue", "letter", "outcome", "questionId",
+    ]);
+  });
+
+  it("brings back what was answered and the last letter", async () => {
+    const { response, body } = await guestStarts();
+    const cookie = guestCookieFrom(response);
+    const questionId = body.questions[0].questionId;
+    await answerRoute(
+      post("http://localhost/api/answer", { sessionId: body.sessionId, questionId, answer: "" }, cookie),
+    );
+    const { game } = (await resume(cookie)).body;
+    expect(game.lastLetter).toBe("z");
+    expect(game.questions[0].outcome).toBe("passed");
+  });
+
+  it("gives nothing to another guest, without a cookie, or in the other locale", async () => {
+    const mine = guestCookieFrom((await guestStarts()).response);
+    const other = `${GUEST_COOKIE}=${"B".repeat(43)}`;
+    expect((await resume(other)).body).toEqual({ game: null });
+    expect((await resume()).body).toEqual({ game: null });
+    expect((await resume(mine, "en")).body).toEqual({ game: null });
+    expect((await resume(mine, "xx")).response.status).toBe(400);
+  });
+
+  it("gives nothing once the game is finished or its time is up", async () => {
+    const first = await guestStarts();
+    const cookie = guestCookieFrom(first.response);
+    await finishRoute(
+      post("http://localhost/api/game/finish", { sessionId: first.body.sessionId }, cookie),
+    );
+    expect((await resume(cookie)).body).toEqual({ game: null });
+
+    const second = await guestStarts(cookie);
+    await db
+      .update(gameSessions)
+      .set({ startedAt: sql`now() - interval '301 seconds'` })
+      .where(eq(gameSessions.id, second.body.sessionId));
+    expect((await resume(cookie)).body).toEqual({ game: null });
+  });
+
+  it("keeps a member's game away from guests", async () => {
+    authMock.mockResolvedValue({ user: { id: await createUser() } });
+    const { body } = await guestStarts();
+    expect((await resume()).body.game.sessionId).toBe(body.sessionId);
+    authMock.mockResolvedValue({ user: { id: await createUser() } });
+    expect((await resume()).body).toEqual({ game: null });
+  });
+});
 
 describe("open mode: guests", () => {
   it("start, answer and finish a game with the cookie they were given", async () => {

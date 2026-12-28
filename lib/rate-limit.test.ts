@@ -143,6 +143,7 @@ describe("limits — single table", () => {
   it("matches expected per-minute limits", () => {
     expect(RATE_LIMITS_PER_MINUTE).toEqual({
       "game-start": 10,
+      "game-resume": 60,
       answer: 180,
       finish: 20,
       report: 30,

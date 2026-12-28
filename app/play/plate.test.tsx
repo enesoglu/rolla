@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { findAll, findOne, handler, textOf } from "../../tests/support/element-tree";
+import { findAll, findOne, textOf } from "../../tests/support/element-tree";
 import {
   EmptyPlate,
   Plate,
@@ -25,18 +25,30 @@ describe("Plate — six states, non-color marks and Turkish screen-reader labels
     "not-in-game",
   ];
 
-  it("carries the 44×44 floor and state class in every state", () => {
+  it("carries its state class and cannot be pressed or focused in any state", () => {
     for (const state of ALL_STATES) {
-      const button = Plate({ letter: "a", state, onSelect: vi.fn() });
-      expect(classesOf(button), state).toEqual(
-        expect.arrayContaining(["plate", `plate--${state}`, "min-h-11", "min-w-11"]),
-      );
+      const plate = Plate({ letter: "a", state });
+      const look = state === "active-passed" ? "current" : state;
+      expect(classesOf(plate), state).toEqual(expect.arrayContaining(["plate", `plate--${look}`]));
+      expect(plate.type).toBe("span");
+      expect(plate.props.role).toBe("img");
+      expect(plate.props).not.toHaveProperty("onClick");
+      expect(plate.props).not.toHaveProperty("tabIndex");
     }
+  });
+
+  it("makes a letter that comes round again look current and keeps its passed mark", () => {
+    const again = Plate({ letter: "c", state: "active-passed" });
+    expect(classesOf(again)).toContain("plate--current");
+    expect(classesOf(again)).not.toContain("plate--passed");
+    expect(findOne(again, (el) => el.props["data-mark"] !== undefined).props["data-mark"]).toBe(
+      "hollow-dot",
+    );
   });
 
   it("has a distinct non-color mark for every state", () => {
     const markOf = (state: PlateState) => {
-      const button = Plate({ letter: "ğ", state, onSelect: vi.fn() });
+      const button = Plate({ letter: "ğ", state });
       const marks = findAll(button, (el) => el.props["data-mark"] !== undefined);
       expect(marks, state).toHaveLength(1);
       return { button, mark: marks[0] };
@@ -59,10 +71,9 @@ describe("Plate — six states, non-color marks and Turkish screen-reader labels
     const letterSpan = findOne(wrong.button, (el) => classesOf(el).includes("plate-letter"));
     expect(classesOf(letterSpan)).toContain("z-10");
 
-    // Not-in-game plate is muted and disabled.
-    const unused = Plate({ letter: "ğ", state: "not-in-game", onSelect: vi.fn() });
+    // Not-in-game plate is muted.
+    const unused = Plate({ letter: "ğ", state: "not-in-game" });
     expect(classesOf(unused)).toContain("plate--not-in-game");
-    expect(unused.props.disabled).toBe(true);
   });
 
   it("exposes letter and state in Turkish for screen readers; visible text is Turkish uppercase", () => {
@@ -72,26 +83,19 @@ describe("Plate — six states, non-color marks and Turkish screen-reader labels
       ["a", "correct", "A", "A, doğru"],
       ["b", "wrong", "B", "B, yanlış"],
       ["c", "passed", "C", "C, pas geçildi"],
-      ["c", "active-passed", "C", "C, pas geçildi"],
+      ["c", "active-passed", "C", "C, şu anki harf"],
       ["ş", "not-in-game", "Ş", "Ş, oyunda değil"],
     ];
 
     for (const [letter, state, visible, label] of cases) {
-      const button = Plate({ letter, state, onSelect: vi.fn() });
+      const button = Plate({ letter, state });
       expect(textOf(button)).toBe(visible);
       expect(button.props["aria-label"]).toBe(label);
       expect(button.props["aria-current"]).toBe(state === "current" || state === "active-passed");
-      expect(button.props.disabled).toBe(state === "not-in-game");
     }
   });
 
-  it("passes the letter to onSelect on click and ringStatusToPlateState maps all states including active-passed", () => {
-    const onSelect = vi.fn();
-    const button = Plate({ letter: "ö", state: "idle", onSelect });
-
-    handler(button, "onClick")();
-    expect(onSelect).toHaveBeenCalledWith("ö");
-
+  it("ringStatusToPlateState maps all states including active-passed", () => {
     expect(ringStatusToPlateState("idle")).toBe("idle");
     expect(ringStatusToPlateState("active")).toBe("current");
     expect(ringStatusToPlateState("active-passed")).toBe("active-passed");

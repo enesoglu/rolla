@@ -361,7 +361,7 @@ export function ResultsScreen({
                 ref={reportPanelRef}
                 role="region"
                 aria-label={TEXTS[locale].report.heading}
-                className="w-full rounded-[24px] border-2 border-ink bg-paper p-6 text-ink lg:p-8"
+                className="w-full rounded-[24px] border-2 border-ink bg-paper p-6 text-ink lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:p-8"
               >
                 {reportFormElement}
               </aside>
@@ -417,7 +417,7 @@ function renderResultRow(
   const note = rowOutcomeNote(item, locale);
 
   return (
-    <li key={item.letter} className="border-t border-line py-5">
+    <li key={item.letter} id={`result-${item.questionId}`} className="border-t border-line py-5">
       <div className="flex items-start gap-4">
         {StaticPlate({
           letter: item.letter,

@@ -32,16 +32,18 @@ function belowTouchFloor(tree: Parameters<typeof findAll>[0]): string[] {
 }
 
 describe("SignInScreen", () => {
-  it("shows wordmark, 'Skorların hesabında kalsın', sign-in copy and Google button on the normal sign-in screen", () => {
+  it("shows wordmark, sign-in copy and Google button on the normal sign-in screen", () => {
     const googleSignInAction = vi.fn(async () => {});
     const tree = SignInScreen({ refused: false, googleSignInAction });
     const text = textOf(tree);
 
     const [h1] = findAll(tree, byTag("h1"), { expand: true });
     expect(h1.props["aria-label"]).toBe("rolla");
-    expect(text).toContain("Skorların hesabında kalsın");
+    expect(text).toContain("Giriş yap");
+    // Scores are not kept anywhere: do not promise it.
+    expect(text).not.toMatch(/skor/i);
     expect(text).toContain(
-      "Google hesabınla giriş yap. Yanlış bulduğun soruları da bildirebilirsin.",
+      "Google hesabınla giriş yapınca yanlış bulduğun soruları bildirebilirsin.",
     );
     expect(text).not.toContain("davet");
 
@@ -123,7 +125,7 @@ describe("SignInScreen", () => {
     const text = textOf(tree);
 
     expect(tree.props.lang).toBe("en");
-    expect(text).toContain("Keep your scores");
+    expect(text).not.toMatch(/score/i);
     expect(text).toContain("Sign in with Google");
     expect(text).toContain("Play as guest");
     expect(findAll(tree, (el) => el.props.href === "/play?lang=en", { expand: true })).toHaveLength(1);

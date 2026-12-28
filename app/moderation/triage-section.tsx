@@ -68,7 +68,7 @@ export function TriageSection({
         {percent(thresholds.lowCorrectRate)} altındaysa ya da anında pas oranı{" "}
         {percent(thresholds.highInstantPassRate)} ve üzeriyse listelenir. Bir
         reddedilen cevap {thresholds.hotRejectedCount} veya daha çok kez
-        yazıldıysa ya da /review’de en az {thresholds.brokenVerdicts} üye
+        yazıldıysa ya da soru kontrolünde en az {thresholds.brokenVerdicts} üye
         “hatalı” dediyse, tek başına yeter.
       </p>
     </section>

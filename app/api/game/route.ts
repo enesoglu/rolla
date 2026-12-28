@@ -10,12 +10,32 @@ import { gatePlayer } from "../../../lib/player-gate";
 import { pickOneQuestionPerLetter } from "../../../lib/questions";
 import { rateLimiter, rateLimitResponse } from "../../../lib/rate-limit";
 import { readJsonBody } from "../../../lib/read-json-body";
+import { findRunningGame } from "../../../lib/running-game";
 import { tripFuse } from "../../../lib/site-mode";
 
 /** Schema's locale enum: the single source of valid values. */
 const GAME_LOCALES = localeEnum.enumValues;
 
 type GameRequestBody = { locale?: unknown };
+
+/** The caller's unfinished game in `?locale=`, or `{ game: null }` (lib/running-game.ts). */
+export async function GET(request: Request) {
+  const gate = await gatePlayer(request, { allowGuest: true, issueGuestKey: true });
+  if (!gate.ok) return gate.response;
+
+  const limit = rateLimiter.check("game-resume", gate.rateKey);
+  if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
+
+  const locale = new URL(request.url).searchParams.get("locale") ?? "tr";
+  if (!GAME_LOCALES.includes(locale as GameLocale)) {
+    return NextResponse.json({ error: "Unknown locale" }, { status: 400 });
+  }
+
+  // A guest without a key has no games; the key itself is issued at game start.
+  const game =
+    gate.newGuestKey === null ? await findRunningGame(gate.owner, locale as GameLocale) : null;
+  return NextResponse.json({ game }, { headers: { "Cache-Control": "no-store" } });
+}
 
 export async function POST(request: Request) {
   // Who is playing: a signed-in user, or a guest when the site is open

@@ -1,20 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { TURKISH_ALPHABET } from "../../lib/alphabet";
 import { createRing, markOutcome, selectLetter, type RingState } from "../../lib/ring";
-import {
-  buttonLabelled,
-  byTag,
-  findAll,
-  findOne,
-  handler,
-  textOf,
-} from "../../tests/support/element-tree";
+import { findAll, findOne, textOf, type TreeElement } from "../../tests/support/element-tree";
 import { LetterRing } from "./letter-ring";
 
 /**
  * Only 7 letters are in play; each state has an example, and the rest of the
- * alphabet is rendered disabled because it is not in the ring.
+ * alphabet is rendered as not in game because it is not in the ring.
  */
 function buildRing(): RingState {
   let ring = createRing(["a", "b", "c", "ç", "d", "e", "i"]);
@@ -25,36 +18,34 @@ function buildRing(): RingState {
   return ring; // d, e, i: idle
 }
 
-function render(onSelectLetter = vi.fn()) {
-  const tree = LetterRing({ ring: buildRing(), onSelectLetter });
-  return { tree, onSelectLetter, buttons: findAll(tree, byTag("button")) };
+const platesIn = (tree: TreeElement) => findAll(tree, (el) => el.props.role === "img");
+
+function render() {
+  const tree = LetterRing({ ring: buildRing() });
+  return { tree, plates: platesIn(tree) };
 }
 
 const classesOf = (el: { props: { className?: string } }) =>
   (el.props.className ?? "").split(/\s+/);
 
-describe("LetterRing — touch targets", () => {
-  it("renders a button for each of the 26 letters in alphabetical order", () => {
-    const { buttons } = render();
+describe("LetterRing — plates", () => {
+  it("renders a plate for each of the 26 letters in alphabetical order", () => {
+    const { plates } = render();
 
-    expect(buttons).toHaveLength(26);
-    expect(buttons.map((b) => textOf(b.props.children))).toEqual(
+    expect(plates).toHaveLength(26);
+    expect(plates.map((b) => textOf(b.props.children))).toEqual(
       TURKISH_ALPHABET.map((l) => l.toLocaleUpperCase("tr-TR")),
     );
   });
 
-  it("meets at least 44×44 on every button in every state (min-h-11 / min-w-11 = 2.75rem)", () => {
-    const { buttons } = render();
-
-    // Both playable (idle/active/correct/wrong/passed) and disabled letters.
-    expect(buttons.some((b) => b.props.disabled === true)).toBe(true);
-    expect(buttons.some((b) => b.props.disabled === false)).toBe(true);
-
-    for (const button of buttons) {
-      expect(classesOf(button), textOf(button.props.children)).toEqual(
-        expect.arrayContaining(["min-h-11", "min-w-11"]),
-      );
-    }
+  it("has nothing to click or focus: play goes in order", () => {
+    const { tree } = render();
+    const interactive = findAll(
+      tree,
+      (el) =>
+        el.type === "button" || el.props.onClick !== undefined || el.props.tabIndex !== undefined,
+    );
+    expect(interactive).toEqual([]);
   });
 
   it("places plates on the 8 × 7 CSS grid perimeter and a 12-word clue in the center", () => {
@@ -62,7 +53,6 @@ describe("LetterRing — touch targets", () => {
       "Bir iki üç dört beş altı yedi sekiz dokuz on onbir oniki";
     const tree = LetterRing({
       ring: buildRing(),
-      onSelectLetter: vi.fn(),
       clue: longClue,
     });
 
@@ -76,15 +66,14 @@ describe("LetterRing — touch targets", () => {
     expect(textOf(clueText)).toBe(longClue);
   });
 
-  it("renders 25 letter buttons and one empty plate in the last slot for a 25-letter alphabet", () => {
+  it("renders 25 letter plates and one empty plate in the last slot for a 25-letter alphabet", () => {
     const alphabet25 = TURKISH_ALPHABET.slice(0, 25);
     const tree = LetterRing({
       ring: buildRing(),
-      onSelectLetter: vi.fn(),
       alphabet: alphabet25,
     });
 
-    expect(findAll(tree, byTag("button"))).toHaveLength(25);
+    expect(platesIn(tree)).toHaveLength(25);
     const empties = findAll(tree, (el) => el.props["data-state"] === "empty");
     expect(empties).toHaveLength(1);
     expect(empties[0].props.style).toMatchObject({ "--loop-row": 2, "--loop-col": 1 });
@@ -92,42 +81,32 @@ describe("LetterRing — touch targets", () => {
 });
 
 describe("LetterRing — behavior preserved during migration", () => {
-  it("forwards clicked letter to onSelectLetter", () => {
-    const { tree, onSelectLetter } = render();
-
-    handler(findOne(tree, buttonLabelled("Ç")), "onClick")();
-
-    expect(onSelectLetter).toHaveBeenCalledTimes(1);
-    expect(onSelectLetter).toHaveBeenCalledWith("ç");
-  });
-
   it("uses Turkish uppercase: i renders as dotted İ", () => {
-    const { buttons } = render();
+    const { plates } = render();
 
-    expect(buttons.map((b) => textOf(b.props.children))).toContain("İ");
-    expect(buttons.map((b) => textOf(b.props.children))).not.toContain("I");
+    expect(plates.map((b) => textOf(b.props.children))).toContain("İ");
+    expect(plates.map((b) => textOf(b.props.children))).not.toContain("I");
   });
 
-  it("disables letters not in the ring and marks only the active letter aria-current", () => {
-    const { buttons } = render();
-    const byLetter = Object.fromEntries(buttons.map((b) => [textOf(b.props.children), b]));
+  it("shows letters not in the ring as not in game and marks only the active letter aria-current", () => {
+    const { plates } = render();
+    const byLetter = Object.fromEntries(plates.map((b) => [textOf(b.props.children), b]));
 
-    expect(byLetter["Z"].props.disabled).toBe(true);
-    expect(byLetter["A"].props.disabled).toBe(false);
+    expect(byLetter["Z"].props["data-state"]).toBe("not-in-game");
+    expect(byLetter["A"].props["data-state"]).toBe("correct");
 
-    const current = buttons.filter((b) => b.props["aria-current"] === true);
+    const current = plates.filter((b) => b.props["aria-current"] === true);
     expect(current.map((b) => textOf(b.props.children))).toEqual(["Ç"]);
   });
 });
 
 describe("LetterRing — narrow screen (~400px) layout", () => {
-  it("uses no fixed pixel widths other than the 44px touch target floor", () => {
+  it("uses no fixed pixel widths", () => {
     const { tree } = render();
 
     const fixedWidths = findAll(tree, () => true)
       .flatMap(classesOf)
-      .filter((c) => /^(?:min-|max-)?w-(?:\d+|\[[^\]]+\])$/.test(c))
-      .filter((c) => c !== "min-w-11");
+      .filter((c) => /^(?:min-|max-)?w-(?:\d+|\[[^\]]+\])$/.test(c));
 
     expect(fixedWidths).toEqual([]);
   });

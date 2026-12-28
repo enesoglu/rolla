@@ -8,8 +8,10 @@ import {
   clearGameState,
   createGameStarter,
   fetchNewGame,
+  fetchRunningGame,
   type PlayPhase,
   type QuestionInfo,
+  type ResumeGameResult,
   type StartedGame,
   type StartGameResult,
 } from "./game-start";
@@ -53,6 +55,7 @@ const SAMPLE_ITEM: AnswerKeyItem = {
 
 function createHarness(options: {
   fetchGame: () => Promise<StartGameResult>;
+  running?: ResumeGameResult;
   now?: () => number;
   sendReport?: typeof postReport;
 }) {
@@ -75,6 +78,7 @@ function createHarness(options: {
   let starting = false;
   const onUnauthorized = vi.fn();
   const resetAnswerFlight = vi.fn();
+  const onNothingLeft = vi.fn();
 
   const updateReports = (
     updater:
@@ -95,6 +99,8 @@ function createHarness(options: {
     {
       now: options.now ?? (() => 1_000),
       fetchGame: options.fetchGame,
+      fetchRunningGame: async () => options.running ?? { ok: true, game: null },
+      onNothingLeft,
       onUnauthorized,
       resetForNewGame: () =>
         clearGameState({
@@ -169,6 +175,7 @@ function createHarness(options: {
     reportManager,
     onUnauthorized,
     resetAnswerFlight,
+    onNothingLeft,
     get state() {
       return {
         phase,
@@ -458,5 +465,69 @@ describe("createGameStarter + createReportManager — old report returning durin
     await Promise.resolve();
 
     expect(h.state.reports).toEqual({});
+  });
+});
+
+describe("opening the page", () => {
+  const RESUMED = {
+    sessionId: 30,
+    elapsedMs: 42_000,
+    lastLetter: "b",
+    questions: [
+      { questionId: 1, letter: "a", clue: "c1", outcome: "correct" as const },
+      { questionId: 2, letter: "b", clue: "c2", outcome: "passed" as const },
+      { questionId: 3, letter: "c", clue: "c3", outcome: "unanswered" as const },
+    ],
+  };
+
+  it("waits on the ready screen without dealing a game when none is running", async () => {
+    const fetchGame = vi.fn();
+    const h = createHarness({ fetchGame });
+    await h.starter.open();
+    expect(h.state.phase).toBe("ready");
+    expect(h.state.startedAt).toBeNull();
+    expect(fetchGame).not.toHaveBeenCalled();
+  });
+
+  it("goes back into a running game with the used time already gone", async () => {
+    const h = createHarness({
+      fetchGame: vi.fn(),
+      now: () => 100_000,
+      running: { ok: true, game: RESUMED },
+    });
+    await h.starter.open();
+    expect(h.state.phase).toBe("playing");
+    expect(h.state.sessionId).toBe(30);
+    expect(h.state.startedAt).toBe(58_000);
+    expect(h.state.selectedLetter).toBe("c");
+    expect(h.state.ring).toEqual({ a: "correct", b: "passed", c: "active" });
+    expect(h.onNothingLeft).not.toHaveBeenCalled();
+  });
+
+  it("shows the error screen when the check fails and redirects on 401", async () => {
+    const down = createHarness({ fetchGame: vi.fn(), running: { ok: false, unauthorized: false } });
+    await down.starter.open();
+    expect(down.state.phase).toBe("error");
+
+    const out = createHarness({ fetchGame: vi.fn(), running: { ok: false, unauthorized: true } });
+    await out.starter.open();
+    expect(out.onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it("fetchRunningGame asks with GET for its locale and refuses a malformed game", async () => {
+    const good = vi.fn(async () => jsonResponse({ game: RESUMED }));
+    expect(await fetchRunningGame(good as unknown as typeof fetch, "en")).toEqual({
+      ok: true,
+      game: RESUMED,
+    });
+    expect(good).toHaveBeenCalledWith(
+      "/api/game?locale=en",
+      expect.objectContaining({ method: "GET" }),
+    );
+
+    const none = vi.fn(async () => jsonResponse({ game: null }));
+    expect(await fetchRunningGame(none as unknown as typeof fetch)).toEqual({ ok: true, game: null });
+    const bad = vi.fn(async () => jsonResponse({ game: { ...RESUMED, elapsedMs: "x" } }));
+    expect((await fetchRunningGame(bad as unknown as typeof fetch)).ok).toBe(false);
   });
 });

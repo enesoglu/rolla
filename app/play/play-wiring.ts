@@ -20,9 +20,8 @@ import {
 import type { AnswerOutcome } from "../../lib/submit-answer";
 import type { FinishResult } from "../../lib/submit-finish";
 import { rateLimitedMessage, resolveAnswer, type ResolveActions } from "../../lib/resolve-answer";
-import { selectLetter, type RingState } from "../../lib/ring";
+import type { RingState } from "../../lib/ring";
 import { createSingleFlight, type SingleFlight } from "../../lib/single-flight";
-import { primeAudioContext } from "../../lib/sound";
 import { DEFAULT_LOCALE, TEXTS, type Locale } from "../../lib/texts";
 import type { AnswerFeedback } from "./answer-form";
 import {
@@ -31,6 +30,7 @@ import {
   type GameStarter,
   type PlayPhase,
   type QuestionInfo,
+  type ResumeGameResult,
   type StartGameResult,
 } from "./game-start";
 import { INITIAL_ROW_REPORT_STATE, type RowReportState } from "./report-controls";
@@ -128,6 +128,8 @@ export type PlayWiringDeps = {
   locale?: Locale;
   /** New game request (see game-start.ts `fetchNewGame`). */
   fetchGame: () => Promise<StartGameResult>;
+  /** Looks for a game left running (see game-start.ts `fetchRunningGame`). */
+  fetchRunningGame: () => Promise<ResumeGameResult>;
   /** Answer/pass request (see lib/submit-answer.ts). */
   submitAnswer: ResolveActions["submit"];
   /** Finish game request (see lib/submit-finish.ts). */
@@ -186,7 +188,10 @@ export type PlayWiring = {
    */
   resolveCurrent(answer: string, shownRing: RingState): Promise<boolean>;
   finishGame(trigger?: FinishTrigger): Promise<void>;
-  handleSelectLetter(letter: string): void;
+  /** Shows the rules and the Start button; nothing runs yet. */
+  showReady(): void;
+  /** Start pressed: 3-2-1. The client calls `starter.start()` when it ends. */
+  beginCountdown(): void;
   /** Timer tick: advances the clock and auto-finishes if expired. */
   handleTick(): Promise<void>;
   /** Called when reports change: applies focus transitions. */
@@ -368,15 +373,6 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
     return isGameLive();
   }
 
-  function handleSelectLetter(letter: string) {
-    primeAudioContext();
-    if (ring[letter] === undefined) return;
-    deps.onAnswerFeedback?.(null);
-    deps.setErrorMessage(null);
-    setRingW(selectLetter(ring, letter));
-    setSelectedLetterW(letter);
-  }
-
   function handleTick() {
     const tick = now();
     deps.setNow(tick);
@@ -387,8 +383,8 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
   }
 
   let startRateLimitSeconds: number | null = null;
-  async function fetchGameTracked() {
-    const result = await deps.fetchGame();
+  async function tracked<T extends StartGameResult | ResumeGameResult>(request: () => Promise<T>) {
+    const result = await request();
     startRateLimitSeconds = result.ok ? null : (result.retryAfterSeconds ?? null);
     return result;
   }
@@ -398,7 +394,9 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
       alphabet,
       isMounted,
       now,
-      fetchGame: fetchGameTracked,
+      fetchGame: () => tracked(deps.fetchGame),
+      fetchRunningGame: () => tracked(deps.fetchRunningGame),
+      onNothingLeft: () => void finishGame("manual"),
       onUnauthorized: deps.onUnauthorized,
       resetForNewGame: () => {
         endedAt = null;
@@ -449,7 +447,8 @@ export function createPlayWiring(deps: PlayWiringDeps): PlayWiring {
     resolveCurrent,
     answerHandler: (shownRing) => (answer) => resolveCurrent(answer, shownRing),
     finishGame,
-    handleSelectLetter,
+    showReady: () => setPhaseTracked("ready"),
+    beginCountdown: () => setPhaseTracked("countdown"),
     handleTick,
     syncReportsFocus,
   };

@@ -16,6 +16,7 @@ import { NextResponse } from "next/server";
 /** Action names: single list reported to the rate limiter by endpoints. */
 export const RATE_LIMIT_ACTIONS = [
   "game-start",
+  "game-resume",
   "answer",
   "finish",
   "report",
@@ -33,6 +34,8 @@ export type RateLimitAction = (typeof RATE_LIMIT_ACTIONS)[number];
 /** Per-key limits per minute — single source of truth. */
 export const RATE_LIMITS_PER_MINUTE: Record<RateLimitAction, number> = {
   "game-start": 10,
+  /** Looking for a running game when the play page opens: users and guests alike. */
+  "game-resume": 60,
   answer: 180,
   finish: 20,
   report: 30,

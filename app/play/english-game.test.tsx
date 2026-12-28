@@ -36,7 +36,6 @@ function gameScreen(locale: "tr" | "en", ring: RingState = ALL_EN) {
     muted: false,
     onToggleMuted: vi.fn(),
     ring,
-    onSelectLetter: vi.fn(),
     answerForm: {
       clue: "A clue",
       answerText: "",
@@ -53,12 +52,14 @@ function gameScreen(locale: "tr" | "en", ring: RingState = ALL_EN) {
 
 const buttons = (tree: Parameters<typeof findAll>[0]) =>
   findAll(tree, byTag("button"), { expand: true });
+const plates = (tree: Parameters<typeof findAll>[0]) =>
+  findAll(tree, (el) => el.props.role === "img", { expand: true });
 const labelsOf = (els: TreeElement[]) => els.map((el) => String(el.props["aria-label"] ?? ""));
 
 describe("uppercasing follows locale", () => {
   it("plate: English 'i' -> 'I', Turkish 'i' -> 'İ'", () => {
-    const en = Plate({ letter: "i", state: "idle", onSelect: vi.fn(), locale: "en" });
-    const tr = Plate({ letter: "i", state: "idle", onSelect: vi.fn() });
+    const en = Plate({ letter: "i", state: "idle", locale: "en" });
+    const tr = Plate({ letter: "i", state: "idle" });
     expect(en.props["aria-label"]).toBe("I, waiting");
     expect(textOf(en)).toBe("I");
     expect(tr.props["aria-label"]).toBe("İ, bekliyor");
@@ -95,11 +96,10 @@ describe("uppercasing follows locale", () => {
 
 describe("English ring", () => {
   it("25 letters (no x) and 26th plate is empty", () => {
-    const tree = LetterRing({ ring: ALL_EN, onSelectLetter: vi.fn(), locale: "en" });
-    const plates = buttons(tree);
-    expect(plates).toHaveLength(ENGLISH_ALPHABET.length);
-    expect(plates.map((p) => textOf(p))).toEqual(ENGLISH_ALPHABET.map((l) => upperCase(l, "en")));
-    expect(plates.map((p) => textOf(p))).not.toContain("X");
+    const tree = LetterRing({ ring: ALL_EN, locale: "en" });
+    const letters = plates(tree).map((p) => textOf(p));
+    expect(letters).toEqual(ENGLISH_ALPHABET.map((l) => upperCase(l, "en")));
+    expect(letters).not.toContain("X");
     const empties = findAll(tree, (el) => el.props["data-state"] === "empty", { expand: true });
     expect(empties).toHaveLength(26 - ENGLISH_ALPHABET.length);
     expect(findOne(tree, (el) => el.props.role === "group").props["aria-label"]).toBe("Letter ring");
@@ -107,8 +107,8 @@ describe("English ring", () => {
 
   it("Turkish ring unchanged: 26 letters, no empty plate", () => {
     const ring = createRing([...TURKISH_ALPHABET]);
-    const tree = LetterRing({ ring, onSelectLetter: vi.fn() });
-    expect(buttons(tree)).toHaveLength(26);
+    const tree = LetterRing({ ring });
+    expect(plates(tree)).toHaveLength(26);
     expect(findAll(tree, (el) => el.props["data-state"] === "empty", { expand: true })).toHaveLength(0);
   });
 });
@@ -360,6 +360,7 @@ function harness(
   const deps: PlayWiringDeps = {
     locale,
     fetchGame,
+    fetchRunningGame: async () => ({ ok: true, game: null }),
     submitAnswer: overrides.submitAnswer ?? (async () => ({ ok: true, outcome: "correct" })),
     submitFinish: overrides.submitFinish ?? (async () => ({ ok: false }) as never),
     playOutcomeSound: noop,
@@ -435,7 +436,7 @@ describe("game start", () => {
     const client = readFileSync(join(dir, "play-client.tsx"), "utf8");
     expect(client).toMatch(/createPlayWiring\(\{\s+locale,/);
     expect(client).toContain("fetchGame: fetchGameFor(locale),");
-    expect(client).toContain("onPlayAgain={() => void wiring.starter.start()}");
+    expect(client).toContain("onPlayAgain={wiring.showReady}");
 
     const bodies: unknown[] = [];
     vi.stubGlobal(
@@ -459,7 +460,7 @@ describe("game start", () => {
         passCount: 0,
         durationSeconds: 1,
         answerKey: [],
-        // Same handler PlayClient passes.
+        // PlayClient shows the ready screen first; Start ends in the same call.
         onPlayAgain: () => void wiring.starter.start(),
         locale: "en",
       });

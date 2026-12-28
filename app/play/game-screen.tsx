@@ -33,7 +33,6 @@ export type GameScreenProps = {
   muted: boolean;
   onToggleMuted: () => void;
   ring: RingState;
-  onSelectLetter: (letter: string) => void;
   /** Keyboard open: single-row strip instead of loop (see compact-view.ts). */
   compact?: boolean;
   trackRef?: Ref<HTMLDivElement>;
@@ -43,7 +42,6 @@ export type GameScreenProps = {
   answerFeedback?: AnswerFeedback | null;
   /** Opens the early-finish confirmation dialog. */
   onRequestFinish?: () => void;
-  finishTriggerRef?: Ref<HTMLButtonElement>;
   /** Confirmation dialog state for finishing early. */
   finishConfirm?: FinishConfirmProps | null;
   /**
@@ -67,13 +65,11 @@ export function GameScreen({
   muted,
   onToggleMuted,
   ring,
-  onSelectLetter,
   compact = false,
   trackRef,
   answerForm,
   answerFeedback = null,
   onRequestFinish,
-  finishTriggerRef,
   finishConfirm = null,
   finishFailure,
 }: GameScreenProps) {
@@ -176,7 +172,6 @@ export function GameScreen({
             <div className="flex w-full flex-col items-center">
               <LetterRing
                 ring={ring}
-                onSelectLetter={onSelectLetter}
                 trackRef={trackRef}
                 locale={locale}
                 clue={displayedClue}
@@ -224,7 +219,6 @@ export function GameScreen({
             <div className="mt-auto flex w-full max-w-[var(--loop-width)] items-center justify-between pt-4 lg:mt-0 lg:max-w-none lg:pt-2">
               {onRequestFinish ? (
                 <button
-                  ref={finishTriggerRef}
                   type="button"
                   onClick={onRequestFinish}
                   className={`inline-flex cursor-pointer items-center justify-center rounded-control text-[16px] font-bold text-ink transition-transform duration-120 ease-brand hover:opacity-75 active:scale-[0.97] lg:h-12 lg:border-2 lg:border-ink lg:bg-paper lg:px-6 ${TOUCH_TARGET_CLASS}`}

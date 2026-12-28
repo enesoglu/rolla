@@ -125,6 +125,12 @@ describe("AnswerForm — Gönder and Pas buttons", () => {
     expect(onResolve).toHaveBeenCalledWith("kedi");
   });
 
+  it("Enter on an empty box neither passes nor submits", () => {
+    const { form, onResolve } = setup("   ");
+    handler(form, "onSubmit")(fakeEvent());
+    expect(onResolve).not.toHaveBeenCalled();
+  });
+
   it("Pas resolves with an empty answer (server treats empty as pass)", () => {
     const { pas, onResolve } = setup("yarım kalmış yazı");
 

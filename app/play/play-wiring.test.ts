@@ -56,6 +56,7 @@ const SAMPLE_FINISH: FinishResult = {
 
 function createWiringHarness(options: {
   fetchGame?: () => ReturnType<PlayWiringDeps["fetchGame"]>;
+  fetchRunningGame?: PlayWiringDeps["fetchRunningGame"];
   submitAnswer?: PlayWiringDeps["submitAnswer"];
   submitFinish?: FinishActions["submit"];
   now?: () => number;
@@ -82,6 +83,7 @@ function createWiringHarness(options: {
 
   const wiring = createPlayWiring({
     fetchGame: options.fetchGame ?? (async () => ({ ok: true, game: GAME_ONE })),
+    fetchRunningGame: options.fetchRunningGame ?? (async () => ({ ok: true, game: null })),
     submitAnswer:
       options.submitAnswer ??
       (async (): Promise<SubmitResult> => ({ ok: true, outcome: "correct" })),
@@ -695,8 +697,8 @@ describe("finishFailureMessage", () => {
   });
 });
 
-describe("createPlayWiring — visual answer feedback and passed letter retention", () => {
-  it("emits answer feedback on correct/wrong and clears on pass or manual letter selection", async () => {
+describe("createPlayWiring — visual answer feedback and playing in order", () => {
+  it("emits answer feedback on correct/wrong and clears on pass", async () => {
     const outcomes: SubmitResult[] = [
       { ok: true, outcome: "correct" },
       { ok: true, outcome: "passed" },
@@ -707,6 +709,7 @@ describe("createPlayWiring — visual answer feedback and passed letter retentio
     const noop = () => {};
     const wiring = createPlayWiring({
       fetchGame: async () => ({ ok: true, game: GAME_ONE }),
+      fetchRunningGame: async () => ({ ok: true, game: null }),
       submitAnswer: async () => outcomes.shift()!,
       submitFinish: async () => ({ ok: true, result: SAMPLE_FINISH }),
       playOutcomeSound: noop,
@@ -748,21 +751,53 @@ describe("createPlayWiring — visual answer feedback and passed letter retentio
     expect(selectedLetter).toBe("b");
   });
 
-  it("keeps a passed letter yellow (passed) after looking at it again and selecting another letter", async () => {
+  it("brings passed letters round again in order once the last letter is done", async () => {
+    const outcomes = ["passed", "passed", "correct", "wrong"] as const;
+    let call = 0;
     const h = createWiringHarness({
-      submitAnswer: async () => ({ ok: true, outcome: "passed" }),
+      submitAnswer: async () => ({ ok: true, outcome: outcomes[call++] }),
     });
     await h.wiring.starter.start();
 
-    // Pass "a" -> advances to "b", "a" is passed
     await h.wiring.resolveCurrent("", h.state.ring);
-    expect(h.state.ring.a).toBe("passed");
     expect(h.state.selectedLetter).toBe("b");
+    expect(h.state.ring).toEqual({ a: "passed", b: "active" });
 
-    // Take a second look at "a", then click back to "b"
-    h.wiring.handleSelectLetter("a");
-    expect(h.state.ring.a).toBe("active-passed");
-    h.wiring.handleSelectLetter("b");
-    expect(h.state.ring.a).toBe("passed");
+    await h.wiring.resolveCurrent("", h.state.ring);
+    expect(h.state.selectedLetter).toBe("a");
+    expect(h.state.ring).toEqual({ a: "active-passed", b: "passed" });
+
+    await h.wiring.resolveCurrent("elma", h.state.ring);
+    expect(h.state.selectedLetter).toBe("b");
+    expect(h.state.ring).toEqual({ a: "correct", b: "active-passed" });
+  });
+
+  it("showReady and beginCountdown start neither a game nor the clock", () => {
+    const fetchGame = vi.fn(async () => ({ ok: true as const, game: GAME_ONE }));
+    const h = createWiringHarness({ fetchGame });
+
+    h.wiring.showReady();
+    expect(h.state.phase).toBe("ready");
+    h.wiring.beginCountdown();
+    expect(h.state.phase).toBe("countdown");
+    expect(fetchGame).not.toHaveBeenCalled();
+    expect(h.state.startedAt).toBeNull();
+  });
+
+  it("finishes a resumed game that has no letter left to answer", async () => {
+    const h = createWiringHarness({
+      fetchRunningGame: async () => ({
+        ok: true,
+        game: {
+          sessionId: 10,
+          elapsedMs: 1_000,
+          lastLetter: "a",
+          questions: [{ questionId: 1, letter: "a", clue: "c", outcome: "correct" }],
+        },
+      }),
+    });
+    await h.wiring.starter.open();
+    await vi.waitFor(() => expect(h.state.phase).toBe("finished"));
+    expect(h.state.finishResult).toEqual(SAMPLE_FINISH);
   });
 });

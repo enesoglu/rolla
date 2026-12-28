@@ -109,10 +109,11 @@ describe("TriageSection", () => {
     expect(text).toContain("9 veya daha çok kez");
   });
 
-  it("names the member verdicts of /review among the reasons, with their threshold", () => {
+  it("names the member verdicts among the reasons, with their threshold", () => {
     const text = textOf(TriageSection({ rows: [], thresholds }));
 
-    expect(text).toContain("/review");
+    expect(text).toContain("soru kontrolünde");
+    expect(text).not.toContain("/review");
     expect(text).toContain("en az 4 üye “hatalı” dediyse");
   });
 

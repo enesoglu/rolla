@@ -89,7 +89,6 @@ function render(
     finishFailure = null,
   } = overrides;
   const onToggleMuted = vi.fn();
-  const onSelectLetter = vi.fn();
   const onRetry = vi.fn();
   const onRequestFinish = vi.fn();
   const onStay = vi.fn();
@@ -103,7 +102,6 @@ function render(
     muted: false,
     onToggleMuted,
     ring,
-    onSelectLetter,
     compact,
     answerFeedback,
     onRequestFinish,
@@ -130,25 +128,25 @@ function render(
       : null,
   });
 
-  return { tree, onToggleMuted, onSelectLetter, onRetry, onRequestFinish, onStay, onConfirm };
+  return { tree, onToggleMuted, onRetry, onRequestFinish, onStay, onConfirm };
 }
 
 describe("GameScreen — every interactive element meets the 44×44 floor", () => {
-  it("with answer form open: header + ring + mute + finish + answer input + Gönder + Pas", () => {
+  it("with answer form open: header + mute + finish + answer input + Gönder + Pas", () => {
     const { tree } = render();
 
     const interactive = interactiveIn(tree);
-    expect(interactive.filter((el) => el.type === "button").length).toBeGreaterThanOrEqual(30);
+    expect(interactive.filter((el) => el.type === "button").length).toBeGreaterThanOrEqual(4);
     expect(interactive.filter((el) => el.type === "input").length).toBeGreaterThanOrEqual(1);
 
     expect(belowTouchFloor(tree)).toEqual([]);
   });
 
-  it("when no letters remain (no form): ring + mute + finish", () => {
+  it("when no letters remain (no form): mute + finish", () => {
     const { tree } = render({ withForm: false });
 
     const interactive = interactiveIn(tree);
-    expect(interactive.filter((el) => el.type === "button").length).toBeGreaterThanOrEqual(28);
+    expect(interactive.filter((el) => el.type === "button").length).toBeGreaterThanOrEqual(2);
     expect(interactive.some((el) => el.type === "input")).toBe(false);
 
     expect(belowTouchFloor(tree)).toEqual([]);
@@ -258,17 +256,14 @@ describe("GameScreen — timer, last seconds, score, ring, finish early and feed
     expect(findAll(tree, (el) => el.type === "form", { expand: true })).toHaveLength(0);
   });
 
-  it("wires mute, finish-early trigger, confirmation dialog and letter buttons", () => {
-    const { tree, onToggleMuted, onSelectLetter, onRequestFinish } = render();
+  it("wires mute, finish-early trigger, and confirmation dialog", () => {
+    const { tree, onToggleMuted, onRequestFinish } = render();
 
     handler(findAll(tree, buttonLabelled("Sesi kapat"), { expand: true })[0], "onClick")();
     expect(onToggleMuted).toHaveBeenCalledTimes(1);
 
     handler(findAll(tree, buttonLabelled("Oyunu bitir"), { expand: true })[0], "onClick")();
     expect(onRequestFinish).toHaveBeenCalledTimes(1);
-
-    handler(findAll(tree, buttonLabelled("B"), { expand: true })[0], "onClick")();
-    expect(onSelectLetter).toHaveBeenCalledWith("b");
 
     const dialog = render({ finishConfirmOpen: true });
     expect(findAll(dialog.tree, (el) => el.props.inert === true)).toHaveLength(1);
