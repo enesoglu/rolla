@@ -169,6 +169,7 @@ describe("MembersView", () => {
         reviewsCount: 84,
         changesUndone: 3,
         changesManual: 2,
+        changesQuarantined: 1,
         manualQuestions: [
           { questionId: 17, locale: "tr" as const, letter: "i", clue: "İnce uzun çivi" },
           { questionId: 29, locale: "tr" as const, letter: "ş", clue: "Yağmurda açılan siper" },
@@ -183,6 +184,7 @@ describe("MembersView", () => {
         reviewsReverted: 84,
         changesUndone: 3,
         changesManual: 2,
+        changesQuarantined: 1,
         manualQuestions: [
           { questionId: 17, locale: "tr" as const, letter: "i", clue: "İnce uzun çivi" },
           { questionId: 29, locale: "tr" as const, letter: "ş", clue: "Yağmurda açılan siper" },
@@ -222,6 +224,7 @@ describe("MembersView", () => {
     expect(panelText).toContain("84 inceleme");
     expect(panelText).toContain("3 soru değişikliği eski hâline döner");
     expect(panelText).toContain("2 soru değişikliği sonradan değiştiği için elle incelemeye bırakılır");
+    expect(panelText).toContain("1 soru, kalan hükümler üye konsensüsüne ulaştığı için karantinaya alınır");
     expect(panelText).toContain("Üyenin hesabı açık kalır.");
 
     // Step 2: Double-click confirm -> submits once and displays result with manual-look links.
@@ -237,6 +240,9 @@ describe("MembersView", () => {
     const statusBox = findOne(doneTree, (el) => el.props.role === "status");
     expect(textOf(statusBox)).toContain(
       "Deniz K. adlı üyenin katkıları geri alındı: 21 bildirim, 84 inceleme ve 3 soru değişikliği geri alındı; 2 soru değişikliği elle incelemeye bırakıldı.",
+    );
+    expect(textOf(statusBox)).toContain(
+      "1 soru, kalan hükümler üye konsensüsüne ulaştığı için karantinaya alındı.",
     );
 
     const manualLinks = findAll(statusBox, (el) => typeof el.props.href === "string");
@@ -256,6 +262,7 @@ describe("MembersView", () => {
       reviewsCount: 0,
       changesUndone: 1,
       changesManual: 0,
+      changesQuarantined: 0,
       manualQuestions: [],
     };
     const submit = vi.fn();
@@ -329,6 +336,7 @@ describe("MembersView", () => {
       reviewsCount: 0,
       changesUndone: 1,
       changesManual: 0,
+      changesQuarantined: 0,
       manualQuestions: [],
     };
     const tree = MembersView({

@@ -18,12 +18,18 @@ import {
  * pace limit (429), member id (400), body on POST (400/413), target lookup
  * (404/403), then preview or single-transaction revocation (200).
  *
- * The POST body carries the four counts the admin saw in the confirmation. The
+ * The POST body carries the five counts the admin saw in the confirmation. The
  * transaction compares them with a fresh plan after locking; when they differ
  * nothing is written and the answer is 409 with the new counts.
  */
 
-const COUNT_KEYS = ["reportsCount", "reviewsCount", "changesUndone", "changesManual"] as const;
+const COUNT_KEYS = [
+  "reportsCount",
+  "reviewsCount",
+  "changesUndone",
+  "changesManual",
+  "changesQuarantined",
+] as const;
 
 function parseExpectedCounts(body: Record<string, unknown>): RevokeCounts | null {
   const raw = body.expected;
@@ -91,7 +97,7 @@ export async function POST(
   const expected = parseExpectedCounts(parsed.body);
   if (expected === null) {
     return NextResponse.json(
-      { error: "expected must carry the four counts of the confirmation" },
+      { error: "expected must carry the five counts of the confirmation" },
       { status: 400 },
     );
   }

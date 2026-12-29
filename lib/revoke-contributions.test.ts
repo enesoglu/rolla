@@ -138,6 +138,7 @@ describe("revokeContributions — reports, reviews, revisions and branches", () 
       reviewsCount: 1,
       changesUndone: 0,
       changesManual: 0,
+      changesQuarantined: 0,
       manualQuestions: [],
     });
 
@@ -152,6 +153,7 @@ describe("revokeContributions — reports, reviews, revisions and branches", () 
       reviewsReverted: 1,
       changesUndone: 0,
       changesManual: 0,
+      changesQuarantined: 0,
       manualQuestions: [],
     });
 
@@ -256,6 +258,7 @@ describe("revokeContributions — reports, reviews, revisions and branches", () 
       reviewsReverted: 0,
       changesUndone: 3,
       changesManual: 0,
+      changesQuarantined: 0,
       manualQuestions: [],
     });
 
@@ -334,6 +337,7 @@ describe("revokeContributions — reports, reviews, revisions and branches", () 
       reviewsReverted: 0,
       changesUndone: 0,
       changesManual: 0,
+      changesQuarantined: 0,
       manualQuestions: [],
     });
 
@@ -434,6 +438,7 @@ describe("revokeContributions — reports, reviews, revisions and branches", () 
       reviewsReverted: 4,
       changesUndone: 2,
       changesManual: 0,
+      changesQuarantined: 0,
       manualQuestions: [],
     });
 
@@ -529,6 +534,7 @@ describe("revokeContributions — reports, reviews, revisions and branches", () 
       reviewsReverted: 1,
       changesUndone: 0,
       changesManual: 3,
+      changesQuarantined: 0,
       manualQuestions: expectedManual,
     });
 
@@ -631,6 +637,7 @@ describe("revokeContributions — reports, reviews, revisions and branches", () 
       reviewsReverted: 0,
       changesUndone: 0,
       changesManual: 0,
+      changesQuarantined: 0,
       manualQuestions: [],
     });
 
@@ -693,6 +700,126 @@ describe("revokeContributions — reports, reviews, revisions and branches", () 
     for (const rev of finalReviews) {
       expect(rev.revertedAt).not.toBeNull();
     }
+  });
+});
+
+describe("revokeContributions — a revocation that pushes a question across the consensus", () => {
+  it("quarantines an active question the remaining verdicts now condemn, and records the revision", async () => {
+    const adminId = await createAdmin();
+    const badMember = await createUser();
+    const otherSound = await createUser();
+    const m1 = await createUser();
+    const m2 = await createUser();
+    const m3 = await createUser();
+
+    // Three broken (m1..m3) against two sound (badMember, otherSound): 3 < 2*2,
+    // so the question stays active. The sound verdicts go first, so no setup
+    // review can trip the quarantine before the tally is complete.
+    const q = await createQuestion("t", { status: "active" });
+    await recordReview({ userId: badMember, questionId: q, verdict: "sound" });
+    await recordReview({ userId: otherSound, questionId: q, verdict: "sound" });
+    await recordReview({ userId: m1, questionId: q, verdict: "broken" });
+    await recordReview({ userId: m2, questionId: q, verdict: "broken" });
+    await recordReview({ userId: m3, questionId: q, verdict: "broken" });
+
+    const preview = await previewRevokeContributions({ memberId: badMember, adminId });
+    expect(preview).toMatchObject({
+      status: "ok",
+      reviewsCount: 1,
+      changesUndone: 0,
+      changesManual: 0,
+      changesQuarantined: 1,
+    });
+
+    const result = await revokeContributions({ memberId: badMember, adminId });
+    expect(result).toEqual({
+      status: "revoked",
+      reportsReverted: 0,
+      reviewsReverted: 1,
+      changesUndone: 0,
+      changesManual: 0,
+      changesQuarantined: 1,
+      manualQuestions: [],
+    });
+
+    // The clue left the game pool ...
+    const [after] = await db.select().from(questions).where(eq(questions.id, q));
+    expect(after.status).toBe("quarantined");
+
+    // ... with exactly the trail a verdict submission would leave: the shared
+    // consensus write, so a later revocation can undo it by the same rule.
+    const [revision] = await db
+      .select()
+      .from(questionRevisions)
+      .where(eq(questionRevisions.questionId, q));
+    expect(revision).toMatchObject({
+      type: "status_changed",
+      before: { status: "active" },
+      after: { status: "quarantined" },
+      reason: "Üye konsensüsü: 3 hatalı, 1 sağlam hüküm.",
+      appliedByUserId: null,
+      revertedAt: null,
+    });
+  });
+
+  it("leaves a question alone whose remaining verdicts still miss the threshold, and one already out of play", async () => {
+    const adminId = await createAdmin();
+    const badMember = await createUser();
+    const m1 = await createUser();
+    const m2 = await createUser();
+    const m3 = await createUser();
+
+    // Two broken from others: removing badMember's sound verdict leaves
+    // 2 broken, 0 sound — below minBrokenVerdicts, so nothing is quarantined.
+    const qStays = await createQuestion("u", { status: "active" });
+    await recordReview({ userId: badMember, questionId: qStays, verdict: "sound" });
+    await recordReview({ userId: m1, questionId: qStays, verdict: "broken" });
+    await recordReview({ userId: m2, questionId: qStays, verdict: "broken" });
+
+    // Already quarantined by consensus (planted as the real write leaves it):
+    // removing the sound verdict changes nothing — it is out of the pool
+    // either way, and no second revision is recorded.
+    const qAlready = await createQuestion("v", { status: "quarantined" });
+    await db.insert(questionReviews).values([
+      { questionId: qAlready, userId: m1, verdict: "broken" },
+      { questionId: qAlready, userId: m2, verdict: "broken" },
+      { questionId: qAlready, userId: m3, verdict: "broken" },
+      { questionId: qAlready, userId: badMember, verdict: "sound" },
+    ]);
+    await db.insert(questionRevisions).values({
+      questionId: qAlready,
+      type: "status_changed",
+      before: { status: "active" },
+      after: { status: "quarantined" },
+      reason: "Üye konsensüsü: 3 hatalı, 0 sağlam hüküm.",
+      appliedByUserId: null,
+    });
+
+    const result = await revokeContributions({ memberId: badMember, adminId });
+    expect(result).toEqual({
+      status: "revoked",
+      reportsReverted: 0,
+      reviewsReverted: 2,
+      changesUndone: 0,
+      changesManual: 0,
+      changesQuarantined: 0,
+      manualQuestions: [],
+    });
+
+    const [qStaysAfter] = await db.select().from(questions).where(eq(questions.id, qStays));
+    expect(qStaysAfter.status).toBe("active");
+    expect(
+      await db.select().from(questionRevisions).where(eq(questionRevisions.questionId, qStays)),
+    ).toEqual([]);
+
+    const [qAlreadyAfter] = await db.select().from(questions).where(eq(questions.id, qAlready));
+    expect(qAlreadyAfter.status).toBe("quarantined");
+    const revisions = await db
+      .select()
+      .from(questionRevisions)
+      .where(eq(questionRevisions.questionId, qAlready));
+    expect(revisions).toHaveLength(1);
+    expect(revisions[0].revertedAt).toBeNull();
   });
 });
 
@@ -1101,6 +1228,7 @@ describe("revokeContributions — the manual list survives the response", () => 
       reviewsReverted: 0,
       changesUndone: 0,
       changesManual: 1,
+      changesQuarantined: 0,
       manualQuestions: first.manualQuestions,
     });
     expect(await previewRevokeContributions({ memberId: member, adminId })).toMatchObject({

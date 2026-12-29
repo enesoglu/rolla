@@ -19,6 +19,7 @@ export type RevokePreviewPayload = {
   reviewsCount: number;
   changesUndone: number;
   changesManual: number;
+  changesQuarantined: number;
   manualQuestions: ManualLookQuestion[];
 };
 
@@ -28,6 +29,7 @@ export type RevokeExecutePayload = {
   reviewsReverted: number;
   changesUndone: number;
   changesManual: number;
+  changesQuarantined: number;
   manualQuestions: ManualLookQuestion[];
 };
 
@@ -38,6 +40,7 @@ export type RevokePlanChangedPayload = {
   reviewsCount: number;
   changesUndone: number;
   changesManual: number;
+  changesQuarantined: number;
   manualQuestions: ManualLookQuestion[];
 };
 
@@ -87,7 +90,8 @@ export function parseRevokePreview(json: unknown): RevokePreviewPayload | null {
     !isNonNegativeInt(rec.reportsCount) ||
     !isNonNegativeInt(rec.reviewsCount) ||
     !isNonNegativeInt(rec.changesUndone) ||
-    !isNonNegativeInt(rec.changesManual)
+    !isNonNegativeInt(rec.changesManual) ||
+    !isNonNegativeInt(rec.changesQuarantined)
   ) {
     return null;
   }
@@ -103,6 +107,7 @@ export function parseRevokePreview(json: unknown): RevokePreviewPayload | null {
     reviewsCount: rec.reviewsCount,
     changesUndone: rec.changesUndone,
     changesManual: rec.changesManual,
+    changesQuarantined: rec.changesQuarantined,
     manualQuestions,
   };
 }
@@ -115,7 +120,8 @@ export function parseRevokeExecute(json: unknown): RevokeExecutePayload | null {
     !isNonNegativeInt(rec.reportsReverted) ||
     !isNonNegativeInt(rec.reviewsReverted) ||
     !isNonNegativeInt(rec.changesUndone) ||
-    !isNonNegativeInt(rec.changesManual)
+    !isNonNegativeInt(rec.changesManual) ||
+    !isNonNegativeInt(rec.changesQuarantined)
   ) {
     return null;
   }
@@ -128,6 +134,7 @@ export function parseRevokeExecute(json: unknown): RevokeExecutePayload | null {
     reviewsReverted: rec.reviewsReverted,
     changesUndone: rec.changesUndone,
     changesManual: rec.changesManual,
+    changesQuarantined: rec.changesQuarantined,
     manualQuestions,
   };
 }
@@ -182,7 +189,8 @@ export function parseRevokePlanChanged(json: unknown): RevokePlanChangedPayload 
     !isNonNegativeInt(rec.reportsCount) ||
     !isNonNegativeInt(rec.reviewsCount) ||
     !isNonNegativeInt(rec.changesUndone) ||
-    !isNonNegativeInt(rec.changesManual)
+    !isNonNegativeInt(rec.changesManual) ||
+    !isNonNegativeInt(rec.changesQuarantined)
   ) {
     return null;
   }
@@ -194,6 +202,7 @@ export function parseRevokePlanChanged(json: unknown): RevokePlanChangedPayload 
     reviewsCount: rec.reviewsCount,
     changesUndone: rec.changesUndone,
     changesManual: rec.changesManual,
+    changesQuarantined: rec.changesQuarantined,
     manualQuestions,
   };
 }

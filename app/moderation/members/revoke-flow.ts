@@ -111,6 +111,7 @@ export function createRevokeFlow(
             reviewsReverted: 0,
             changesUndone: 0,
             changesManual: previewResult.value.changesManual,
+            changesQuarantined: 0,
             manualQuestions: previewResult.value.manualQuestions,
           };
           lastOutcome = { memberId, displayName, result: { ok: true, value: payload } };
@@ -144,6 +145,7 @@ export function createRevokeFlow(
             reviewsCount: preview.reviewsCount,
             changesUndone: preview.changesUndone,
             changesManual: preview.changesManual,
+            changesQuarantined: preview.changesQuarantined,
           });
         } finally {
           submittingMemberId = null;
@@ -161,6 +163,7 @@ export function createRevokeFlow(
               reviewsCount: changed.reviewsCount,
               changesUndone: changed.changesUndone,
               changesManual: changed.changesManual,
+              changesQuarantined: changed.changesQuarantined,
               manualQuestions: changed.manualQuestions,
             },
             countsChanged: true,
