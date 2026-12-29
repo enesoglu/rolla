@@ -18,6 +18,7 @@ import {
   createSession,
   createUser,
   warmPool,
+  WRONG,
 } from "../../../tests/support/db-fixtures";
 import { POST } from "./route";
 
@@ -27,11 +28,18 @@ beforeAll(warmPool);
 beforeEach(() => authMock.mockReset());
 afterEach(cleanupFixtures);
 
-/** A player who has played a question, signed in. */
+/**
+ * A player who typed a wrong answer to a question, signed in — the outcome an
+ * alt-answer appeal defends, and a fine state for every other report type.
+ */
 async function playedQuestion() {
   const userId = await createUser();
   const questionId = await createQuestion("z");
   const sessionId = await createSession(userId, [{ questionId, letter: "z" }]);
+  await db
+    .update(gameAnswers)
+    .set({ outcome: "wrong", submittedAnswer: WRONG })
+    .where(eq(gameAnswers.sessionId, sessionId));
   authMock.mockResolvedValue({ user: { id: userId, role: "user" } });
   return { userId, questionId, sessionId };
 }
@@ -227,6 +235,40 @@ describe("POST /api/report — a note that is not text", () => {
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "note must be a string" });
     expect(await reportsFor(questionId)).toEqual([]);
+  });
+});
+
+describe("POST /api/report — an alt-answer appeal needs a wrong answer", () => {
+  it("rejects an appeal on a letter the player never answered with 400 and stores nothing", async () => {
+    const userId = await createUser();
+    const questionId = await createQuestion("z");
+    const sessionId = await createSession(userId, [{ questionId, letter: "z" }]);
+    authMock.mockResolvedValue({ user: { id: userId, role: "user" } });
+
+    const response = await post({
+      sessionId,
+      questionId,
+      type: "alt_answer_valid",
+      note: "never typed one",
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: "alt_answer_valid requires a wrong answer you typed",
+    });
+    expect(await reportsFor(questionId)).toEqual([]);
+  });
+
+  it("still accepts the other report types on an unanswered letter", async () => {
+    const userId = await createUser();
+    const questionId = await createQuestion("z");
+    const sessionId = await createSession(userId, [{ questionId, letter: "z" }]);
+    authMock.mockResolvedValue({ user: { id: userId, role: "user" } });
+
+    const response = await post({ sessionId, questionId, type: "bad_clue" });
+
+    expect(response.status).toBe(200);
+    expect(await reportsFor(questionId)).toHaveLength(1);
   });
 });
 

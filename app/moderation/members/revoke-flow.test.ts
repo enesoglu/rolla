@@ -12,6 +12,7 @@ const PREVIEW: RevokePreviewPayload = {
   reviewsCount: 12,
   changesUndone: 2,
   changesManual: 1,
+  changesQuarantined: 1,
   manualQuestions: [{ questionId: 44, locale: "tr" as const, letter: "i", clue: "Soğuk mevsim" }],
 };
 
@@ -21,6 +22,7 @@ const EXECUTED: RevokeExecutePayload = {
   reviewsReverted: 12,
   changesUndone: 2,
   changesManual: 1,
+  changesQuarantined: 1,
   manualQuestions: [{ questionId: 44, locale: "tr" as const, letter: "i", clue: "Soğuk mevsim" }],
 };
 
@@ -73,6 +75,7 @@ describe("createRevokeFlow", () => {
       reviewsCount: 12,
       changesUndone: 2,
       changesManual: 1,
+      changesQuarantined: 1,
     });
     expect(onRevoked).toHaveBeenCalledWith(EXECUTED);
     expect(flow.state.confirming).toBeNull();
@@ -121,6 +124,7 @@ describe("createRevokeFlow", () => {
         reviewsReverted: 0,
         changesUndone: 0,
         changesManual: 1,
+        changesQuarantined: 0,
         manualQuestions: PREVIEW.manualQuestions,
       },
     });
@@ -133,6 +137,7 @@ describe("createRevokeFlow", () => {
       reviewsCount: 12,
       changesUndone: 0,
       changesManual: 3,
+      changesQuarantined: 2,
       manualQuestions: [],
     };
     const fetchPreview = vi.fn(async () => ({ ok: true as const, value: PREVIEW }));
@@ -149,7 +154,13 @@ describe("createRevokeFlow", () => {
     expect(flow.state.confirming).toMatchObject({
       memberId: "u1",
       countsChanged: true,
-      preview: { reportsCount: 5, reviewsCount: 12, changesUndone: 0, changesManual: 3 },
+      preview: {
+        reportsCount: 5,
+        reviewsCount: 12,
+        changesUndone: 0,
+        changesManual: 3,
+        changesQuarantined: 2,
+      },
     });
 
     // Confirming again sends the NEW numbers.
@@ -160,6 +171,7 @@ describe("createRevokeFlow", () => {
       reviewsCount: 12,
       changesUndone: 0,
       changesManual: 3,
+      changesQuarantined: 2,
     });
   });
 });

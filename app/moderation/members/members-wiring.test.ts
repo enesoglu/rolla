@@ -22,6 +22,7 @@ const PREVIEW: RevokePreviewPayload = {
   reviewsCount: 1,
   changesUndone: 1,
   changesManual: 0,
+  changesQuarantined: 0,
   manualQuestions: [],
 };
 const EXECUTED: RevokeExecutePayload = {
@@ -30,6 +31,7 @@ const EXECUTED: RevokeExecutePayload = {
   reviewsReverted: 1,
   changesUndone: 1,
   changesManual: 0,
+  changesQuarantined: 0,
   manualQuestions: [],
 };
 
@@ -130,6 +132,7 @@ describe("focus through the members wiring", () => {
           reviewsCount: 1,
           changesUndone: 1,
           changesManual: 4,
+          changesQuarantined: 0,
           manualQuestions: [],
         },
       }),

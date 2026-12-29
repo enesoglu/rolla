@@ -25,6 +25,7 @@ describe("fetchRevokePreview", () => {
       reviewsCount: 9,
       changesUndone: 2,
       changesManual: 1,
+      changesQuarantined: 1,
       manualQuestions: [{ questionId: 12, locale: "tr" as const, letter: "k", clue: "Kitap rafı" }],
     };
 
@@ -87,15 +88,22 @@ describe("submitRevoke", () => {
       reviewsReverted: 5,
       changesUndone: 1,
       changesManual: 1,
+      changesQuarantined: 2,
       manualQuestions: [{ questionId: 7, locale: "tr" as const, letter: "ş", clue: "Yağmur siperi" }],
     };
 
-    const expected = { reportsCount: 3, reviewsCount: 5, changesUndone: 1, changesManual: 1 };
+    const expected = {
+      reportsCount: 3,
+      reviewsCount: 5,
+      changesUndone: 1,
+      changesManual: 1,
+      changesQuarantined: 2,
+    };
     const okFetch = vi.fn(async () => new Response(JSON.stringify(payload), { status: 200 }));
     expect(
       await submitRevoke("u1", expected, { fetchImpl: okFetch as unknown as typeof fetch }),
     ).toEqual({ ok: true, value: payload });
-    // The confirmation's four counts travel with the request.
+    // The confirmation's five counts travel with the request.
     const [, init] = okFetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({ expected });
 
@@ -108,13 +116,20 @@ describe("submitRevoke", () => {
   });
 
   it("hands the validated body of a 409 back as plan_changed, and refuses a garbled one", async () => {
-    const expected = { reportsCount: 1, reviewsCount: 0, changesUndone: 0, changesManual: 0 };
+    const expected = {
+      reportsCount: 1,
+      reviewsCount: 0,
+      changesUndone: 0,
+      changesManual: 0,
+      changesQuarantined: 0,
+    };
     const body = {
       status: "plan_changed",
       reportsCount: 1,
       reviewsCount: 0,
       changesUndone: 1,
       changesManual: 0,
+      changesQuarantined: 1,
       manualQuestions: [],
     };
     const changed = vi.fn(async () => new Response(JSON.stringify(body), { status: 409 }));

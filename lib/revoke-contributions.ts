@@ -3,7 +3,7 @@
  *
  * Preview and execution run the exact same decision function (`planRevocation`)
  * so the numbers shown in the confirmation panel are always computed by the
- * same rules that the transaction writes. The POST carries the four counts the
+ * same rules that the transaction writes. The POST carries the five counts the
  * admin saw; inside the transaction, after locking, they are compared with a
  * fresh plan and nothing is written when they differ.
  *
@@ -56,7 +56,7 @@ import type {
   RevisionType,
 } from "./moderation-types";
 import { PULL_VINDICATES } from "./report-credit";
-import type { Verdict } from "./review-queue";
+import { writeConsensusQuarantine, type Verdict } from "./review-queue";
 import type { Locale } from "./texts";
 
 /** How many times the lock set may grow before a revocation gives up. */
@@ -73,12 +73,19 @@ export type ManualLookQuestion = {
   clue: string;
 };
 
-/** The four numbers the confirmation shows; the POST must carry them back. */
+/** The five numbers the confirmation shows; the POST must carry them back. */
 export type RevokeCounts = {
   reportsCount: number;
   reviewsCount: number;
   changesUndone: number;
   changesManual: number;
+  /**
+   * Active questions the revocation itself pulls out of play: removing the
+   * member's `sound` verdict can leave the remaining live verdicts meeting the
+   * consensus (lib/moderation-thresholds.ts). Those get the same quarantine
+   * write a verdict submission would make (lib/review-queue.ts).
+   */
+  changesQuarantined: number;
 };
 
 export type RevokePreviewResult =
@@ -91,6 +98,7 @@ export type RevokePreviewResult =
       reviewsCount: number;
       changesUndone: number;
       changesManual: number;
+      changesQuarantined: number;
       manualQuestions: ManualLookQuestion[];
     }
   | { status: "not_found" }
@@ -103,6 +111,7 @@ export type RevokeContributionsResult =
       reviewsReverted: number;
       changesUndone: number;
       changesManual: number;
+      changesQuarantined: number;
       manualQuestions: ManualLookQuestion[];
     }
   | {
@@ -112,6 +121,7 @@ export type RevokeContributionsResult =
       changesUndone: 0;
       /** Derived from the database, so a repeat shows the same list as the first answer. */
       changesManual: number;
+      changesQuarantined: 0;
       manualQuestions: ManualLookQuestion[];
     }
   | ({ status: "plan_changed" } & RevokeCounts & { manualQuestions: ManualLookQuestion[] })
@@ -168,6 +178,13 @@ type PlannedWrite =
       normalizedAnswer: string;
       isCanonical: boolean;
       origin: AnswerOrigin;
+    }
+  | {
+      kind: "quarantine";
+      questionId: number;
+      beforeStatus: QuestionStatus;
+      broken: number;
+      sound: number;
     };
 
 type RevocationPlan = {
@@ -177,6 +194,7 @@ type RevocationPlan = {
   revertedRevisionIds: number[];
   changesUndone: number;
   changesManual: number;
+  changesQuarantined: number;
   manualQuestions: ManualLookQuestion[];
 };
 
@@ -298,6 +316,8 @@ function planRevocation(input: {
   memberLiveReportIds: ReadonlySet<number>;
   memberLiveReviewIds: readonly number[];
   brokenReviewQuestionIds: ReadonlySet<number>;
+  /** Questions where the member's live verdict is `sound`: removing it can push the question INTO quarantine. */
+  soundReviewQuestionIds: ReadonlySet<number>;
   sourceReports: ReadonlyMap<number, SourceReport>;
   remainingVerdictsByQuestion: ReadonlyMap<number, { broken: number; sound: number }>;
   consensus: Readonly<ReviewConsensusThresholds>;
@@ -310,6 +330,7 @@ function planRevocation(input: {
     memberLiveReportIds,
     memberLiveReviewIds,
     brokenReviewQuestionIds,
+    soundReviewQuestionIds,
     sourceReports,
     remainingVerdictsByQuestion,
     consensus,
@@ -345,8 +366,10 @@ function planRevocation(input: {
   const manualQuestionIds = new Set<number>();
   let changesUndone = 0;
   let changesManual = 0;
+  let changesQuarantined = 0;
 
-  const sortedQuestionIds = [...revisionsByQuestion.keys()].sort((a, b) => a - b);
+  const sortedQuestionIds = [...new Set([...revisionsByQuestion.keys(), ...soundReviewQuestionIds])]
+    .sort((a, b) => a - b);
 
   for (const questionId of sortedQuestionIds) {
     const question = questionsById.get(questionId);
@@ -565,6 +588,26 @@ function planRevocation(input: {
         }
       }
     }
+    // Removing the member's `sound` verdict can push the remaining live
+    // verdicts across the consensus threshold. The question then gets the same
+    // quarantine write a verdict submission would make (lib/review-queue.ts),
+    // on the status the undos above left behind — so a question a revocation
+    // returns to the pool is judged like any other, not left active while it
+    // already meets the rule (and out of the triage signal, which assumes a
+    // question that met the consensus was pulled).
+    if (soundReviewQuestionIds.has(questionId) && working.status === "active") {
+      const remaining = remainingVerdictsByQuestion.get(questionId) ?? { broken: 0, sound: 0 };
+      if (isConsensusMet(remaining.broken, remaining.sound, consensus)) {
+        writes.push({
+          kind: "quarantine",
+          questionId,
+          beforeStatus: working.status,
+          broken: remaining.broken,
+          sound: remaining.sound,
+        });
+        changesQuarantined += 1;
+      }
+    }
   }
 
   const manualQuestions = toManualQuestions(manualQuestionIds, questionsById);
@@ -576,6 +619,7 @@ function planRevocation(input: {
     revertedRevisionIds,
     changesUndone,
     changesManual,
+    changesQuarantined,
     manualQuestions,
   };
 }
@@ -670,6 +714,9 @@ async function buildPlan(
   const brokenReviewQuestionIds = new Set(
     memberLiveReviews.filter((r) => r.verdict === "broken").map((r) => r.questionId),
   );
+  const soundReviewQuestionIds = new Set(
+    memberLiveReviews.filter((r) => r.verdict === "sound").map((r) => r.questionId),
+  );
 
   const affectedQuestionIds = [...questionsById.keys()];
   if (affectedQuestionIds.length === 0) {
@@ -680,6 +727,7 @@ async function buildPlan(
       revertedRevisionIds: [],
       changesUndone: 0,
       changesManual: 0,
+      changesQuarantined: 0,
       manualQuestions: [],
     };
   }
@@ -736,7 +784,7 @@ async function buildPlan(
 
   const remainingVerdictsByQuestion = await tallyRemainingVerdicts(
     executor,
-    [...brokenReviewQuestionIds],
+    [...new Set([...brokenReviewQuestionIds, ...soundReviewQuestionIds])],
     memberId,
   );
 
@@ -748,6 +796,7 @@ async function buildPlan(
     memberLiveReportIds,
     memberLiveReviewIds,
     brokenReviewQuestionIds,
+    soundReviewQuestionIds,
     sourceReports,
     remainingVerdictsByQuestion,
     consensus,
@@ -911,6 +960,7 @@ export async function previewRevokeContributions(input: {
       reviewsCount: 0,
       changesUndone: 0,
       changesManual: manual.changesManual,
+      changesQuarantined: 0,
       manualQuestions: manual.manualQuestions,
     };
   }
@@ -928,6 +978,7 @@ export async function previewRevokeContributions(input: {
     reviewsCount: plan.liveReviewIds.length,
     changesUndone: plan.changesUndone,
     changesManual: plan.changesManual,
+    changesQuarantined: plan.changesQuarantined,
     manualQuestions: plan.manualQuestions,
   };
 }
@@ -1053,6 +1104,7 @@ async function revokeLocked(
       reviewsReverted: 0,
       changesUndone: 0,
       changesManual: manual.changesManual,
+      changesQuarantined: 0,
       manualQuestions: manual.manualQuestions,
     };
   }
@@ -1089,7 +1141,8 @@ async function revokeLocked(
     (expected.reportsCount !== plan.liveReportIds.length ||
       expected.reviewsCount !== plan.liveReviewIds.length ||
       expected.changesUndone !== plan.changesUndone ||
-      expected.changesManual !== plan.changesManual)
+      expected.changesManual !== plan.changesManual ||
+      expected.changesQuarantined !== plan.changesQuarantined)
   ) {
     return {
       status: "plan_changed",
@@ -1097,6 +1150,7 @@ async function revokeLocked(
       reviewsCount: plan.liveReviewIds.length,
       changesUndone: plan.changesUndone,
       changesManual: plan.changesManual,
+      changesQuarantined: plan.changesQuarantined,
       manualQuestions: plan.manualQuestions,
     };
   }
@@ -1147,6 +1201,9 @@ async function revokeLocked(
           origin: write.origin,
         });
         break;
+      case "quarantine":
+        await writeConsensusQuarantine(tx, write);
+        break;
     }
   }
 
@@ -1165,6 +1222,7 @@ async function revokeLocked(
     reviewsReverted: revertedReviews.length,
     changesUndone: plan.changesUndone,
     changesManual: plan.changesManual,
+    changesQuarantined: plan.changesQuarantined,
     manualQuestions: plan.manualQuestions,
   };
 }

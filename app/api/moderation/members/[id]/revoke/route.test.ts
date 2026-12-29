@@ -60,7 +60,13 @@ function callGet(memberId: string) {
   return GET(request, { params: Promise.resolve({ id: memberId }) });
 }
 
-const NO_CHANGES = { reportsCount: 0, reviewsCount: 0, changesUndone: 0, changesManual: 0 };
+const NO_CHANGES = {
+  reportsCount: 0,
+  reviewsCount: 0,
+  changesUndone: 0,
+  changesManual: 0,
+  changesQuarantined: 0,
+};
 const confirmed = (expected: Record<string, number> = NO_CHANGES) =>
   JSON.stringify({ expected });
 
@@ -208,6 +214,7 @@ describe("GET & POST /api/moderation/members/[id]/revoke — preview, revocation
       reviewsCount: 1,
       changesUndone: 1,
       changesManual: 1,
+      changesQuarantined: 0,
       manualQuestions: [{ questionId: qManual, locale: "tr" as const, letter: "b", clue: "test ipucu" }],
     });
 
@@ -217,7 +224,13 @@ describe("GET & POST /api/moderation/members/[id]/revoke — preview, revocation
 
     const firstPost = await callPost(
       badMember,
-      confirmed({ reportsCount: 2, reviewsCount: 1, changesUndone: 1, changesManual: 1 }),
+      confirmed({
+        reportsCount: 2,
+        reviewsCount: 1,
+        changesUndone: 1,
+        changesManual: 1,
+        changesQuarantined: 0,
+      }),
     );
     expect(firstPost.status).toBe(200);
     expect(await firstPost.json()).toEqual({
@@ -226,6 +239,7 @@ describe("GET & POST /api/moderation/members/[id]/revoke — preview, revocation
       reviewsReverted: 1,
       changesUndone: 1,
       changesManual: 1,
+      changesQuarantined: 0,
       manualQuestions: [{ questionId: qManual, locale: "tr" as const, letter: "b", clue: "test ipucu" }],
     });
 
@@ -248,13 +262,14 @@ describe("GET & POST /api/moderation/members/[id]/revoke — preview, revocation
       reviewsReverted: 0,
       changesUndone: 0,
       changesManual: 1,
+      changesQuarantined: 0,
       manualQuestions,
     });
     const againPreview = await (await callGet(badMember)).json();
     expect(againPreview).toMatchObject({ alreadyRevoked: true, changesManual: 1, manualQuestions });
   });
 
-  it("refuses a POST without the four confirmed counts with 400 and writes nothing", async () => {
+  it("refuses a POST without the five confirmed counts with 400 and writes nothing", async () => {
     const adminId = await createAdmin();
     const target = await createUser();
     const q = await createQuestion("z", { status: "active" });
@@ -265,6 +280,9 @@ describe("GET & POST /api/moderation/members/[id]/revoke — preview, revocation
       "{}",
       JSON.stringify({ expected: null }),
       JSON.stringify({ expected: { reportsCount: 1 } }),
+      JSON.stringify({
+        expected: { reportsCount: 0, reviewsCount: 0, changesUndone: 0, changesManual: 0 },
+      }),
       JSON.stringify({ expected: { ...NO_CHANGES, changesManual: -1 } }),
       JSON.stringify({ expected: { ...NO_CHANGES, changesManual: "0" } }),
     ]) {
@@ -296,6 +314,7 @@ describe("GET & POST /api/moderation/members/[id]/revoke — preview, revocation
         reviewsCount: preview.reviewsCount,
         changesUndone: preview.changesUndone,
         changesManual: preview.changesManual,
+        changesQuarantined: preview.changesQuarantined,
       }),
     );
     expect(stale.status).toBe(409);
@@ -318,7 +337,13 @@ describe("GET & POST /api/moderation/members/[id]/revoke — preview, revocation
     // Confirming the new counts goes through.
     const fresh = await callPost(
       member,
-      confirmed({ reportsCount: 1, reviewsCount: 0, changesUndone: 1, changesManual: 0 }),
+      confirmed({
+        reportsCount: 1,
+        reviewsCount: 0,
+        changesUndone: 1,
+        changesManual: 0,
+        changesQuarantined: 0,
+      }),
     );
     expect(fresh.status).toBe(200);
     expect(await fresh.json()).toMatchObject({ status: "revoked", changesUndone: 1 });

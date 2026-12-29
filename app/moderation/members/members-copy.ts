@@ -78,19 +78,20 @@ export function revokeConfirmationHeading(displayName: string): string {
 }
 
 /**
- * Summarizes the four server-counted numbers before confirmation and notes that
+ * Summarizes the five server-counted numbers before confirmation and notes that
  * the member's account stays open.
  */
 export function revokeConfirmationSummary(
   preview: Pick<
     RevokePreviewPayload,
-    "reportsCount" | "reviewsCount" | "changesUndone" | "changesManual"
+    "reportsCount" | "reviewsCount" | "changesUndone" | "changesManual" | "changesQuarantined"
   >,
 ): string {
   return (
     `${preview.reportsCount} bildirim ve ${preview.reviewsCount} inceleme geri alınır; ` +
     `${preview.changesUndone} soru değişikliği eski hâline döner, ` +
-    `${preview.changesManual} soru değişikliği sonradan değiştiği için elle incelemeye bırakılır. ` +
+    `${preview.changesManual} soru değişikliği sonradan değiştiği için elle incelemeye bırakılır ` +
+    `ve ${preview.changesQuarantined} soru, kalan hükümler üye konsensüsüne ulaştığı için karantinaya alınır. ` +
     `Üyenin hesabı açık kalır.`
   );
 }
@@ -120,7 +121,8 @@ export function describeRevokeOutcome(outcome: RevokeOutcome): RevokeFeedback {
         `${displayName} adlı üyenin katkıları geri alındı: ` +
         `${value.reportsReverted} bildirim, ${value.reviewsReverted} inceleme ve ` +
         `${value.changesUndone} soru değişikliği geri alındı; ` +
-        `${value.changesManual} soru değişikliği elle incelemeye bırakıldı.`,
+        `${value.changesManual} soru değişikliği elle incelemeye bırakıldı. ` +
+        `${value.changesQuarantined} soru, kalan hükümler üye konsensüsüne ulaştığı için karantinaya alındı.`,
       manualQuestions: value.manualQuestions,
     };
   }

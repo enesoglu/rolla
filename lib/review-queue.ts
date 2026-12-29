@@ -33,6 +33,7 @@ import {
   REVIEW_CONSENSUS,
   type ReviewConsensusThresholds,
 } from "./moderation-thresholds";
+import type { QuestionStatus } from "./moderation-types";
 import type { Locale } from "./texts";
 
 /** The three verdicts a member can submit; `"unsure"` carries no penalty. */
@@ -245,6 +246,44 @@ export type RecordReviewResult =
   | { status: "member_revoked" };
 
 /**
+ * The consensus quarantine write: moves the question to `quarantined` and
+ * records the `status_changed` revision that says why. Shared by
+ * `recordReview` (a verdict crossed the threshold) and the contribution
+ * revocation (lib/revoke-contributions.ts: removing a `sound` verdict did), so
+ * the two can never leave a different trail. Returns the new revision's id.
+ */
+export async function writeConsensusQuarantine(
+  executor: DbExecutor,
+  input: {
+    questionId: number;
+    /** The status the row carries right before this write; recorded as `before`. */
+    beforeStatus: QuestionStatus;
+    broken: number;
+    sound: number;
+  },
+): Promise<number> {
+  await executor
+    .update(questions)
+    .set({ status: "quarantined" })
+    .where(eq(questions.id, input.questionId));
+
+  const [revision] = await executor
+    .insert(questionRevisions)
+    .values({
+      questionId: input.questionId,
+      type: "status_changed",
+      before: { status: input.beforeStatus },
+      after: { status: "quarantined" },
+      // Reason is shown in the moderation UI history.
+      reason: `Üye konsensüsü: ${input.broken} hatalı, ${input.sound} sağlam hüküm.`,
+      // appliedByUserId is intentionally null for automated consensus.
+    })
+    .returning({ id: questionRevisions.id });
+
+  return revision.id;
+}
+
+/**
  * Records a verdict and applies consensus quarantine in one transaction.
  *
  * LOCK ORDER: `questions` (`FOR NO KEY UPDATE`) -> `users` (`FOR SHARE`),
@@ -301,21 +340,13 @@ export async function recordReview(input: {
       return { status: "recorded" };
     }
 
-    await tx.update(questions).set({ status: "quarantined" }).where(eq(questions.id, questionId));
+    const revisionId = await writeConsensusQuarantine(tx, {
+      questionId,
+      beforeStatus: question.status,
+      broken: live.broken,
+      sound: live.sound,
+    });
 
-    const [revision] = await tx
-      .insert(questionRevisions)
-      .values({
-        questionId,
-        type: "status_changed",
-        before: { status: question.status },
-        after: { status: "quarantined" },
-        // Reason is shown in the moderation UI history.
-        reason: `Üye konsensüsü: ${live.broken} hatalı, ${live.sound} sağlam hüküm.`,
-        // appliedByUserId is intentionally null for automated consensus.
-      })
-      .returning({ id: questionRevisions.id });
-
-    return { status: "quarantined", revisionId: revision.id };
+    return { status: "quarantined", revisionId };
   });
 }

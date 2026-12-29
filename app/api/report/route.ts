@@ -102,16 +102,34 @@ export async function POST(request: Request) {
     );
   }
 
+  const reportKind = body.type;
+
   /**
-   * The check above is only a cheap early refusal; revocation can commit
-   * between it and the insert. So the insert runs in a transaction that first
+   * "My answer was correct too" can only appeal an answer that exists: the
+   * form offers it solely for a wrong outcome with a typed answer
+   * (app/play/report-controls.tsx). The endpoint decides by the same rule, so
+   * an appeal on a passed or unanswered letter never reaches the queue with a
+   * null `user_typed_answer` a moderator cannot resolve.
+   */
+  if (
+    reportKind === "alt_answer_valid" &&
+    !(played.outcome === "wrong" && Boolean(played.submittedAnswer))
+  ) {
+    return NextResponse.json(
+      { error: "alt_answer_valid requires a wrong answer you typed" },
+      { status: 400 },
+    );
+  }
+
+  /**
+   * The checks above are only cheap early refusals; revocation can commit
+   * between them and the insert. So the insert runs in a transaction that first
    * takes the member's `users` row FOR KEY SHARE, which a revocation (FOR UPDATE
    * on the same row) cannot overlap, and looks again. Not FOR SHARE: that would
    * also block the counter update of a moderator who holds the very report an
    * `ON CONFLICT` insert of ours waits for, and the two would deadlock. A pending report has no
    * revision, so it needs no question lock.
    */
-  const reportKind = body.type;
   const inserted = await db.transaction(async (tx) => {
     const [locked] = await tx
       .select({ contributionsRevokedAt: users.contributionsRevokedAt })
