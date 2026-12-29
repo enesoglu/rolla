@@ -22,6 +22,7 @@ import { GAME_DURATION_MS } from "./countdown";
 import { db } from "./db";
 import { finishGame } from "./finish-game";
 import { recordAnswer, SERVER_GAME_GRACE_MS } from "./record-answer";
+import { findRunningGame } from "./running-game";
 
 beforeAll(warmPool);
 afterEach(cleanupFixtures);
@@ -142,6 +143,39 @@ describe("recordAnswer — submitting the same answer twice increments counters 
 });
 
 describe("recordAnswer — valid flows", () => {
+  it("enforces alphabet order across passes, retries and wrapping", async () => {
+    const userId = await createUser();
+    const bId = await createQuestion("b");
+    const aId = await createQuestion("a");
+    const sessionId = await createSession(userId, [
+      { questionId: bId, letter: "b" },
+      { questionId: aId, letter: "a" },
+    ]);
+    const a = { userId, sessionId, questionId: aId };
+    const b = { userId, sessionId, questionId: bId };
+
+    expect(await submit(b, RIGHT)).toEqual({ status: "out_of_turn" });
+    expect(await storedRow(b)).toMatchObject({ outcome: "unanswered", answeredAt: null });
+    expect(await statsFor(bId)).toMatchObject({ hasRow: false, rejectedTotal: 0 });
+
+    expect(await pass(a)).toEqual({ status: "ok", outcome: "passed" });
+    // Simulate the database clock stepping back before B is submitted.
+    await backdateAnsweredAt(a, -5);
+    const firstPassAt = (await storedRow(a)).answeredAt;
+    expect(await pass(a)).toEqual({ status: "ok", outcome: "passed" });
+    expect((await storedRow(a)).answeredAt).toEqual(firstPassAt);
+    expect(await submit(a, RIGHT)).toEqual({ status: "out_of_turn" });
+
+    expect(await submit(b, RIGHT)).toEqual({ status: "ok", outcome: "correct" });
+    expect(await findRunningGame({ userId, guestKeyHash: null }, "tr")).toMatchObject({
+      lastLetter: "b",
+    });
+    expect(await submit(b, RIGHT)).toEqual({ status: "ok", outcome: "correct" });
+    expect(await submit(a, RIGHT)).toEqual({ status: "ok", outcome: "correct" });
+    expect(await counters(aId)).toMatchObject({ shown: 1, passed: 1, correct: 1 });
+    expect(await counters(bId)).toMatchObject({ shown: 1, correct: 1 });
+  });
+
   it("pass then correct answer: passed 1, correct 1, shown 1", async () => {
     const f = await createFixture();
 
@@ -496,6 +530,26 @@ describe("recordAnswer — avg_answer_ms is not lost under concurrency", () => {
   });
 });
 
+it("commits an answer and updates statistics when the weighted timing sum exceeds int32", async () => {
+  const f = await createFixture();
+  await db.insert(questionStats).values({
+    questionId: f.questionId,
+    shown: 8_600,
+    correct: 4_000,
+    wrong: 4_600,
+    avgAnswerMs: 250_000,
+  });
+
+  expect(await submit(f, RIGHT)).toEqual({ status: "ok", outcome: "correct" });
+
+  const row = await storedRow(f);
+  expect(row.outcome).toBe("correct");
+  expect(await counters(f.questionId)).toMatchObject({ shown: 8_601, correct: 4_001, wrong: 4_600 });
+  expect(await avgAnswerMs(f.questionId)).toBe(
+    Math.round((250_000 * 8_600 + row.elapsedMs!) / 8_601),
+  );
+});
+
 describe("recordAnswer — finished and expired sessions", () => {
   it("once finished, neither answers nor passes are accepted; counters and row stay untouched", async () => {
     const f = await createFixture();
@@ -549,7 +603,7 @@ describe("recordAnswer — finished and expired sessions", () => {
     expect((await storedRow(f)).outcome).toBe("correct");
   });
 
-  it("inside-tx endedAt check with FOR SHARE rejects an answer when finish commits mid-flight", async () => {
+  it("rejects an answer after waiting for a concurrent finish to commit", async () => {
     const f = await createFixture();
 
     let releaseFinish!: () => void;
@@ -562,8 +616,8 @@ describe("recordAnswer — finished and expired sessions", () => {
     });
 
     // Hold an exclusive lock on game_sessions while setting ended_at (uncommitted).
-    // recordAnswer's initial plain SELECT sees ended_at IS NULL, then blocks on
-    // SELECT ... FOR SHARE inside its transaction until this transaction commits.
+    // recordAnswer's initial lookup can read the session, then its row lock
+    // waits until this transaction commits.
     const finishingTx = db.transaction(async (tx) => {
       await tx
         .update(gameSessions)
@@ -575,7 +629,7 @@ describe("recordAnswer — finished and expired sessions", () => {
 
     await lockHeld;
     const answerPromise = submit(f, RIGHT);
-    // Give recordAnswer time to pass its initial SELECT and block on FOR SHARE.
+    // Give recordAnswer time to pass its initial SELECT and wait for the lock.
     await sleep(50);
     releaseFinish();
 

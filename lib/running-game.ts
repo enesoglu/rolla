@@ -8,7 +8,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { gameAnswers, gameSessions, questions } from "../db/schema";
 import type { GameAnswerOutcome } from "./answer";
 import { GAME_DURATION_MS } from "./countdown";
-import type { GameLocale, GameOwner } from "./create-game";
+import { gameAnswerTouchOrder, type GameLocale, type GameOwner } from "./create-game";
 import { db } from "./db";
 
 export type RunningGame = {
@@ -58,17 +58,14 @@ export async function findRunningGame(
     })
     .from(gameAnswers)
     .innerJoin(questions, eq(gameAnswers.questionId, questions.id))
-    .where(eq(gameAnswers.sessionId, session.id));
-
-  let last: (typeof rows)[number] | null = null;
-  for (const row of rows) {
-    if (row.answeredAt && (!last?.answeredAt || row.answeredAt > last.answeredAt)) last = row;
-  }
+    .where(eq(gameAnswers.sessionId, session.id))
+    .orderBy(...gameAnswerTouchOrder);
+  const [last] = rows;
 
   return {
     sessionId: session.id,
     elapsedMs: session.elapsedMs,
-    lastLetter: last?.letter ?? null,
+    lastLetter: last?.answeredAt ? last.letter : null,
     questions: rows.map(({ questionId, letter, clue, outcome }) => ({
       questionId,
       letter,

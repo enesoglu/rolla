@@ -54,6 +54,9 @@ export async function POST(request: Request) {
   if (result.status === "finished") {
     return NextResponse.json({ error: "Game has already ended" }, { status: 409 });
   }
+  if (result.status === "out_of_turn") {
+    return NextResponse.json({ error: "Question is not the current turn" }, { status: 409 });
+  }
 
   return NextResponse.json({ outcome: result.outcome });
 }
