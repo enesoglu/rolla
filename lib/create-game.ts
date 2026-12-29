@@ -8,6 +8,8 @@
  * increments only when a question first resolves in a session
  * (lib/record-answer.ts).
  */
+import { desc, sql } from "drizzle-orm";
+
 import { gameAnswers, gameSessions, locale as localeEnum } from "../db/schema";
 import { db } from "./db";
 
@@ -15,6 +17,12 @@ export type SelectedQuestion = { id: number; letter: string };
 
 /** Pool locale; derived from the DB enum so valid values stay in sync. */
 export type GameLocale = (typeof localeEnum.enumValues)[number];
+
+/** Use database timestamp precision and break ties consistently for existing games. */
+export const gameAnswerTouchOrder = [
+  sql`${gameAnswers.answeredAt} desc nulls last`,
+  desc(gameAnswers.id),
+] as const;
 
 /**
  * Who a game belongs to: a signed-in user (`userId`) or a guest

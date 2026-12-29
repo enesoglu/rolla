@@ -61,7 +61,7 @@ export async function finishGame(input: {
   if (!ownsSession(owner, session)) return { status: "forbidden" };
 
   const { rows, summary, durationSeconds } = await db.transaction(async (tx) => {
-    // Lock the session row FOR UPDATE so concurrent `recordAnswer` (`FOR SHARE`)
+    // Lock the session row FOR UPDATE so concurrent `recordAnswer`
     // calls either finish before we read `game_answers` or wait and see `endedAt`
     // set, and concurrent `finishGame` calls serialize idempotently.
     const [locked] = await tx
