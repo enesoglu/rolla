@@ -13,4 +13,27 @@ describe("guest fuse", () => {
     now += 60_000;
     expect(fuse.record()).toBe(false);
   });
+
+  it("releases a reserved slot once and only within the same minute", () => {
+    let now = Date.UTC(2026, 11, 14, 12, 0, 5);
+    const fuse = createGuestFuse(() => now);
+    const slots = Array.from({ length: GUEST_GAMES_PER_MINUTE_FUSE }, () => fuse.reserve());
+    expect(slots.every((slot) => slot.ok)).toBe(true);
+
+    const last = slots[slots.length - 1];
+    if (!last.ok) throw new Error("expected reservation");
+    last.release();
+    last.release();
+
+    const replacement = fuse.reserve();
+    expect(replacement.ok).toBe(true);
+    expect(fuse.reserve().ok).toBe(false);
+
+    now += 60_000;
+    const nextWindow = Array.from({ length: GUEST_GAMES_PER_MINUTE_FUSE }, () => fuse.reserve());
+    expect(nextWindow.every((slot) => slot.ok)).toBe(true);
+    if (!replacement.ok) throw new Error("expected reservation");
+    replacement.release();
+    expect(fuse.reserve().ok).toBe(false);
+  });
 });

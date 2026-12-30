@@ -60,7 +60,8 @@ export function clientIp(request: Request): string {
     warnMissingHeaderOnce();
     return "unknown";
   }
-  return ip.includes(":") ? ipv6Slash64(ip) : ip;
+  if (!ip.includes(":")) return ip;
+  return extractMappedIpv4(ip) ?? ipv6Slash64(ip);
 }
 
 let warnedMissingHeader = false;
@@ -70,6 +71,86 @@ function warnMissingHeaderOnce(): void {
   if (warnedMissingHeader || process.env.NODE_ENV !== "production") return;
   warnedMissingHeader = true;
   console.warn("[guest] x-rolla-client-ip header missing: all guests share one rate-limit bucket. Check the reverse proxy config.");
+}
+
+function parseHexGroup(group: string): number | null {
+  if (!/^[0-9a-fA-F]{1,4}$/.test(group)) return null;
+  return Number.parseInt(group, 16);
+}
+
+function parseIpv4Tail(segment: string): [number, number] | null {
+  const octets = segment.split(".");
+  if (octets.length !== 4) return null;
+  const nums: number[] = [];
+  for (const octet of octets) {
+    if (!/^(?:0|[1-9]\d{0,2})$/.test(octet)) return null;
+    const n = Number(octet);
+    if (n > 255) return null;
+    nums.push(n);
+  }
+  return [(nums[0] << 8) | nums[1], (nums[2] << 8) | nums[3]];
+}
+
+function parseIpv6Groups(ip: string): number[] | null {
+  const parts = ip.split("::");
+  if (parts.length > 2) return null;
+
+  const [head, tail] = parts;
+  const headRaw = head ? head.split(":") : [];
+  const tailRaw = tail === undefined ? [] : tail ? tail.split(":") : [];
+
+  let ipv4Tail: [number, number] | null = null;
+  const lastPart = tail === undefined ? headRaw : tailRaw;
+  if (lastPart.length > 0 && lastPart[lastPart.length - 1].includes(".")) {
+    ipv4Tail = parseIpv4Tail(lastPart.pop()!);
+    if (ipv4Tail === null) return null;
+  }
+
+  const headNums: number[] = [];
+  for (const g of headRaw) {
+    const n = parseHexGroup(g);
+    if (n === null) return null;
+    headNums.push(n);
+  }
+  const tailNums: number[] = [];
+  for (const g of tailRaw) {
+    const n = parseHexGroup(g);
+    if (n === null) return null;
+    tailNums.push(n);
+  }
+  if (ipv4Tail !== null) {
+    (tail === undefined ? headNums : tailNums).push(...ipv4Tail);
+  }
+
+  if (tail === undefined) {
+    return headNums.length === 8 ? headNums : null;
+  }
+  const missing = 8 - headNums.length - tailNums.length;
+  if (missing < 1) return null;
+  return [...headNums, ...Array<number>(missing).fill(0), ...tailNums];
+}
+
+/**
+ * Canonicalizes an IPv4-mapped IPv6 address (`::ffff:0:0/96`, dotted-quad or
+ * pure hex) to its IPv4 address so distinct IPv4 clients do not collide in
+ * `0:0:0:0::/64`.
+ */
+function extractMappedIpv4(ip: string): string | null {
+  const groups = parseIpv6Groups(ip);
+  if (groups === null) return null;
+  if (
+    groups[0] !== 0 ||
+    groups[1] !== 0 ||
+    groups[2] !== 0 ||
+    groups[3] !== 0 ||
+    groups[4] !== 0 ||
+    groups[5] !== 0xffff
+  ) {
+    return null;
+  }
+  const hi = groups[6];
+  const lo = groups[7];
+  return `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
 }
 
 /**
