@@ -24,6 +24,7 @@ import { INITIAL_ROW_REPORT_STATE, type RowReportState } from "./report-controls
 
 const GAME_ONE: StartedGame = {
   sessionId: 10,
+  elapsedMs: 0,
   questions: [
     { questionId: 1, letter: "a", clue: "İlk harf ipucu" },
     { questionId: 2, letter: "b", clue: "İkinci harf ipucu" },
@@ -32,6 +33,7 @@ const GAME_ONE: StartedGame = {
 
 const GAME_TWO: StartedGame = {
   sessionId: 20,
+  elapsedMs: 0,
   questions: [
     { questionId: 3, letter: "ç", clue: "Yeni oyun ç ipucu" },
     { questionId: 4, letter: "d", clue: "Yeni oyun d ipucu" },

@@ -1,7 +1,6 @@
 /**
- * Disposable fixtures for DB tests. Tests write to the REAL development
- * database, which may also hold real play telemetry — so each test creates its
- * own user/question/session and deletes ONLY those rows.
+ * Disposable fixtures for DB tests sharing the suite's throwaway database.
+ * Each test creates and deletes its own users, questions, and sessions.
  *
  * Questions are `draft`: games only pick `active` questions, so a real game
  * can never draw them. `question_stats` / `rejected_answers` / `accepted_answers`

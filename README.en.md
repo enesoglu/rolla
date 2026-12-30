@@ -83,7 +83,7 @@ Other scripts: `npm run build`, `npm start`, `npm run db:generate`, `npm run db:
 npm test
 ```
 
-Runs the Vitest suite. Database tests require the local PostgreSQL instance from step 2 with migrations applied. A safety guard (`tests/support/database-guard.ts`) refuses to run when `NODE_ENV=production` or when `DATABASE_URL` points anywhere other than localhost, a loopback address, or a Unix socket.
+Runs the Vitest suite. Database tests use throwaway databases and apply migrations at setup. The user in `DATABASE_URL` needs permission to create databases on the local PostgreSQL instance from step 2. A safety guard (`tests/support/database-guard.ts`) refuses to run database tests when `NODE_ENV=production` or when `DATABASE_URL` points anywhere other than localhost, a loopback address, or a Unix socket.
 
 ## Data tools (`tools/`)
 

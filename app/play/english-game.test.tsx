@@ -399,6 +399,7 @@ describe("game start", () => {
       return new Response(
         JSON.stringify({
           sessionId: 1,
+          elapsedMs: 0,
           questions: [
             { questionId: 1, letter: "w", clue: "c" },
             { questionId: 2, letter: "j", clue: "c" },
@@ -515,6 +516,7 @@ describe("early finish command", () => {
         ok: true,
         game: {
           sessionId: 42,
+          elapsedMs: 0,
           questions: [
             { questionId: 1, letter: "a", clue: "c1" },
             { questionId: 2, letter: "b", clue: "c2" },

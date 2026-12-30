@@ -1,8 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
-import { locale as localeEnum, questions } from "../../../db/schema";
-import { createGameSession, type GameLocale } from "../../../lib/create-game";
+import { gameSessions, locale as localeEnum, questions } from "../../../db/schema";
+import { createGameSession, gameElapsedMs, type GameLocale } from "../../../lib/create-game";
 import { db } from "../../../lib/db";
 import { guestCookie } from "../../../lib/guest";
 import { guestFuse } from "../../../lib/guest-fuse";
@@ -86,21 +86,18 @@ export async function POST(request: Request) {
       { status: 503 },
     );
   }
-  const sessionId = await createGameSession(
+  const game = await createGameSession(
     gate.owner.userId,
     selected,
     gameLocale,
     gate.owner.guestKeyHash,
   );
 
-  const response = NextResponse.json({
-    sessionId,
-    questions: selected.map((q) => ({
-      questionId: q.id,
-      letter: q.letter,
-      clue: q.clue,
-    })),
-  });
+  const [{ elapsedMs }] = await db
+    .select({ elapsedMs: gameElapsedMs })
+    .from(gameSessions)
+    .where(eq(gameSessions.id, game.sessionId));
+  const response = NextResponse.json({ ...game, elapsedMs });
   if (gate.newGuestKey) {
     const cookie = guestCookie(gate.newGuestKey);
     response.cookies.set(cookie.name, cookie.value, cookie.options);

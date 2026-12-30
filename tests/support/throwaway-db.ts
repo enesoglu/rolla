@@ -15,10 +15,9 @@
  */
 import "dotenv/config";
 import { randomBytes } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client } from "pg";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
@@ -52,7 +51,10 @@ function databaseName(label: string): string {
  * Creates a throwaway database. Throws if creation fails (e.g. missing test
  * user privileges); attempts to drop partially created databases on failure.
  */
-export async function createThrowawayDatabase(label: string): Promise<ThrowawayDb> {
+export async function createThrowawayDatabase(
+  label: string,
+  migrationsFolder = MIGRATIONS_DIR,
+): Promise<ThrowawayDb> {
   const base = process.env.DATABASE_URL;
   if (!base) throw new Error("DATABASE_URL is not set — check your .env file.");
 
@@ -74,20 +76,12 @@ export async function createThrowawayDatabase(label: string): Promise<ThrowawayD
   }
 
   const client = new Client({ connectionString: url.toString() });
+  const db = drizzle(client);
   try {
     await client.connect();
     const { rows } = await client.query("select current_database() as database");
     if (rows[0].database !== name) throw new Error("Did not connect to the expected database.");
-    // Migrations run in filename order (drizzle-kit generates them sequentially).
-    // pg runs multi-statement strings in one query; `--> statement-breakpoint`
-    // lines are SQL comments and do not interfere.
-    const migrations = readdirSync(MIGRATIONS_DIR)
-      .filter((file) => file.endsWith(".sql"))
-      .sort();
-    if (!migrations.length) throw new Error(`No migrations found in ${MIGRATIONS_DIR}.`);
-    for (const file of migrations) {
-      await client.query(readFileSync(join(MIGRATIONS_DIR, file), "utf-8"));
-    }
+    await migrate(db, { migrationsFolder });
   } catch (error) {
     await client.end().catch(() => {});
     const dropper = new Client({ connectionString: base });
@@ -104,7 +98,7 @@ export async function createThrowawayDatabase(label: string): Promise<ThrowawayD
 
   return {
     name,
-    db: drizzle(client),
+    db,
     hostLabel,
     url: url.toString(),
     drop: async () => {

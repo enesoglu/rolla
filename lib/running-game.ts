@@ -8,7 +8,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { gameAnswers, gameSessions, questions } from "../db/schema";
 import type { GameAnswerOutcome } from "./answer";
 import { GAME_DURATION_MS } from "./countdown";
-import { gameAnswerTouchOrder, type GameLocale, type GameOwner } from "./create-game";
+import { gameAnswerTouchOrder, gameElapsedMs, type GameLocale, type GameOwner } from "./create-game";
 import { db } from "./db";
 
 export type RunningGame = {
@@ -33,7 +33,7 @@ export async function findRunningGame(
   const [session] = await db
     .select({
       id: gameSessions.id,
-      elapsedMs: sql<number>`greatest(0, round(extract(epoch from (now() - ${gameSessions.startedAt})) * 1000))::int`,
+      elapsedMs: gameElapsedMs,
     })
     .from(gameSessions)
     .where(
@@ -52,7 +52,7 @@ export async function findRunningGame(
     .select({
       questionId: gameAnswers.questionId,
       letter: gameAnswers.letter,
-      clue: questions.clue,
+      clue: sql<string>`coalesce(${gameAnswers.questionSnapshot}->>'clue', ${questions.clue})`,
       outcome: gameAnswers.outcome,
       answeredAt: gameAnswers.answeredAt,
     })
