@@ -83,7 +83,7 @@ Diğer komutlar: `npm run build`, `npm start`, `npm run db:generate`, `npm run d
 npm test
 ```
 
-Vitest test paketini çalıştırır. Veritabanı testleri yerel PostgreSQL örneğine ve uygulanmış migration'lara ihtiyaç duyar. `tests/support/database-guard.ts` koruması, `NODE_ENV=production` ise veya `DATABASE_URL` `localhost`/loopback/Unix soketi dışında bir hedefi gösteriyorsa testlerin çalışmasını reddeder.
+Vitest test paketini çalıştırır. Veritabanı testleri geçici veritabanları kullanır ve kurulum sırasında migration'ları uygular. `DATABASE_URL` içindeki kullanıcının 2. adımdaki yerel PostgreSQL örneğinde veritabanı oluşturma yetkisi olmalıdır. `tests/support/database-guard.ts` koruması, `NODE_ENV=production` ise veya `DATABASE_URL` `localhost`/loopback/Unix soketi dışında bir hedefi gösteriyorsa veritabanı testlerinin çalışmasını reddeder.
 
 ## Veri araçları (`tools/`)
 

@@ -70,7 +70,7 @@ describe("LoadingScreen", () => {
     const tree = LoadingScreen();
 
     expect(textOf(tree)).toContain("Harfler diziliyor");
-    expect(textOf(tree)).toContain("Süre, sorular gelince başlar.");
+    expect(textOf(tree)).toContain("Süre, oyun sunucuda oluşturulunca başlar.");
     expect(findAll(tree, (el) => el.props.role === "status")).toEqual([]);
   });
 });

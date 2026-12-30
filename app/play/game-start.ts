@@ -19,11 +19,9 @@ import type { RowReportState } from "./report-controls";
 export type PlayPhase = "loading" | "ready" | "countdown" | "playing" | "finished" | "error";
 export type GameQuestion = { questionId: number; letter: string; clue: string };
 export type QuestionInfo = { questionId: number; clue: string };
-export type StartedGame = { sessionId: number; questions: GameQuestion[] };
+export type StartedGame = { sessionId: number; elapsedMs: number; questions: GameQuestion[] };
 /** A game left without finishing: what was already answered and the time used so far. */
-export type ResumedGame = {
-  sessionId: number;
-  elapsedMs: number;
+export type ResumedGame = Omit<StartedGame, "questions"> & {
   lastLetter: string | null;
   questions: (GameQuestion & { outcome: ResumedOutcome })[];
 };
@@ -37,8 +35,9 @@ export type StartGameResult =
 
 function parseStartedGame(json: unknown): StartedGame | null {
   if (typeof json !== "object" || json === null || Array.isArray(json)) return null;
-  const { sessionId, questions } = json as Record<string, unknown>;
+  const { sessionId, elapsedMs, questions } = json as Record<string, unknown>;
   if (typeof sessionId !== "number" || !Number.isFinite(sessionId)) return null;
+  if (typeof elapsedMs !== "number" || !Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
   if (!Array.isArray(questions)) return null;
   for (const q of questions) {
     if (
@@ -51,7 +50,7 @@ function parseStartedGame(json: unknown): StartedGame | null {
       return null;
     }
   }
-  return { sessionId, questions: questions as GameQuestion[] };
+  return { sessionId, elapsedMs, questions: questions as GameQuestion[] };
 }
 
 /**
@@ -90,12 +89,11 @@ function parseResumedGame(json: unknown): { game: ResumedGame | null } | null {
   if (game === null) return { game: null };
   const started = parseStartedGame(game);
   if (!started) return null;
-  const { elapsedMs, lastLetter } = game as Record<string, unknown>;
-  if (typeof elapsedMs !== "number" || !Number.isFinite(elapsedMs)) return null;
+  const { lastLetter } = game as Record<string, unknown>;
   if (lastLetter !== null && typeof lastLetter !== "string") return null;
   const questions = started.questions as ResumedGame["questions"];
   if (!questions.every((q) => RESUMED_OUTCOMES.includes(q.outcome))) return null;
-  return { game: { sessionId: started.sessionId, elapsedMs, lastLetter, questions } };
+  return { game: { ...started, lastLetter, questions } };
 }
 
 /** Asks the server for a running game in this locale (app/api/game/route.ts GET). */
@@ -185,7 +183,7 @@ export type GameStarter = {
   readonly busy: boolean;
   /** Page opened or start failed: go back into a running game, otherwise show the ready screen. */
   open: () => Promise<void>;
-  /** Deals a new game; the clock starts when the questions arrive. */
+  /** Deals a new game and sets the clock from the server's elapsed time. */
   start: () => Promise<void>;
 };
 
@@ -211,7 +209,6 @@ export function createGameStarter(
     game: StartedGame,
     ring: RingState,
     lastLetter: string | null,
-    elapsedMs: number,
   ): string | null {
     const letter = pickNextLetter(ring, alphabet, lastLetter);
     const tick = now();
@@ -221,7 +218,7 @@ export function createGameStarter(
     );
     actions.setRing(letter ? selectLetter(ring, letter) : ring);
     actions.setSelectedLetter(letter);
-    actions.setStartedAt(tick - elapsedMs);
+    actions.setStartedAt(tick - game.elapsedMs);
     actions.setNow(tick);
     actions.setPhase("playing");
     return letter;
@@ -245,8 +242,7 @@ export function createGameStarter(
         for (const { letter, outcome } of result.game.questions) {
           if (outcome !== "unanswered") ring = markOutcome(ring, letter, outcome);
         }
-        const { lastLetter, elapsedMs } = result.game;
-        if (play(result.game, ring, lastLetter, elapsedMs) === null) actions.onNothingLeft();
+        if (play(result.game, ring, result.game.lastLetter) === null) actions.onNothingLeft();
       });
     },
     start() {
@@ -258,7 +254,7 @@ export function createGameStarter(
         if (!isMounted()) return;
 
         if (!result.ok) return fail(result.unauthorized);
-        play(result.game, createRing(result.game.questions.map((q) => q.letter)), null, 0);
+        play(result.game, createRing(result.game.questions.map((q) => q.letter)), null);
       });
     },
   };

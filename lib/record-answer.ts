@@ -43,19 +43,6 @@ export const SERVER_GAME_GRACE_MS = 15_000;
 const MAX_SESSION_AGE_MS = GAME_DURATION_MS + SERVER_GAME_GRACE_MS;
 
 /**
- * Elapsed time since the previous touch (prior pass or session start) in ms,
- * computed entirely from the database clock. Use the start of the answer
- * UPDATE so time spent waiting for the session lock cannot reorder touches.
- *
- * `greatest(0, ...)`: even if the DB clock steps backward (NTP adjustment),
- * elapsed time cannot be negative and poison `avg_answer_ms`.
- *
- * Column references in an UPDATE's SET clause see the OLD row values, so
- * `answeredAt` here is the previous touch, not the value being written.
- */
-const ELAPSED_SINCE_PREVIOUS_TOUCH_MS = sql<number>`greatest(0, round(extract(epoch from (statement_timestamp() - coalesce(${gameAnswers.answeredAt}, (select ${gameSessions.startedAt} from ${gameSessions} where ${gameSessions.id} = ${gameAnswers.sessionId})))) * 1000))::int`;
-
-/**
  * Instant-pass threshold (ms): a pass on first touch faster than this means
  * the player skipped without reading the clue. Feeds `question_stats.instant_pass`
  * and the triage rule in lib/moderation-thresholds.ts.
@@ -112,6 +99,7 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
     const [sessionRow] = await tx
       .select({
         locale: gameSessions.locale,
+        startedAt: sql<string>`${gameSessions.startedAt}::text`,
         endedAt: gameSessions.endedAt,
         expired: sql<boolean>`now() >= ${gameSessions.startedAt} + (${MAX_SESSION_AGE_MS} * interval '1 millisecond')`,
       })
@@ -129,6 +117,7 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
         questionId: gameAnswers.questionId,
         letter: gameAnswers.letter,
         outcome: gameAnswers.outcome,
+        questionSnapshot: gameAnswers.questionSnapshot,
         answeredAt: sql<string | null>`${gameAnswers.answeredAt}::text`,
       })
       .from(gameAnswers)
@@ -154,7 +143,7 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
 
     let isCorrect = false;
     if (!isPass) {
-      const accepted = await tx
+      const accepted = current.questionSnapshot?.answers ?? await tx
         .select({ normalizedAnswer: acceptedAnswers.normalizedAnswer })
         .from(acceptedAnswers)
         .where(eq(acceptedAnswers.questionId, questionId));
@@ -164,6 +153,8 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
       current.outcome,
       isPass ? { type: "pass" } : { type: "answer", isCorrect },
     );
+    // The current letter became available when the previous turn was accepted.
+    const turnStartedAt = last?.answeredAt ?? sessionRow.startedAt;
     const [updated] = await tx
       .update(gameAnswers)
       .set({
@@ -171,7 +162,7 @@ export async function recordAnswer(input: RecordAnswerInput): Promise<RecordAnsw
         outcome: result.outcome,
         // Keep touches ordered even if the database clock steps back.
         answeredAt: sql`greatest(statement_timestamp(), ${last?.answeredAt ?? null}::timestamptz + interval '1 microsecond')`,
-        elapsedMs: ELAPSED_SINCE_PREVIOUS_TOUCH_MS,
+        elapsedMs: sql<number>`greatest(0, round(extract(epoch from (statement_timestamp() - ${turnStartedAt}::timestamptz)) * 1000))::int`,
       })
       .where(and(eq(gameAnswers.id, current.id), eq(gameAnswers.outcome, current.outcome)))
       .returning({ elapsedMs: gameAnswers.elapsedMs });

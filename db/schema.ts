@@ -285,6 +285,11 @@ export const gameAnswers = pgTable("game_answers", {
   questionId: integer("question_id").notNull()
     .references(() => questions.id),
   letter: varchar("letter", { length: 1 }).notNull(),
+  /** Null for rounds dealt before question snapshots were introduced. */
+  questionSnapshot: jsonb("question_snapshot").$type<{
+    clue: string;
+    answers: Pick<typeof acceptedAnswers.$inferSelect, "answerText" | "normalizedAnswer" | "isCanonical">[];
+  }>(),
 
   /** Raw text typed by the player before normalization. */
   submittedAnswer: text("submitted_answer"),
@@ -369,6 +374,12 @@ export const questionReports = pgTable("question_reports", {
   queueIdx: index("question_reports_queue_idx").on(t.status, t.questionId),
   byUserIdx: index("question_reports_by_user_idx").on(t.userId, t.status),
 }));
+
+/** Full original rows whose session link could not be verified before migration 0005. */
+export const legacyQuestionReports = pgTable("legacy_question_reports", {
+  id: integer("id").primaryKey(),
+  report: jsonb("report").notNull(),
+});
 
 /**
  * Append-only revision ledger enabling transactional reversion of moderator

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { GAME_DURATION_MS, remainingSeconds } from "../../lib/countdown";
 import { createFinishFlow, type FinishState } from "../../lib/finish-flow";
 import type { RingState } from "../../lib/ring";
 import type { AnswerKeyItem } from "../../lib/session";
@@ -30,6 +31,7 @@ const jsonResponse = (body: unknown, status = 200) =>
 
 const GAME_ONE: StartedGame = {
   sessionId: 10,
+  elapsedMs: 0,
   questions: [
     { questionId: 1, letter: "a", clue: "İlk harf ipucu" },
     { questionId: 2, letter: "b", clue: "İkinci harf ipucu" },
@@ -38,6 +40,7 @@ const GAME_ONE: StartedGame = {
 
 const GAME_TWO: StartedGame = {
   sessionId: 20,
+  elapsedMs: 0,
   questions: [
     { questionId: 3, letter: "ç", clue: "Yeni oyun ç ipucu" },
     { questionId: 4, letter: "d", clue: "Yeni oyun d ipucu" },
@@ -213,6 +216,28 @@ function createHarness(options: {
     },
   };
 }
+
+it("shows the same time after a delayed deal and an immediate resume", async () => {
+  const game = { ...GAME_ONE, elapsedMs: 8_000 };
+  const h = createHarness({
+    now: () => 10_000,
+    fetchGame: () => fetchNewGame(async () => jsonResponse(game)),
+    running: {
+      ok: true,
+      game: {
+        ...game,
+        lastLetter: null,
+        questions: game.questions.map((question) => ({ ...question, outcome: "unanswered" })),
+      },
+    },
+  });
+  const timeLeft = () => remainingSeconds(h.state.startedAt!, GAME_DURATION_MS, h.state.nowValue);
+
+  await h.starter.start();
+  expect(timeLeft()).toBe(292);
+  await h.starter.open();
+  expect(timeLeft()).toBe(292);
+});
 
 describe("fetchNewGame", () => {
   it("returns ok=true and the game on 200 with a valid body", async () => {

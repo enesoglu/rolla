@@ -31,7 +31,7 @@ describe("ownsSession", () => {
 
 async function startGuestGame(hash: string) {
   const questionId = await createQuestion("z");
-  const sessionId = await createGameSession(null, [{ id: questionId, letter: "z" }], "tr", hash);
+  const { sessionId } = await createGameSession(null, [{ id: questionId, letter: "z" }], "tr", hash);
   trackSession(sessionId);
   return { sessionId, questionId };
 }

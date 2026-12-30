@@ -79,7 +79,8 @@ export async function finishGame(input: {
         letter: gameAnswers.letter,
         questionId: gameAnswers.questionId,
         submittedAnswer: gameAnswers.submittedAnswer,
-        clue: questions.clue,
+        clue: sql<string>`coalesce(${gameAnswers.questionSnapshot}->>'clue', ${questions.clue})`,
+        questionSnapshot: gameAnswers.questionSnapshot,
       })
       .from(gameAnswers)
       .innerJoin(questions, eq(gameAnswers.questionId, questions.id))
@@ -116,7 +117,7 @@ export async function finishGame(input: {
     };
   });
 
-  const questionIds = rows.map((r) => r.questionId);
+  const questionIds = rows.filter((r) => r.questionSnapshot === null).map((r) => r.questionId);
   const answers = questionIds.length
     ? await db
         .select({
@@ -128,7 +129,10 @@ export async function finishGame(input: {
         .where(inArray(acceptedAnswers.questionId, questionIds))
     : [];
 
-  const answerKey = buildAnswerKey(rows, answers, ALPHABETS[session.locale]);
+  const dealtAnswers = rows.flatMap(({ questionId, questionSnapshot }) =>
+    questionSnapshot?.answers.map((answer) => ({ questionId, ...answer })) ?? [],
+  );
+  const answerKey = buildAnswerKey(rows, [...answers, ...dealtAnswers], ALPHABETS[session.locale]);
 
   return {
     status: "ok",

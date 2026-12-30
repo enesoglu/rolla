@@ -12,6 +12,7 @@ export default defineConfig({
      * server and the tools open next to it. Everything else is vitest's default.
      */
     maxWorkers: 4,
+    globalSetup: ["./tests/support/setup-test-database.ts"],
     /** Pins the site mode for every test file; see the file. */
     setupFiles: ["./tests/support/pin-site-mode.ts"],
   },

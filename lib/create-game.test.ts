@@ -29,7 +29,7 @@ afterEach(cleanupFixtures);
 async function startGame(letters: string[] = ["a", "b", "c"]) {
   const userId = await createUser();
   const questionIds = await Promise.all(letters.map((letter) => createQuestion(letter)));
-  const sessionId = await createGameSession(
+  const { sessionId } = await createGameSession(
     userId,
     questionIds.map((id, i) => ({ id, letter: letters[i] })),
   );
@@ -81,7 +81,7 @@ describe("createGameSession", () => {
     const userId = await createUser();
     const enQuestion = await createQuestion("w", { locale: "en" });
 
-    const sessionId = await createGameSession(userId, [{ id: enQuestion, letter: "w" }], "en");
+    const { sessionId } = await createGameSession(userId, [{ id: enQuestion, letter: "w" }], "en");
     trackSession(sessionId);
 
     const [session] = await db
