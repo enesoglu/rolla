@@ -49,15 +49,6 @@ export async function POST(request: Request) {
   const limit = rateLimiter.check(gate.guest ? "guest-game-start" : "game-start", gate.rateKey);
   if (!limit.ok) return rateLimitResponse(limit.retryAfterSeconds);
 
-  // The fuse: too many guest games site-wide in one minute flips the site to
-  // login-only until an admin reopens it. This guest is already turned away.
-  if (gate.guest && guestFuse.record()) {
-    if (await tripFuse("Guest game limit exceeded (60 per minute)")) {
-      console.warn("[site-mode] guest fuse blew: site switched to login");
-    }
-    return NextResponse.json({ error: "Sign-in required" }, { status: 401 });
-  }
-
   // Historically the client sent no body; an empty request defaults to Turkish.
   // Invalid JSON or non-object JSON (`null`, number, array) returns 400 rather
   // than silently falling back to tr and masking client bugs.
@@ -86,12 +77,33 @@ export async function POST(request: Request) {
       { status: 503 },
     );
   }
-  const game = await createGameSession(
-    gate.owner.userId,
-    selected,
-    gameLocale,
-    gate.owner.guestKeyHash,
-  );
+  // The fuse: too many guest games site-wide in one minute flips the site to
+  // login-only until an admin reopens it. Reserved only after validation and
+  // question selection so rejected requests cannot trip it.
+  let releaseFuse: (() => void) | null = null;
+  if (gate.guest) {
+    const reservation = guestFuse.reserve();
+    if (!reservation.ok) {
+      if (await tripFuse("Guest game limit exceeded (60 per minute)")) {
+        console.warn("[site-mode] guest fuse blew: site switched to login");
+      }
+      return NextResponse.json({ error: "Sign-in required" }, { status: 401 });
+    }
+    releaseFuse = reservation.release;
+  }
+
+  let game: Awaited<ReturnType<typeof createGameSession>>;
+  try {
+    game = await createGameSession(
+      gate.owner.userId,
+      selected,
+      gameLocale,
+      gate.owner.guestKeyHash,
+    );
+  } catch (error) {
+    releaseFuse?.();
+    throw error;
+  }
 
   const [{ elapsedMs }] = await db
     .select({ elapsedMs: gameElapsedMs })

@@ -82,6 +82,16 @@ describe("clientIp — IPv6 is keyed by its /64", () => {
   it("leaves IPv4 alone", () => {
     expect(ipOf("203.0.113.7")).toBe("203.0.113.7");
   });
+
+  it("canonicalizes IPv4-mapped IPv6 addresses to IPv4 so distinct clients stay separate", () => {
+    expect(ipOf("::ffff:203.0.113.7")).toBe("203.0.113.7");
+    expect(ipOf("::FFFF:203.0.113.7")).toBe(ipOf("203.0.113.7"));
+    expect(ipOf("0:0:0:0:0:ffff:203.0.113.7")).toBe("203.0.113.7");
+    expect(ipOf("::ffff:cb00:7107")).toBe("203.0.113.7");
+    expect(ipOf("::ffff:198.51.100.8")).toBe("198.51.100.8");
+    expect(ipOf("::ffff:203.0.113.7")).not.toBe(ipOf("::ffff:198.51.100.8"));
+    expect(ipOf("::ffff:203.0.113.7")).not.toBe(ipOf("::1"));
+  });
 });
 
 describe("clientIp — missing header in production", () => {

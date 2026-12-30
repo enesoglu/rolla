@@ -26,14 +26,32 @@ vi.mock("../lib/site-mode", async (importOriginal) => {
     getSiteMode: vi.fn(async () => ({
       mode: mode.current, source: "db", changedAt: null, changedBy: null, reason: null,
     })),
-    tripFuse: vi.fn(async () => true),
+    tripFuse: vi.fn(async () => {
+      if (mode.current !== "open") return false;
+      mode.current = "login";
+      return true;
+    }),
   };
 });
-const fuse = vi.hoisted(() => ({ blown: false }));
-vi.mock("../lib/guest-fuse", () => ({
-  GUEST_GAMES_PER_MINUTE_FUSE: 60,
-  guestFuse: { record: () => fuse.blown },
+const fuse = vi.hoisted(() => ({
+  now: Date.UTC(2026, 11, 14, 12, 0, 5),
+  current: null as { reserve: () => { ok: true; release: () => void } | { ok: false } } | null,
+  reset: () => {},
 }));
+vi.mock("../lib/guest-fuse", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../lib/guest-fuse")>();
+  fuse.reset = () => {
+    fuse.current = real.createGuestFuse(() => fuse.now);
+  };
+  fuse.reset();
+  return {
+    ...real,
+    guestFuse: {
+      reserve: () => fuse.current!.reserve(),
+      record: () => !fuse.current!.reserve().ok,
+    },
+  };
+});
 
 import { POST as answerRoute } from "../app/api/answer/route";
 import { GET as runningGame, POST as startGame } from "../app/api/game/route";
@@ -44,6 +62,7 @@ import { auth } from "../auth";
 import { gameSessions } from "../db/schema";
 import { db } from "../lib/db";
 import { GUEST_COOKIE } from "../lib/guest";
+import { GUEST_GAMES_PER_MINUTE_FUSE, guestFuse } from "../lib/guest-fuse";
 import { tripFuse } from "../lib/site-mode";
 import { cleanupFixtures, createQuestion, createUser, trackSession, warmPool } from "./support/db-fixtures";
 
@@ -54,7 +73,7 @@ beforeEach(async () => {
   authMock.mockReset();
   authMock.mockResolvedValue(null);
   mode.current = "open";
-  fuse.blown = false;
+  fuse.reset();
   vi.mocked(tripFuse).mockClear();
   owned.questions = [{ id: await createQuestion("z"), letter: "z", clue: "test clue" }];
 });
@@ -230,11 +249,55 @@ describe("open mode: guests", () => {
     expect((await reviewGet()).status).toBe(401);
   });
 
+  function fillGuestFuse(count = GUEST_GAMES_PER_MINUTE_FUSE): void {
+    for (let i = 0; i < count; i++) {
+      expect(guestFuse.reserve().ok).toBe(true);
+    }
+  }
+
   it("flip the site to login when the fuse blows, and are turned away", async () => {
-    fuse.blown = true;
+    fillGuestFuse();
     const { response } = await guestStarts();
     expect(response.status).toBe(401);
     expect(vi.mocked(tripFuse)).toHaveBeenCalledTimes(1);
+    expect(mode.current).toBe("login");
+  });
+
+  it("cannot trip the fuse with an invalid or unplayable start request at the cutoff", async () => {
+    fillGuestFuse();
+
+    const badLocale = await startGame(post("http://localhost/api/game", { locale: "xx" }));
+    expect(badLocale.status).toBe(400);
+
+    const badJson = await startGame(
+      new Request("http://localhost/api/game", {
+        method: "POST",
+        headers: { "x-rolla-client-ip": ip },
+        body: "{locale:",
+      }),
+    );
+    expect(badJson.status).toBe(400);
+
+    owned.questions = [];
+    const emptyPool = await startGame(post("http://localhost/api/game", {}));
+    expect(emptyPool.status).toBe(503);
+
+    expect(vi.mocked(tripFuse)).not.toHaveBeenCalled();
+    expect(mode.current).toBe("open");
+  });
+
+  it("releases the fuse slot when game creation fails", async () => {
+    fillGuestFuse(GUEST_GAMES_PER_MINUTE_FUSE - 1);
+    const validQuestions = [...owned.questions];
+    owned.questions = [{ id: 2_147_483_647, letter: "z", clue: "missing" }];
+
+    await expect(startGame(post("http://localhost/api/game", {}))).rejects.toThrow();
+
+    owned.questions = validQuestions;
+    const { response } = await guestStarts();
+    expect(response.status).toBe(200);
+    expect(vi.mocked(tripFuse)).not.toHaveBeenCalled();
+    expect(mode.current).toBe("open");
   });
 });
 
